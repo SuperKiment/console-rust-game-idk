@@ -133,6 +133,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     // Lignes dispo = hauteur moins les 2 bordures ; si ça déborde, la dernière devient `+K more`.
     let avail = online_area.height.saturating_sub(2) as usize;
     let shown = if s.online.len() > avail { avail.saturating_sub(1) } else { s.online.len() };
+    let inner_width = online_area.width.saturating_sub(2) as usize;
+    let my_pos = s.my_pos();
     let mut online_lines: Vec<Line> = s
         .online
         .iter()
@@ -143,7 +145,18 @@ pub fn draw(f: &mut Frame, app: &App) {
             if *name == s.name {
                 style = style.add_modifier(Modifier::BOLD);
             }
-            Line::from(vec![Span::styled("@ ", style), Span::styled(name.clone(), style)])
+            let mut spans = vec![Span::styled("@ ", style), Span::styled(name.clone(), style)];
+            // Cap et distance vers les autres joueurs ; coupés (jamais le nom) s'ils débordent.
+            let target = s.positions.iter().find(|(n, _)| n == name).map(|(_, p)| *p);
+            if let (Some(from), Some(to), true) = (my_pos, target, *name != s.name) {
+                let room = inner_width.saturating_sub(2 + name.chars().count() + 1);
+                let text: String = bearing(from, to, g).chars().take(room).collect();
+                if !text.is_empty() {
+                    spans.push(Span::raw(" "));
+                    spans.push(Span::styled(text, dim));
+                }
+            }
+            Line::from(spans)
         })
         .collect();
     if s.online.len() > shown && avail > 0 {
@@ -421,6 +434,19 @@ fn draw_status(f: &mut Frame, app: &App, t: &Theme, area: Rect) {
     f.render_widget(text.block(block).fg(paint(t.text)), popup);
 }
 
+/// Cap et distance de `from` vers `to` : `↗ 42`, `NE 42` en ASCII, `here` à moins de 2 tuiles.
+fn bearing(from: Pos, to: Pos, glyphs: GlyphSet) -> String {
+    const ARROWS: [(&str, &str); 8] =
+        [("N", "↑"), ("NE", "↗"), ("E", "→"), ("SE", "↘"), ("S", "↓"), ("SW", "↙"), ("W", "←"), ("NW", "↖")];
+    let dist = from.dist(to);
+    if dist < 2 {
+        return "here".to_string();
+    }
+    let compass = from.compass(to);
+    let arrow = ARROWS.iter().find(|(c, _)| *c == compass).map_or(compass, |(_, a)| pick(glyphs, a, compass));
+    format!("{arrow} {dist}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,6 +546,41 @@ mod tests {
         }
         let s = screen_at(&app, 120, 40);
         assert!(s.contains("more"), "{s}");
+    }
+
+    #[test]
+    fn online_panel_shows_bearing_of_other_players() {
+        use idk_shared::protocol::ServerMsg;
+        let mut app = app_with_me();
+        app.state.online = vec![("alice".into(), 1), ("bob".into(), 0)];
+        app.state.apply(
+            ServerMsg::Positions(vec![("alice".into(), Pos::new(13, -6)), ("bob".into(), Pos::new(3, 4))]),
+            Instant::now(),
+        );
+        let s = screen_at(&app, 120, 50);
+        assert!(s.contains("@ alice ↗ 10"), "{s}");
+        assert!(!s.contains("bob ↗") && !s.contains("bob here"), "{s}");
+    }
+
+    #[test]
+    fn bearing_directions_here_and_ascii() {
+        let o = Pos::new(0, 0);
+        for ((x, y), arrow, ascii) in [
+            ((0, -5), "↑", "N"),
+            ((5, -5), "↗", "NE"),
+            ((5, 0), "→", "E"),
+            ((5, 5), "↘", "SE"),
+            ((0, 5), "↓", "S"),
+            ((-5, 5), "↙", "SW"),
+            ((-5, 0), "←", "W"),
+            ((-5, -5), "↖", "NW"),
+        ] {
+            assert_eq!(bearing(o, Pos::new(x, y), GlyphSet::Unicode), format!("{arrow} 5"));
+            assert_eq!(bearing(o, Pos::new(x, y), GlyphSet::Wide), format!("{arrow} 5"));
+            assert_eq!(bearing(o, Pos::new(x, y), GlyphSet::Ascii), format!("{ascii} 5"));
+        }
+        assert_eq!(bearing(o, o, GlyphSet::Unicode), "here");
+        assert_eq!(bearing(o, Pos::new(1, 1), GlyphSet::Ascii), "here");
     }
 
     /// App connectée avec un joueur au centre d'un chunk de plaine.
