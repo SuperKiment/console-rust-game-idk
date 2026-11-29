@@ -190,11 +190,17 @@ fn sethome(game: &mut Game, conn: ConnId, _args: &str) {
 }
 
 fn home(game: &mut Game, conn: ConnId, _args: &str) {
-    let Some(home) = game.players.get(&conn).map(|p| p.home) else { return };
-    let (target, blocked) = match home {
-        Some(h) => (h, "Your home is blocked."),
-        None => (game.world.spawn_point(), "The spawn point is blocked."),
+    let Some((home, pos)) = game.players.get(&conn).map(|p| (p.home, p.pos)) else { return };
+    let (target, blocked, already) = match home {
+        Some(h) => (h, "Your home is blocked.", "You are already home."),
+        None => {
+            (game.world.spawn_point(), "The spawn point is blocked.", "You are already at the spawn point.")
+        }
     };
+    // Déjà sur place : la tuile n'est pas `free` (on l'occupe), on ne bouge pas.
+    if pos == target {
+        return game.tell(conn, LogKind::Info, already);
+    }
     // Tuile visée si libre, sinon première voisine libre (même règle que `/tp`).
     let spot = if crate::ai::free(game, target) { Some(target) } else { game.free_spot_near(target) };
     let Some(spot) = spot else {
@@ -385,6 +391,43 @@ mod tests {
         run(&mut g, 1, "home");
         assert!(g.players[&1].pos.dist(spawn) <= 1);
         assert_eq!(logs(&mut rxs[0])[0].text, "No home set, back to spawn.");
+    }
+
+    #[test]
+    fn home_twice_stays_put() {
+        let (mut g, mut rxs) = setup();
+        let h = g.players[&1].pos;
+        g.players.get_mut(&2).unwrap().pos = Pos::new(h.x + 100, h.y);
+        g.players.get_mut(&3).unwrap().pos = Pos::new(h.x + 101, h.y);
+        run(&mut g, 1, "sethome");
+        drain(&mut rxs[0]);
+        for _ in 0..2 {
+            run(&mut g, 1, "home");
+            assert_eq!(g.players[&1].pos, h);
+            let msgs = drain(&mut rxs[0]);
+            assert!(!msgs.iter().any(|m| matches!(m, ServerMsg::Effect { .. })));
+            let l: Vec<_> = msgs
+                .into_iter()
+                .filter_map(|m| if let ServerMsg::Log(l) = m { Some(l) } else { None })
+                .collect();
+            assert_eq!(l.len(), 1);
+            assert_eq!(l[0].text, "You are already home.");
+        }
+    }
+
+    #[test]
+    fn home_at_spawn_without_sethome_stays_put() {
+        let (mut g, mut rxs) = setup();
+        let spawn = g.world.spawn_point();
+        g.players.get_mut(&1).unwrap().pos = spawn;
+        run(&mut g, 1, "home");
+        assert_eq!(g.players[&1].pos, spawn);
+        let msgs = drain(&mut rxs[0]);
+        assert!(!msgs.iter().any(|m| matches!(m, ServerMsg::Effect { .. })));
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, ServerMsg::Log(l) if l.text == "You are already at the spawn point."))
+        );
     }
 
     #[test]
