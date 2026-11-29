@@ -28,7 +28,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 | `Hello { version, name }` | premier message obligatoire |
 | `Move(Dir)` | avance d'une tuile, ou tourne seulement si bloqué |
 | `Interact(Dir)` | caresse un animal, salue un joueur, ou décrit la tuile visée |
-| `Build(Dir, Tile)` / `Break(Dir)` | pose la tuile donnée (refusée si son `cost` est vide ; le client envoie `Wall`) / casse la tuile adjacente |
+| `Build(Dir, Tile)` / `Break(Dir)` | pose la tuile donnée (refusée si son `cost` est vide ; le client envoie la tuile choisie avec `[` / `]` parmi celles qui ont un `cost`) / casse la tuile adjacente |
 | `Chat(String)` | message public, ou commande si le texte commence par `/` (jamais diffusée, voir [carto serveur](server/carto-architecture.md), section « Commandes de chat ») ; nettoyé côté serveur : caractères cachés supprimés (`strip_hidden`, ZWJ conservé), espaces des bords retirés, 240 caractères max, ignoré s'il n'a aucun caractère visible : ni blanc, ni caché, ni marque combinante (`has_visible_char`) |
 | `Ping` | keepalive toutes les 5 s ; ignoré par `Game`, il sert à réarmer le délai de lecture du serveur |
 | `Mark` | signale sa position à tous : effet `Marker` sur sa tuile, et un log `System` par joueur en ligne (distance et direction calculées pour lui) ; cooldown serveur de 2 s, ignoré sans réponse dans le cooldown |
@@ -42,7 +42,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 | `Log(LogLine)` | ligne de journal (`System`, `Info`, `Chat`, `Animal`) |
 | `Effect { pos, effect }` | effet visuel éphémère |
 | `Online(Vec<(String, u8)>)` | joueurs connectés `(nom, couleur)`, à chaque arrivée et départ |
-| `Rejected(String)` | refus (versions différentes, handshake invalide `bad handshake, update your client`, ou session remplacée : `name <nom> used by a new connection`) ; le serveur ferme ensuite le socket |
+| `Rejected(String)` | refus (versions différentes `protocol mismatch: server N, client M`, nom déjà en ligne à la casse près `name <autre> is already online`, expulsion par l'hôte `kicked by host`, handshake invalide `bad handshake, update your client`, ou session remplacée : `name <nom> used by a new connection`) ; le serveur ferme ensuite le socket |
 | `Inventory(Vec<(Item, u16)>)` | inventaire complet du joueur, envoyé juste après `Welcome` (y compris session remplacée) et à chaque changement (objet ajouté ; rien si la pile est pleine) |
 
 ## Séquence de connexion

@@ -58,11 +58,11 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `e`, espace | interagir, caresser |
+| `e`, espace | interagir, caresser, ouvrir / fermer une porte |
 | `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall (1 stone)`) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
-| `x` | casser (arbre, pin, roche, cactus, mur, porte, planches, clôture, fleurs, buisson à baies, champignon : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
+| `x` | casser (arbre, pin, roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, fleurs, buisson à baies, buisson nu (rien), champignon : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
 | `PgUp`, `PgDn`, `fin` | remonter, redescendre le journal, revenir en bas |
 | `F1` | aide : toutes les touches et la légende des glyphes (`F1` ou `esc` referme, `↑`/`↓`/`PgUp`/`PgDn` défilent ; sans effet en incognito) |
