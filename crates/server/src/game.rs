@@ -25,6 +25,10 @@ const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
 /// Période d'envoi de `ServerMsg::Positions`.
 const POSITIONS_EVERY: Duration = Duration::from_secs(1);
+/// Durée (secondes, min et max inclus) d'un épisode de temps clair.
+const CLEAR_SECS: (u64, u64) = (300, 900);
+/// Durée (secondes, min et max inclus) d'un épisode de précipitations.
+const RAIN_SECS: (u64, u64) = (180, 600);
 pub const VIEW_TILES: i32 = VIEW_CHUNKS * CHUNK_SIZE;
 /// Taille de la file d'envoi par client (messages). Pleine = client trop lent ou gelé : déconnecté.
 pub const SEND_QUEUE: usize = 256;
@@ -34,6 +38,12 @@ const MAX_SPAWN_SEARCH: i32 = 32;
 const SPAWN_SLIDE: i32 = 2;
 /// Délai avant de réessayer une repousse bloquée par un joueur ou un animal sur la tuile.
 const REGROW_RETRY: Duration = Duration::from_secs(10);
+
+/// Durée tirée du prochain épisode météo (précipitations si `raining`, sinon temps clair).
+fn weather_duration(rng: &mut Rng, raining: bool) -> Duration {
+    let (min, max) = if raining { RAIN_SECS } else { CLEAR_SECS };
+    Duration::from_secs(min + rng.below((max - min + 1) as usize) as u64)
+}
 
 /// Secondes écoulées depuis l'epoch Unix (0 si l'horloge est avant l'epoch).
 pub fn unix_now() -> u64 {
@@ -158,11 +168,16 @@ pub struct Game {
     regrow: Vec<(Instant, Pos)>,
     /// Prochain envoi de `ServerMsg::Positions`.
     next_positions: Instant,
+    /// Précipitations en cours. Non sauvegardé : temps clair au redémarrage.
+    raining: bool,
+    /// Prochain changement de météo.
+    next_weather: Instant,
 }
 
 impl Game {
     pub fn new(world: World) -> Self {
-        let rng = Rng::new(world.seed ^ 0xA11CE);
+        let mut rng = Rng::new(world.seed ^ 0xA11CE);
+        let next_weather = Instant::now() + weather_duration(&mut rng, false);
         Self {
             world,
             players: HashMap::new(),
@@ -173,6 +188,8 @@ impl Game {
             rng,
             regrow: Vec::new(),
             next_positions: Instant::now(),
+            raining: false,
+            next_weather,
         }
     }
 
@@ -208,6 +225,13 @@ impl Game {
         if now >= self.next_positions {
             self.next_positions = now + POSITIONS_EVERY;
             self.broadcast_positions();
+        }
+        if now >= self.next_weather {
+            self.raining = !self.raining;
+            self.next_weather = now + weather_duration(&mut self.rng, self.raining);
+            self.broadcast(ServerMsg::Weather(self.raining));
+            let text = if self.raining { "It starts raining." } else { "The rain stops." };
+            self.broadcast_log(LogKind::System, text);
         }
         let slow: Vec<ConnId> =
             self.players.iter().filter(|(_, p)| p.overflow.get()).map(|(c, _)| *c).collect();
@@ -249,6 +273,7 @@ impl Game {
         // Le monde a pu changer depuis (mur posé sur la position ou sur le point d'apparition).
         let pos = self.nearest_walkable(pos);
         let _ = tx.try_send(ServerMsg::Welcome { id, name: name.clone(), seed: self.world.seed });
+        let _ = tx.try_send(ServerMsg::Weather(self.raining));
         let color = player_color_index(&name);
         let player = Player {
             id,
@@ -1116,6 +1141,33 @@ pub(crate) mod tests {
         let logs = break_east(&mut g, &mut rx, Tile::Tree, now);
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
         assert_eq!(logs, vec!["You break the tree and get 1 wood.".to_string()]);
+    }
+
+    #[test]
+    fn weather_changes_at_deadline_and_is_announced() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        drain(&mut rx);
+        g.next_weather = now + Duration::from_secs(10);
+        g.tick(now);
+        assert!(!drain(&mut rx).iter().any(|m| matches!(m, ServerMsg::Weather(_))));
+        g.tick(now + Duration::from_secs(10));
+        let msgs = drain(&mut rx);
+        assert!(msgs.contains(&ServerMsg::Weather(true)));
+        assert!(log_texts(&msgs).contains(&"It starts raining."));
+        assert!(g.next_weather > now + Duration::from_secs(10));
+    }
+
+    #[test]
+    fn join_during_rain_receives_weather_after_welcome() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        g.raining = true;
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        let msgs = drain(&mut rx);
+        assert!(matches!(msgs[0], ServerMsg::Welcome { .. }));
+        assert_eq!(msgs[1], ServerMsg::Weather(true));
     }
 
     #[test]
