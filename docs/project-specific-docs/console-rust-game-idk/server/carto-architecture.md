@@ -3,18 +3,18 @@
 |---|---|
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
-| 60-73 | — Tick (20 Hz) |
-| 74-87 | — Actions des joueurs |
-| 88-104 | — Commandes de chat |
-| 105-117 | — Console de l'hôte (stdin) |
-| 118-126 | — Animaux et index de tuiles |
-| 127-141 | — Sessions et déconnexions |
-| 142-168 | Monde par chunks |
-| 169-175 | — Streaming de chunks |
-| 176-192 | IA des animaux (paramétrique) |
-| 193-200 | — Nourrir et reproduction |
-| 201-230 | Sauvegarde |
-| 231-235 | Docs liées |
+| 60-74 | — Tick (20 Hz) |
+| 75-90 | — Actions des joueurs |
+| 91-107 | — Commandes de chat |
+| 108-120 | — Console de l'hôte (stdin) |
+| 121-129 | — Animaux et index de tuiles |
+| 130-144 | — Sessions et déconnexions |
+| 145-171 | Monde par chunks |
+| 172-178 | — Streaming de chunks |
+| 179-195 | IA des animaux (paramétrique) |
+| 196-203 | — Nourrir et reproduction |
+| 204-233 | Sauvegarde |
+| 234-238 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -67,7 +67,8 @@ flowchart LR
 4. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
 5. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
 6. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
-7. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
+7. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
+8. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
 Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
 
@@ -80,6 +81,8 @@ Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dan
 Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte), `set_tile` la bascule et le journal dit « You open the door. » / « You close the door. » ; sinon « X ahead. ».
 
 `Chat` : caractères cachés supprimés (`is_hidden_char`, ZWJ conservé), `trim`, 240 caractères max (`MAX_CHAT`), message ignoré s'il n'a aucun caractère visible (`has_visible_char` : vide, blancs ou ZWJ seuls) ; diffusé à tous en `Log(Chat)`, sauf s'il commence par `/` (voir « Commandes de chat »).
+
+**Météo au join** : `join` envoie `ServerMsg::Weather(raining)` juste après `Welcome`.
 
 **Inventaire** : `Player.inventory` est un `Inventory` (`Vec<(Item, u16)>`, une pile par objet, ordre d'obtention). Il suit le joueur dans `offline` (`leave` le sauve, `join` le restaure) et dans le remplacement de session ; `Player.home` (`Option<Pos>`, `/sethome`) suit exactement le même chemin. Envoyé au client par `send_inventory` (`ServerMsg::Inventory`) au `Welcome` et à chaque changement.
 
