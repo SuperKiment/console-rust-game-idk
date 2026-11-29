@@ -26,7 +26,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/release`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -71,7 +71,7 @@ Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite
 
 ### Actions des joueurs
 
-Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dans la direction donnée. `Build(dir, tile)` refuse une tuile sans `cost` (« You can't build that. »), sinon pose `tile` (le client envoie toujours `Wall`) sur une tuile praticable, libre de joueur et d'animal, et consomme son `cost` (`remove_items`, tout ou rien ; 1 pierre pour `Wall`) puis envoie l'inventaire. Coût manquant : tuile inchangée, journal « You need 1 stone. ». `Break` utilise `breaks_into` de la définition de la tuile ; si la définition a un `drops`, `add_item` ajoute 1 objet à `Player.inventory` et le journal dit « You break the tree and get 1 wood. ». Pile pleine (`MAX_STACK` = 999) : objet perdu, journal « Your bag is full of wood. ». `set_tile` notifie par `TileChanged` les joueurs qui détiennent le chunk, plus un effet `Dust`.
+Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dans la direction donnée. `Build(dir, tile)` refuse une tuile sans `cost` (« You can't build that. »), sinon pose `tile` (le client envoie la tuile choisie avec `[` / `]`) sur une tuile praticable, libre de joueur et d'animal, et consomme son `cost` (`remove_items`, tout ou rien ; 1 pierre pour `Wall`) puis envoie l'inventaire. Coût manquant : tuile inchangée, journal « You need 1 stone. ». `Break` utilise `breaks_into` de la définition de la tuile ; si la définition a un `drops`, `add_item` ajoute 1 objet à `Player.inventory` et le journal dit « You break the tree and get 1 wood. ». Pile pleine (`MAX_STACK` = 999) : objet perdu, journal « Your bag is full of wood. ». `set_tile` notifie par `TileChanged` les joueurs qui détiennent le chunk, plus un effet `Dust`.
 
 `Mark` (sans cible) : si `now >= Player.next_mark` (`MARK_COOLDOWN` = 2 s, sinon ignoré sans log ni effet), émet l'effet `Marker` sur la tuile du joueur puis envoie à chaque joueur en ligne un log `System` : « You mark your position (x, y). » pour l'émetteur, « alice is at (x, y), 42 tiles NE. » pour les autres (distance `Pos::dist`, direction `Pos::compass` du destinataire vers l'émetteur ; « alice is right here. » si distance < 2).
 
@@ -117,7 +117,7 @@ Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Us
 
 `Game.animals` (`HashMap<EntityId, Animal>`) est accompagné de `animal_index` (`HashMap<Pos, EntityId>`) : `animal_at(pos)` est O(1) (il servait de scan linéaire, appelé par `ai::free` jusqu'à 3 fois par pas, `Build`, `Interact`). Les deux champs sont privés à `game.rs` et `Animal.pos` aussi (lecture par `Animal::pos()`, liste par `Game::animals()`, modification des autres champs par `Game::animal_mut`). Seuls points de mutation :
 
-- `Game::insert_animal(espèce, pos, maître, now)` : crée l'animal (spawn de chunk, chargement de save). Un animal par tuile : si la tuile est déjà prise, rien n'est créé (`None`) ; le générateur et `ai::free` l'évitent, mais une vieille save ou un animal arrivé dans un chunk pas encore peuplé peuvent le provoquer (l'animal en trop est ignoré).
+- `Game::insert_animal(espèce, pos, maître, staying, now)` : crée l'animal (spawn de chunk, chargement de save). Un animal par tuile : si la tuile est déjà prise, rien n'est créé (`None`) ; le générateur et `ai::free` l'évitent, mais une vieille save ou un animal arrivé dans un chunk pas encore peuplé peuvent le provoquer (l'animal en trop est ignoré).
 - `Game::move_animal(id, pos)` : pas, sidestep, téléportation (`ai::try_step`, `ai::teleport_near`). L'appelant a vérifié que la tuile est libre.
 
 Aucun code ne retire d'animal aujourd'hui ; en ajouter un (mort, despawn) doit retirer aussi l'entrée de `animal_index`. En test, `Game::assert_animal_index` compare l'index à un recalcul complet.
