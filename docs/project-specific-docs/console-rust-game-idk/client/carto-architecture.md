@@ -5,12 +5,12 @@
 | 36-54 | Démarrage |
 | 55-73 | Boucle principale |
 | 74-95 | Connexion et reconnexion |
-| 96-113 | GameState |
-| 114-132 | Layouts |
-| 133-154 | Chaîne glyphes et couleurs |
-| 155-176 | Assistant de configuration |
-| 177-182 | Table BINDINGS |
-| 183-187 | Docs liées |
+| 96-114 | GameState |
+| 115-133 | Layouts |
+| 134-155 | Chaîne glyphes et couleurs |
+| 156-177 | Assistant de configuration |
+| 178-183 | Table BINDINGS |
+| 184-188 | Docs liées |
 # Client : architecture
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -89,7 +89,7 @@ stateDiagram-v2
 - Keepalive : `ClientMsg::Ping` toutes les 5 s (`PING_EVERY`), sinon le serveur ferme la session après 15 s de silence. Détection d'un serveur gelé ou d'une coupure sans fermeture TCP : si aucun message serveur n'arrive pendant 5 s (`SILENCE`, le serveur émet `Entities` à 20 Hz), la session échoue (`Disconnected: no data from server for 5 s`) et la reconnexion démarre. L'échéance n'est repoussée que par les messages du serveur, pas par les touches du joueur. `connect` a un timeout de 5 s (`CONNECT_TIMEOUT`).
 - Reconnexion sous le même nom : le serveur remplace l'éventuelle session fantôme et rend la position, l'orientation et les animaux apprivoisés. Si c'est cette session-ci qui est remplacée (autre client avec le même nom), elle reçoit `Rejected("name <nom> used by a new connection")` : statut `Rejected`, pas de nouvel essai, donc pas de vol de session en boucle.
 - Les touches envoyées pendant la coupure sont vidées avant de se reconnecter (`while out.try_recv().is_ok()`).
-- À `Disconnected`, `GameState::disconnect` garde les chunks et la dernière position connue (conservée aux `Disconnected` suivants, quand `me` est déjà vide : le dernier `my_pos()` connu n'est jamais écrasé par `None`), et vide `me`, `entities`, `online` et les effets (la ligne « Disconnected: … » n'est journalisée que si le statut était `Online`) ; `map::render` dessine alors la carte grisée (couleurs assombries, `DIM`, sans entités ni case visée) sous le popup de statut. Le panneau `you` affiche alors « offline » et la dernière position (`pos`) au lieu de « not in the world yet » (réservé à l'état avant le 1er `Welcome`). L'éditeur incognito (F2) se centre aussi sur `map_center()` : texte et gutter restent visibles hors ligne. Le chat ne s'ouvre pas hors ligne : le journal local reçoit « Not connected. » ; si le chat était déjà ouvert à la coupure, Entrée le laisse ouvert avec son texte (rien n'est envoyé) et journalise la même ligne. Une fois une session établie (`GameState::is_offline`), `NetEvent::Connecting` (une fois par tentative) n'écrase plus `Status::Offline` : le popup reste stable sur « offline <raison> / retrying » au lieu d'alterner avec « connecting » ; avant la 1re session, `Connecting` s'affiche normalement. À `Welcome`, tout l'état est remplacé sauf le journal et `explored` (si la seed est la même).
+- À `Disconnected`, `GameState::disconnect` garde les chunks et la dernière position connue (conservée aux `Disconnected` suivants, quand `me` est déjà vide : le dernier `my_pos()` connu n'est jamais écrasé par `None`), et vide `me`, `entities`, `online`, `positions` et les effets (la ligne « Disconnected: … » n'est journalisée que si le statut était `Online`) ; `map::render` dessine alors la carte grisée (couleurs assombries, `DIM`, sans entités ni case visée) sous le popup de statut. Le panneau `you` affiche alors « offline » et la dernière position (`pos`) au lieu de « not in the world yet » (réservé à l'état avant le 1er `Welcome`). L'éditeur incognito (F2) se centre aussi sur `map_center()` : texte et gutter restent visibles hors ligne. Le chat ne s'ouvre pas hors ligne : le journal local reçoit « Not connected. » ; si le chat était déjà ouvert à la coupure, Entrée le laisse ouvert avec son texte (rien n'est envoyé) et journalise la même ligne. Une fois une session établie (`GameState::is_offline`), `NetEvent::Connecting` (une fois par tentative) n'écrase plus `Status::Offline` : le popup reste stable sur « offline <raison> / retrying » au lieu d'alterner avec « connecting » ; avant la 1re session, `Connecting` s'affiche normalement. À `Welcome`, tout l'état est remplacé sauf le journal et `explored` (si la seed est la même).
 - Le statut passe à `Online` dès le premier message, `Welcome` inclus.
 - L'adresse serveur est normalisée (`config::normalize_server`, port `DEFAULT_PORT` ajouté s'il manque) à la sortie de l'assistant et au démarrage (`--server`, `IDK_SERVER`, fichier). Une adresse mal formée (`connect` en `InvalidInput`) donne `Rejected` ; un hôte inconnu (erreur DNS) reste en retry.
 
@@ -104,6 +104,7 @@ stateDiagram-v2
 | `explored` (privé, accesseur `explored()`) | `Chunk` valide : biome dominant du chunk (`dominant_biome`, égalité : plus petit discriminant) ; jamais élagué (ni par `KEEP_CHUNKS`) ; conservé à la déconnexion et au `Welcome` de même `seed`, vidé si la seed change |
 | `entities` | `Entities` (remplacement complet à chaque tick) |
 | `online` | `Online` |
+| `positions` | `Positions` (remplacement complet, chaque seconde), vidé au `Welcome` et à la déconnexion ; cap et distance du panneau `online` |
 | `inventory` | `Inventory` (remplacement complet), vidé au `Welcome` ; affiché par le panneau `bag` et la barre d'état incognito (`deps:`) |
 | `log` | `Log` et lignes locales ; 200 entrées max (`LOG_SIZE`), horodatées à la réception |
 | `log_scroll` | PgUp / PgDn / End : nombre d'entrées cachées sous la vue (0 = en bas), conservé au `Welcome` comme `log` |
@@ -124,7 +125,7 @@ stateDiagram-v2
 | Indicateur de défilement | titre du bloc `log` suffixé de ` ↓N` (` vN` en ASCII) quand `log_scroll` = N > 0 | en-tête ` OUTPUT (N more)` |
 | Aide des touches | panneau `keys`, généré depuis `BINDINGS` ; F1 ouvre l'écran d'aide complet (`ui/help.rs`) | aucune |
 
-Journal : `game::render_tail` pré-replie par graphème (`prewrap_long_words`) les lignes contenant un mot plus large que la zone, car le `Wrap` de ratatui renverrait ce mot entier à la ligne suivante. Panneau `bag` (`game::bag_lines`) : hauteur `max(nb d'objets, 1) + 2`, une ligne par entrée de `GameState.inventory` (ordre du serveur) : glyphe de `ItemDef.glyph` du jeu de glyphes courant en couleur `fg`, nom, puis compte aligné à droite `×12` (`x12` en ASCII), l'alignement mesure la largeur réelle (glyphes Wide sur 2 colonnes) ; sac vide : ligne grisée `empty`. Panneau `online` : si les noms dépassent la hauteur utile (bordures retirées), les derniers sont remplacés par une ligne grisée `+K more`.
+Journal : `game::render_tail` pré-replie par graphème (`prewrap_long_words`) les lignes contenant un mot plus large que la zone, car le `Wrap` de ratatui renverrait ce mot entier à la ligne suivante. Panneau `bag` (`game::bag_lines`) : hauteur `max(nb d'objets, 1) + 2`, une ligne par entrée de `GameState.inventory` (ordre du serveur) : glyphe de `ItemDef.glyph` du jeu de glyphes courant en couleur `fg`, nom, puis compte aligné à droite `×12` (`x12` en ASCII), l'alignement mesure la largeur réelle (glyphes Wide sur 2 colonnes) ; sac vide : ligne grisée `empty`. Panneau `online` : si les noms dépassent la hauteur utile (bordures retirées), les derniers sont remplacés par une ligne grisée `+K more`. Chaque autre joueur dont `GameState.positions` (remplacé à chaque `ServerMsg::Positions`, vidé par `disconnect` et `Welcome`) donne la position, si la mienne est connue, porte en grisé cap et distance en tuiles (`game::bearing`) : `@ bob ↗ 42` (`NE 42` en ASCII, `here` sous 2 tuiles) ; le texte est coupé à la largeur de la sidebar, jamais le nom.
 
 Fuseau : `state::utc_offset` (via `chrono`, lu une fois ; en docker, `/etc/localtime` est monté par `docker-compose.yml`). Le jeu de glyphes de la config ne change que les symboles du chrome (voir « Chaîne glyphes et couleurs »).
 
