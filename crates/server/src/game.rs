@@ -23,6 +23,8 @@ pub type ConnId = u64;
 pub const TICK: Duration = Duration::from_millis(50);
 const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
+/// Période d'envoi de `ServerMsg::Positions`.
+const POSITIONS_EVERY: Duration = Duration::from_secs(1);
 pub const VIEW_TILES: i32 = VIEW_CHUNKS * CHUNK_SIZE;
 /// Taille de la file d'envoi par client (messages). Pleine = client trop lent ou gelé : déconnecté.
 pub const SEND_QUEUE: usize = 256;
@@ -154,6 +156,8 @@ pub struct Game {
     /// Repousses en attente : échéance et tuile (voir `TileDef::regrow`). Non sauvegardé :
     /// `from_save` la reconstruit avec le délai complet.
     regrow: Vec<(Instant, Pos)>,
+    /// Prochain envoi de `ServerMsg::Positions`.
+    next_positions: Instant,
 }
 
 impl Game {
@@ -168,6 +172,7 @@ impl Game {
             next_id: 1,
             rng,
             regrow: Vec::new(),
+            next_positions: Instant::now(),
         }
     }
 
@@ -200,6 +205,10 @@ impl Game {
             self.stream_chunks(conn, now);
         }
         self.send_entities();
+        if now >= self.next_positions {
+            self.next_positions = now + POSITIONS_EVERY;
+            self.broadcast_positions();
+        }
         let slow: Vec<ConnId> =
             self.players.iter().filter(|(_, p)| p.overflow.get()).map(|(c, _)| *c).collect();
         for conn in slow {
@@ -611,6 +620,16 @@ impl Game {
         }
     }
 
+    fn broadcast_positions(&self) {
+        let mut positions: Vec<(String, Pos)> =
+            self.players.values().map(|p| (p.name.clone(), p.pos)).collect();
+        if positions.is_empty() {
+            return;
+        }
+        positions.sort_by(|a, b| a.0.cmp(&b.0));
+        self.broadcast(ServerMsg::Positions(positions));
+    }
+
     fn broadcast_online(&self) {
         let mut online: Vec<(String, u8)> =
             self.players.values().map(|p| (p.name.clone(), p.color)).collect();
@@ -745,6 +764,26 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn positions_sent_every_second_to_everyone() {
+        let mut g = Game::new(World::new(1));
+        let now = Instant::now();
+        let mut a = join_rx(&mut g, 1, "alice", now);
+        let mut b = join_rx(&mut g, 2, "bob", now);
+        let later = now + Duration::from_secs(1);
+        g.tick(later);
+        let expected = vec![("alice".to_string(), g.players[&1].pos), ("bob".to_string(), g.players[&2].pos)];
+        for rx in [&mut a, &mut b] {
+            let got: Vec<_> = drain(rx)
+                .into_iter()
+                .filter_map(|m| if let ServerMsg::Positions(p) = m { Some(p) } else { None })
+                .collect();
+            assert_eq!(got, vec![expected.clone()]);
+        }
+        g.tick(later + Duration::from_millis(100));
+        assert!(!drain(&mut a).iter().any(|m| matches!(m, ServerMsg::Positions(_))));
     }
 
     #[test]
