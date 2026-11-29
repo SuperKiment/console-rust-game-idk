@@ -127,6 +127,10 @@ pub struct Animal {
     /// Apprivoisé et prié de rester sur place (caresse du maître). Sauvegardé.
     pub staying: bool,
     pub next_step: Instant,
+    /// Nourri jusqu'à cet instant (`None` : pas nourri). Prêt à se reproduire tant que c'est dans le futur. Non sauvegardé.
+    pub fed_until: Option<Instant>,
+    /// Pas de nouveau repas ni de reproduction avant cet instant (délai après une naissance). Non sauvegardé.
+    pub next_breed: Instant,
 }
 
 impl Animal {
@@ -322,7 +326,7 @@ impl Game {
             ClientMsg::Interact(dir) => {
                 p.facing = dir;
                 let target = p.pos.step(dir);
-                self.interact(conn, target);
+                self.interact(conn, target, now);
             }
             ClientMsg::Build(dir, tile) => {
                 p.facing = dir;
@@ -385,7 +389,7 @@ impl Game {
         }
     }
 
-    fn interact(&mut self, conn: ConnId, target: Pos) {
+    fn interact(&mut self, conn: ConnId, target: Pos, now: Instant) {
         // Joueur d'abord : un animal peut partager la tuile d'un joueur (les joueurs le traversent).
         if let Some(other) = self.players.values().find(|p| p.pos == target).map(|p| p.name.clone()) {
             let me = self.players[&conn].name.clone();
@@ -395,7 +399,7 @@ impl Game {
             }
             self.effect(target, Effect::Heart);
         } else if let Some(id) = self.animal_at(target) {
-            crate::ai::pet(self, conn, id, unix_now());
+            crate::ai::pet(self, conn, id, now, unix_now());
         } else if let Some(t) = self.world.tile(target).def().toggles_to {
             self.set_tile(target, t);
             let text = if t.def().walkable { "You open the door." } else { "You close the door." };
@@ -522,8 +526,20 @@ impl Game {
             return None;
         }
         let id = self.alloc_id();
-        self.animals
-            .insert(id, Animal { id, species, pos, facing: Dir::South, tamed_by, staying, next_step: now });
+        self.animals.insert(
+            id,
+            Animal {
+                id,
+                species,
+                pos,
+                facing: Dir::South,
+                tamed_by,
+                staying,
+                next_step: now,
+                fed_until: None,
+                next_breed: now,
+            },
+        );
         self.animal_index.insert(pos, id);
         Some(id)
     }
@@ -583,7 +599,7 @@ impl Game {
     }
 
     /// Envoie au joueur son inventaire complet.
-    fn send_inventory(&self, conn: ConnId) {
+    pub(crate) fn send_inventory(&self, conn: ConnId) {
         if let Some(p) = self.players.get(&conn) {
             p.send(ServerMsg::Inventory(p.inventory.clone()));
         }
