@@ -117,6 +117,7 @@ impl GameState {
             ServerMsg::Rejected(_) => {}
             // Pas encore affiché (issue #205 : réception seulement).
             ServerMsg::Positions(_) => {}
+            ServerMsg::Weather(_) => {}
         }
         self.effects.retain(|(_, _, until)| *until > now);
     }

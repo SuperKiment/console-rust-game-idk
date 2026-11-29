@@ -10,7 +10,7 @@ mod items;
 mod species;
 mod tiles;
 
-pub use biomes::{BIOMES, Biome, BiomeDef};
+pub use biomes::{BIOMES, Biome, BiomeDef, Precip};
 pub use effects::{EFFECTS, Effect, EffectDef};
 pub use items::{ITEMS, Item, ItemDef};
 pub use species::{Ai, SPECIES, Species, SpeciesDef};
