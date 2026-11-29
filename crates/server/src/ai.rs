@@ -1,12 +1,13 @@
 //! Animal behaviour: one generic routine driven by each species' [`Ai`] parameters.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use idk_shared::content::Effect;
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityId, LogKind};
 
-use crate::game::{ConnId, Game, VIEW_TILES};
+use crate::game::{ConnId, Game, VIEW_TILES, remove_items};
 
 /// Animals farther than this from every player are frozen (except tamed ones whose owner is online). Equal to the streaming radius (96 tiles),
 /// already about 2 times the width and 6 times the height a 120x40 terminal shows (±43 to ±58 tiles
@@ -21,6 +22,14 @@ const FOLLOW_DIST: i32 = 2;
 const HEAR_RADIUS: i32 = 10;
 /// Une bête dont le maître est hors ligne depuis au moins ce délai (secondes réelles, 7 jours) peut être apprivoisée par un autre.
 const TAME_EXPIRY_SECS: u64 = 7 * 24 * 3600;
+/// Durée pendant laquelle un animal nourri est prêt à se reproduire.
+const FED_FOR: Duration = Duration::from_secs(60);
+/// Délai, après une naissance, avant que les parents puissent être nourris de nouveau.
+const BREED_COOLDOWN: Duration = Duration::from_secs(300);
+/// Distance maximale entre deux animaux nourris de la même espèce pour qu'un petit naisse.
+const BREED_RANGE: i32 = 3;
+/// Un chunk qui compte déjà autant d'animaux n'en accueille plus de nouveau-né.
+const MAX_ANIMALS_PER_CHUNK: usize = 8;
 
 /// Advances every active animal whose next step is due.
 pub fn step(game: &mut Game, now: Instant) {
@@ -38,6 +47,43 @@ pub fn step(game: &mut Game, now: Instant) {
         .collect();
     for id in due {
         act(game, id, &players, now);
+    }
+    breed(game, now);
+}
+
+/// Pour chaque paire d'animaux nourris de même espèce à portée, fait naître un petit à côté du premier parent.
+/// Parcours par ids triés (déterministe) ; un animal fait au plus une paire par appel.
+fn breed(game: &mut Game, now: Instant) {
+    let mut fed: Vec<EntityId> =
+        game.animals().values().filter(|a| a.fed_until.is_some_and(|t| t > now)).map(|a| a.id).collect();
+    fed.sort_unstable();
+    let mut done = HashSet::new();
+    for (i, &a) in fed.iter().enumerate() {
+        if done.contains(&a) {
+            continue;
+        }
+        let (species, pos) = (game.animals()[&a].species, game.animals()[&a].pos());
+        let mate = fed[i + 1..].iter().copied().find(|b| {
+            let o = &game.animals()[b];
+            !done.contains(b) && o.species == species && o.pos().dist(pos) <= BREED_RANGE
+        });
+        let Some(b) = mate else { continue };
+        let crowded = game.animals().values().filter(|o| o.pos().chunk() == pos.chunk()).count()
+            >= MAX_ANIMALS_PER_CHUNK;
+        if crowded {
+            continue;
+        }
+        let Some(spot) = game.free_spot_near(pos) else { continue };
+        if game.insert_animal(species, spot, None, false, now).is_none() {
+            continue;
+        }
+        game.effect(spot, Effect::Heart);
+        for parent in [a, b] {
+            let p = game.animal_mut(parent);
+            p.fed_until = None;
+            p.next_breed = now + BREED_COOLDOWN;
+            done.insert(parent);
+        }
     }
 }
 
@@ -128,11 +174,23 @@ fn teleport_near(game: &mut Game, id: EntityId, target: Pos) {
 
 /// A player pets an animal: a reaction; tameable animals start following them, and the owner's pets toggle follow / stay.
 /// An animal whose owner has been offline for [`TAME_EXPIRY_SECS`] (or is unknown) is taken over by the petter.
-/// `unix_now`: current time in Unix seconds (a parameter so tests can simulate the clock).
-pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, unix_now: u64) {
+/// Si le joueur a l'aliment de l'espèce dans son sac et que l'animal n'est ni déjà nourri ni en délai après une naissance,
+/// il le nourrit à la place (pas de caresse) : voir [`breed`].
+/// `now` et `unix_now`: temps courant (paramètres pour que les tests simulent l'horloge).
+pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: u64) {
     let me = game.players[&conn].name.clone();
     let a = &game.animals()[&id];
     let (def, pos, tamed_by) = (a.species.def(), a.pos(), a.tamed_by.clone());
+    let can_eat = !a.fed_until.is_some_and(|t| t > now) && now >= a.next_breed;
+    if can_eat
+        && remove_items(&mut game.players.get_mut(&conn).expect("player exists").inventory, &[(def.food, 1)])
+    {
+        game.animal_mut(id).fed_until = Some(now + FED_FOR);
+        game.send_inventory(conn);
+        game.effect(pos, Effect::Heart);
+        game.tell(conn, LogKind::Info, format!("The {} eats the {}.", def.name, def.food.def().name));
+        return;
+    }
     if let Some(line) = game.rng.pick(def.pet) {
         game.tell(conn, LogKind::Animal, *line);
     }
@@ -178,7 +236,7 @@ mod tests {
     use super::*;
     use crate::game::{Event, unix_now};
     use crate::world::World;
-    use idk_shared::content::{Species, Tile};
+    use idk_shared::content::{Item, Species, Tile};
     use idk_shared::protocol::{ClientMsg, ServerMsg};
     use tokio::sync::mpsc::Receiver;
 
@@ -218,7 +276,7 @@ mod tests {
         assert!(g.animals()[&dog].pos().dist(g.players[&1].pos) <= FOLLOW_DIST + 1);
         g.assert_animal_index();
 
-        pet(&mut g, 1, dog, unix_now());
+        pet(&mut g, 1, dog, now, unix_now());
         assert_eq!(g.animals()[&dog].tamed_by.as_deref(), Some("alice"), "petting again keeps the owner");
         assert!(g.animals()[&dog].staying, "petting again makes it stay");
     }
@@ -226,8 +284,8 @@ mod tests {
     #[test]
     fn staying_animal_does_not_move_until_petted_again() {
         let (mut g, dog, _rx, now) = setup(Species::Dog, (1, 0));
-        pet(&mut g, 1, dog, unix_now());
-        pet(&mut g, 1, dog, unix_now());
+        pet(&mut g, 1, dog, now, unix_now());
+        pet(&mut g, 1, dog, now, unix_now());
         assert!(g.animals()[&dog].staying);
         // Maître très loin : ni errance ni téléportation.
         let player = g.players[&1].pos;
@@ -237,7 +295,7 @@ mod tests {
         assert_eq!(g.animals()[&dog].pos(), far);
         g.assert_animal_index();
 
-        pet(&mut g, 1, dog, unix_now());
+        pet(&mut g, 1, dog, now, unix_now());
         assert!(!g.animals()[&dog].staying);
         run(&mut g, now + Duration::from_secs(10), 2);
         assert!(g.animals()[&dog].pos().dist(player) <= 1, "follows again (teleport)");
@@ -257,7 +315,7 @@ mod tests {
         if let Some(away) = away_secs {
             g.offline.insert("bob".into(), (Pos::new(0, 0), Dir::South, vec![], None, unix - away));
         }
-        pet(&mut g, 1, dog, unix);
+        pet(&mut g, 1, dog, now, unix);
         (g, dog)
     }
 
@@ -292,8 +350,8 @@ mod tests {
     #[test]
     fn staying_animal_near_owner_does_not_wander() {
         let (mut g, dog, _rx, now) = setup(Species::Dog, (1, 0));
-        pet(&mut g, 1, dog, unix_now());
-        pet(&mut g, 1, dog, unix_now());
+        pet(&mut g, 1, dog, now, unix_now());
+        pet(&mut g, 1, dog, now, unix_now());
         let pos = g.animals()[&dog].pos();
         run(&mut g, now, 20);
         assert_eq!(g.animals()[&dog].pos(), pos);
@@ -409,5 +467,130 @@ mod tests {
         }
         let ids: Vec<EntityId> = last.expect("entities sent").iter().map(|e| e.id).collect();
         assert!(ids.contains(&near) && !ids.contains(&far));
+    }
+
+    /// Deux vaches (à `(1, 0)` et `(1 + gap, 0)` du joueur) ; le joueur a `flowers` fleurs, son inventaire est vidé du reste.
+    fn two_cows(gap: i32, flowers: u16) -> (Game, EntityId, EntityId, Receiver<ServerMsg>, Instant) {
+        let (mut g, a, rx, now) = setup(Species::Cow, (1, 0));
+        let o = g.players[&1].pos;
+        let b = g.insert_animal(Species::Cow, Pos::new(o.x + 1 + gap, o.y), None, false, now).unwrap();
+        let inv = &mut g.players.get_mut(&1).unwrap().inventory;
+        inv.clear();
+        if flowers > 0 {
+            inv.push((Item::Flower, flowers));
+        }
+        (g, a, b, rx, now)
+    }
+
+    fn flowers(g: &Game) -> u16 {
+        g.players[&1].inventory.iter().find(|(i, _)| *i == Item::Flower).map_or(0, |&(_, c)| c)
+    }
+
+    /// Le joueur 1 "interagit" avec l'animal `id` (nourrit ou caresse).
+    fn feed(g: &mut Game, id: EntityId, now: Instant) {
+        pet(g, 1, id, now, unix_now());
+    }
+
+    fn drain_msgs(rx: &mut Receiver<ServerMsg>) -> Vec<ServerMsg> {
+        let mut v = vec![];
+        while let Ok(m) = rx.try_recv() {
+            v.push(m);
+        }
+        v
+    }
+
+    #[test]
+    fn feeding_takes_one_food_and_sends_inventory() {
+        let (mut g, a, _b, mut rx, now) = two_cows(2, 3);
+        drain_msgs(&mut rx);
+        feed(&mut g, a, now);
+        assert_eq!(flowers(&g), 2);
+        assert!(g.animals()[&a].fed_until.is_some_and(|t| t > now));
+        let msgs = drain_msgs(&mut rx);
+        assert!(
+            msgs.iter().any(|m| matches!(m, ServerMsg::Inventory(inv) if inv == &vec![(Item::Flower, 2)]))
+        );
+        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Log(l) if l.text == "The cow eats the flower.")));
+    }
+
+    #[test]
+    fn without_food_petting_is_the_usual_caress() {
+        let (mut g, a, _b, mut rx, now) = two_cows(2, 0);
+        drain_msgs(&mut rx);
+        feed(&mut g, a, now);
+        assert_eq!(g.animals()[&a].fed_until, None);
+        let msgs = drain_msgs(&mut rx);
+        assert!(!msgs.iter().any(|m| matches!(m, ServerMsg::Inventory(_))));
+        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Log(l) if l.kind == LogKind::Animal)));
+    }
+
+    #[test]
+    fn two_fed_animals_in_range_make_a_baby() {
+        let (mut g, a, b, _rx, now) = two_cows(2, 2);
+        feed(&mut g, a, now);
+        feed(&mut g, b, now);
+        breed(&mut g, now);
+        assert_eq!(g.animals().len(), 3);
+        for parent in [a, b] {
+            assert_eq!(g.animals()[&parent].fed_until, None);
+            assert_eq!(g.animals()[&parent].next_breed, now + BREED_COOLDOWN);
+        }
+        g.assert_animal_index();
+        // Une seule naissance : plus personne n'est nourri.
+        breed(&mut g, now);
+        assert_eq!(g.animals().len(), 3);
+    }
+
+    #[test]
+    fn fed_animals_out_of_range_make_no_baby() {
+        let (mut g, a, b, _rx, now) = two_cows(BREED_RANGE + 2, 2);
+        feed(&mut g, a, now);
+        feed(&mut g, b, now);
+        breed(&mut g, now);
+        assert_eq!(g.animals().len(), 2);
+    }
+
+    #[test]
+    fn expired_meal_makes_no_baby() {
+        let (mut g, a, b, _rx, now) = two_cows(2, 2);
+        feed(&mut g, a, now);
+        feed(&mut g, b, now);
+        breed(&mut g, now + FED_FOR);
+        assert_eq!(g.animals().len(), 2);
+    }
+
+    #[test]
+    fn cannot_feed_again_during_breed_cooldown() {
+        let (mut g, a, b, _rx, now) = two_cows(2, 3);
+        feed(&mut g, a, now);
+        feed(&mut g, b, now);
+        step(&mut g, now);
+        assert_eq!(g.animals().len(), 3);
+        assert_eq!(flowers(&g), 1);
+        feed(&mut g, a, now + Duration::from_secs(10));
+        assert_eq!(flowers(&g), 1, "caress, no food taken");
+        assert_eq!(g.animals()[&a].fed_until, None);
+        feed(&mut g, a, now + BREED_COOLDOWN);
+        assert_eq!(flowers(&g), 0, "fed again once the cooldown is over");
+    }
+
+    #[test]
+    fn full_chunk_blocks_births() {
+        let (mut g, a, b, _rx, now) = two_cows(2, 2);
+        let pos = g.animals()[&a].pos();
+        let mut spots = (-3..=3).flat_map(|dx| (-3..=3).map(move |dy| Pos::new(pos.x + dx, pos.y + 4 + dy)));
+        while g.animals().values().filter(|o| o.pos().chunk() == pos.chunk()).count() < MAX_ANIMALS_PER_CHUNK
+        {
+            let spot = spots.next().expect("room for filler animals");
+            if spot.chunk() == pos.chunk() {
+                g.insert_animal(Species::Sheep, spot, None, false, now);
+            }
+        }
+        let total = g.animals().len();
+        feed(&mut g, a, now);
+        feed(&mut g, b, now);
+        breed(&mut g, now);
+        assert_eq!(g.animals().len(), total);
+        assert!(g.animals()[&a].fed_until.is_some(), "parents stay fed");
     }
 }

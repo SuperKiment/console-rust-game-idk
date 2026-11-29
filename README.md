@@ -58,7 +58,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `e`, espace | interagir, caresser, ouvrir / fermer une porte |
+| `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte |
 | `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall (1 stone)`) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
@@ -69,6 +69,15 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | `F1` | aide : toutes les touches et la légende des glyphes (`F1` ou `esc` referme, `↑`/`↓`/`PgUp`/`PgDn` défilent ; sans effet en incognito) |
 | `F2` | basculer le mode incognito |
 | `esc` deux fois de suite (entre 0,15 et 2 s d'écart, toute autre touche annule ; esc maintenu ne quitte pas), `ctrl-c` | quitter (`ctrl-c` directement) |
+
+Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se reproduire, 5 min avant le repas suivant après une naissance) :
+
+| Aliment | Espèces |
+|---|---|
+| fleur | vache, mouton, lapin |
+| baie | poule, canard, chien, chat, renard |
+| fibre | chèvre |
+| champignon | cochon |
 
 ## Commandes de chat
 

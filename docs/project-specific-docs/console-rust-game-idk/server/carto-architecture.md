@@ -1,19 +1,20 @@
-16
+17
 | Lignes | Section |
 |---|---|
-| 21-35 | Modules |
-| 36-58 | Boucle de jeu |
-| 59-71 | — Tick (20 Hz) |
-| 72-85 | — Actions des joueurs |
-| 86-102 | — Commandes de chat |
-| 103-115 | — Console de l'hôte (stdin) |
-| 116-124 | — Animaux et index de tuiles |
-| 125-139 | — Sessions et déconnexions |
-| 140-166 | Monde par chunks |
-| 167-173 | — Streaming de chunks |
-| 174-190 | IA des animaux (paramétrique) |
-| 191-220 | Sauvegarde |
-| 221-225 | Docs liées |
+| 22-36 | Modules |
+| 37-59 | Boucle de jeu |
+| 60-72 | — Tick (20 Hz) |
+| 73-86 | — Actions des joueurs |
+| 87-103 | — Commandes de chat |
+| 104-116 | — Console de l'hôte (stdin) |
+| 117-125 | — Animaux et index de tuiles |
+| 126-140 | — Sessions et déconnexions |
+| 141-167 | Monde par chunks |
+| 168-174 | — Streaming de chunks |
+| 175-191 | IA des animaux (paramétrique) |
+| 192-199 | — Nourrir et reproduction |
+| 200-229 | Sauvegarde |
+| 230-234 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -75,7 +76,7 @@ Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dan
 
 `Mark` (sans cible) : si `now >= Player.next_mark` (`MARK_COOLDOWN` = 2 s, sinon ignoré sans log ni effet), émet l'effet `Marker` sur la tuile du joueur puis envoie à chaque joueur en ligne un log `System` : « You mark your position (x, y). » pour l'émetteur, « alice is at (x, y), 42 tiles NE. » pour les autres (distance `Pos::dist`, direction `Pos::compass` du destinataire vers l'émetteur ; « alice is right here. » si distance < 2).
 
-Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (caresse) : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte), `set_tile` la bascule et le journal dit « You open the door. » / « You close the door. » ; sinon « X ahead. ».
+Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte), `set_tile` la bascule et le journal dit « You open the door. » / « You close the door. » ; sinon « X ahead. ».
 
 `Chat` : caractères cachés supprimés (`is_hidden_char`, ZWJ conservé), `trim`, 240 caractères max (`MAX_CHAT`), message ignoré s'il n'a aucun caractère visible (`has_visible_char` : vide, blancs ou ZWJ seuls) ; diffusé à tous en `Log(Chat)`, sauf s'il commence par `/` (voir « Commandes de chat »).
 
@@ -187,6 +188,14 @@ flowchart TD
 `ai::step` calcule la liste des joueurs une fois par tick, puis filtre les animaux : `next_step` échu d'abord, puis actif si le maître est en ligne (quelle que soit la distance, sinon la téléportation de `act` ne serait jamais atteinte) ou si un joueur est à moins de `ACTIVE_RADIUS`. Le déchargement de chunks est côté client uniquement : les animaux vivent dans `Game.animals`, rien à décharger côté serveur.
 
 Priorité de décision dans `act` : animal `staying` ne bouge pas du tout (ni errance ni téléportation, même maître loin ou hors ligne) ; animal apprivoisé trop loin (plus de `TELEPORT_DIST` = 40) se téléporte à côté de son maître ; apprivoisé au-delà de `FOLLOW_DIST` suit son maître (délai entre pas divisé par deux, plafonné à 200 ms) ; apprivoisé proche flâne (idle 0,85) ; apprivoisé dont le maître est hors ligne flâne aussi (idle 0,85), sans fuite ni curiosité envers les autres joueurs, et reste à lui (`tamed_by`) ; sinon fuite, curiosité, puis errance. Un pas bloqué tente un déplacement latéral, jamais le demi-tour. Les sons passent dans le journal des joueurs à moins de `HEAR_RADIUS` (10) tuiles, avec un effet `Sound`.
+
+### Nourrir et reproduction
+
+`ai::pet` (appelée par `Game::interact` avec `now`) teste d'abord le repas : si l'animal n'est pas nourri (`Animal.fed_until` vide ou passé), si `now >= Animal.next_breed` et si `remove_items` retire 1 `SpeciesDef.food` du sac du joueur, alors `fed_until = now + FED_FOR` (60 s), `send_inventory`, effet `Heart`, journal Info « The cow eats the flower. », et retour : pas de caresse, donc pas de bascule suit / reste. Sinon la caresse habituelle s'applique. Le repas passe avant la règle de maître : on peut nourrir l'animal apprivoisé d'un autre joueur (le refus « loyal to » ne concerne que l'apprivoisement).
+
+`ai::breed`, appelée en fin de `ai::step` (donc à chaque tick), ne regarde que les animaux nourris (`fed_until > now`), triés par id (déterministe). Pour un animal, la première autre bête non appariée de même espèce à `BREED_RANGE` (3) tuiles ou moins est son partenaire. Si le chunk du premier parent compte moins de `MAX_ANIMALS_PER_CHUNK` (8) animaux et si `free_spot_near` donne une tuile, `insert_animal` crée le petit (sauvage, `None, false`), effet `Heart` ; les deux parents repassent à `fed_until = None` et `next_breed = now + BREED_COOLDOWN` (300 s). Plafond atteint ou aucune tuile libre : rien ne naît, les parents restent nourris jusqu'à l'expiration. Un animal fait au plus une paire par tick.
+
+`fed_until` et `next_breed` ne sont pas sauvegardés (aucune migration) : `insert_animal` les initialise à `None` et `now`, donc après un redémarrage tout animal est non nourri et sans délai.
 
 ## Sauvegarde
 
