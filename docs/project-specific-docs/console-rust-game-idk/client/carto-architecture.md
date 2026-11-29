@@ -3,14 +3,14 @@
 |---|---|
 | 18-35 | Modules |
 | 36-54 | Démarrage |
-| 55-71 | Boucle principale |
-| 72-93 | Connexion et reconnexion |
-| 94-111 | GameState |
-| 112-130 | Layouts |
-| 131-152 | Chaîne glyphes et couleurs |
-| 153-174 | Assistant de configuration |
-| 175-180 | Table BINDINGS |
-| 181-185 | Docs liées |
+| 55-73 | Boucle principale |
+| 74-95 | Connexion et reconnexion |
+| 96-113 | GameState |
+| 114-132 | Layouts |
+| 133-154 | Chaîne glyphes et couleurs |
+| 155-176 | Assistant de configuration |
+| 177-182 | Table BINDINGS |
+| 183-187 | Docs liées |
 # Client : architecture
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -22,7 +22,7 @@
 | `src/main.rs` | arguments `clap`, chargement de la config, assistant ou jeu |
 | `src/setup.rs` | assistant de configuration (machine d'états `Wizard`, boucle `run`) |
 | `src/config.rs` | `Config` (TOML), `GlyphSet`, `ColorDepth`, chemin du fichier |
-| `src/app.rs` | `App`, boucle `tokio::select`, modes `Play` / `Chat` / `Help`, statut de connexion |
+| `src/app.rs` | `App`, boucle `tokio::select`, modes `Play` / `Chat` / `Help` / `Map`, statut de connexion |
 | `src/net.rs` | tâche de connexion avec reconnexion automatique |
 | `src/state.rs` | `GameState` : ce que le client sait du monde |
 | `src/input.rs` | table `BINDINGS`, `action_for`, `push_pasted`, `pop_grapheme` |
@@ -66,6 +66,8 @@ Nom par défaut (`config::default_name`) : `$USER` s'il est non vide, sinon `pla
 Aucune simulation côté client : l'écran n'est que le reflet du dernier état reçu. Les actions ne sont envoyées que si `Status::Online`.
 
 Modes de saisie : `Mode::Play` (touches via `BINDINGS`), `Mode::Help { scroll: u16 }` (écran d'aide, voir ci-dessous) et `Mode::Chat(String)` (Entrée envoie, Échap annule, 240 caractères max ; Ctrl/Alt/Super + touche ignorés sauf Ctrl+C qui quitte ; un collage devient une ligne unique, retours à la ligne remplacés par des espaces, jamais envoyée toute seule ; ↑/↓ parcourent l'historique des messages réellement envoyés pendant la session, `chat_history` (50 max, doublon consécutif ignoré, non persisté) : le 1er ↑ sauvegarde le tampon dans `chat_draft`, ↓ au-delà du dernier le restaure, `Action::Chat` remet `history_pos` à `None`). Esc en jeu (`ConfirmQuit`) : le premier Esc journalise « Press Esc again to quit. », un second Esc dans les 2 s (`QUIT_CONFIRM`) quitte, toute autre touche entre les deux désarme la confirmation (`quit_armed = None`) ; statut `Rejected` : un seul Esc quitte (l'événement `Rejected` écrit « Rejected: <raison> » au journal et vide l'état de jeu comme une déconnexion). Anti-autorepeat : sans protocole clavier kitty, un Esc maintenu arrive en `Press` répétés. `Repeat` et tout Esc reçu moins de 150 ms (`ESC_REPEAT`) après le précédent Esc sont ignorés (en jeu comme en chat, donc le Esc qui ferme le chat n'arme rien) ; ils repoussent l'horodatage (`last_esc`, et `quit_armed` s'il est armé) : une rafale continue ne quitte jamais, le second Esc valide doit venir entre 150 ms et 2 s après le dernier Esc. Ctrl+C quitte tout de suite.
+
+Carte du monde : `m` (`Action::Map`) en `Mode::Play` ouvre `Mode::Map { cx, cy }` (centre de la vue en coordonnées de chunk, initialisé au chunk de `state.my_pos()`) ; sans position connue ou en incognito : sans effet. En carte : flèches / `wasd` / `hjkl` / `zqsd` (via `action_for`, `Action::Move`) déplacent `cx`, `cy` de 1, `m` ou Esc referment (retour en `Play`, Esc n'arme pas `quit_armed`), toute autre touche est ignorée, rien n'est envoyé au serveur. Ctrl+C quitte, les autres Ctrl/Alt/Super + touche sont ignorés. Le rendu de la carte n'existe pas encore : le jeu reste dessiné dessous.
 
 Écran d'aide : F1 (`Action::Help`) en `Mode::Play` ouvre `Mode::Help { scroll: 0 }` ; sans effet en incognito (`act` ignore l'action : aucun popup de jeu dans le faux éditeur, donc `Help` n'existe jamais avec `incognito` actif). En aide : Esc ou F1 referment (retour en `Play`, Esc n'arme pas `quit_armed` ni ne journalise « Press Esc again » ; le filtre d'autorepeat `last_esc` s'applique avant, donc un Esc maintenu ne quitte pas non plus), ↑/↓ défilent d'une ligne, PgUp/PgDn de `HELP_PAGE` (10) lignes (ils ne touchent pas `log_scroll`), toute autre touche est ignorée (F2 compris). Ctrl+C quitte comme en chat (les autres Ctrl/Alt/Super + touche sont ignorés). Borne du défilement : la hauteur visible n'est connue qu'au rendu, `ui::help::draw` écrit donc `App.help_max_scroll` (`Cell<u16>` = lignes de contenu moins hauteur du corps) et `on_terminal_at` y borne `scroll` ; le rendu applique aussi `min` (terminal redimensionné entre deux images). Légende : les tuiles `connects` (mur) montrent le mur isolé (`GlyphSet::wall(0, …)`), comme la carte, pas `def.glyph`.
 

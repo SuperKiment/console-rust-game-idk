@@ -20,6 +20,8 @@ pub enum Action {
     ToggleIncognito,
     /// F1 : ouvre l'écran d'aide (touches et légende des glyphes).
     Help,
+    /// `m` : ouvre la carte du monde plein écran.
+    Map,
     /// PgUp : remonte le journal.
     LogUp,
     /// PgDn : redescend le journal.
@@ -66,6 +68,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding { keys: &[Char('p')], action: Action::Mark, help: Some(("p", "mark position")) },
     Binding { keys: &[Enter, Char('t')], action: Action::Chat, help: Some(("t enter", "chat")) },
     Binding { keys: &[F(1)], action: Action::Help, help: Some(("F1", "help")) },
+    Binding { keys: &[Char('m')], action: Action::Map, help: Some(("m", "world map")) },
     Binding { keys: &[F(2)], action: Action::ToggleIncognito, help: Some(("F2", "incognito")) },
     Binding { keys: &[PageUp], action: Action::LogUp, help: Some(("pgup pgdn", "scroll log")) },
     Binding { keys: &[PageDown], action: Action::LogDown, help: None },

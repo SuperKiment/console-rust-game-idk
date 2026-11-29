@@ -563,7 +563,7 @@ mod tests {
         };
         let es = vec![me, animal(10, "bob", mine_staying), animal(11, "eve", true)];
         app.state.apply(ServerMsg::Entities(es), Instant::now());
-        screen_at(&app, 120, 40)
+        screen_at(&app, 120, 44)
     }
 
     #[test]

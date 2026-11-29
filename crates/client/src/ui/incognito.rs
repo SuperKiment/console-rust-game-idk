@@ -202,8 +202,8 @@ fn draw_bar(f: &mut Frame, app: &App, area: Rect) {
 
     let middle = match &app.mode {
         Mode::Chat(text) => command_line(text, mid.width as usize),
-        // `Mode::Help` n'existe pas en incognito (F1 ignoré) ; traité comme `Play` par exhaustivité.
-        Mode::Play | Mode::Help { .. } => match notice(app) {
+        // `Mode::Help` et `Mode::Map` n'existent pas en incognito (F1 et `m` ignorés) ; traité comme `Play` par exhaustivité.
+        Mode::Play | Mode::Help { .. } | Mode::Map { .. } => match notice(app) {
             Some(n) => format!(" {n}"),
             None => app
                 .state
