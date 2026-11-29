@@ -3,7 +3,6 @@
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`).
 
 use idk_shared::content::Effect;
-use idk_shared::geo::Pos;
 use idk_shared::protocol::{LogKind, ServerMsg};
 
 use crate::game::{ConnId, Game, clean_chat};
@@ -110,7 +109,7 @@ fn who(game: &mut Game, conn: ConnId, _args: &str) {
             let place = if p.pos.dist(me) < 2 {
                 "here".to_string()
             } else {
-                format!("{} tiles {}", p.pos.dist(me), cardinal(me, p.pos))
+                format!("{} tiles {}", p.pos.dist(me), me.compass(p.pos))
             };
             (p.name.clone(), format!("{label} — {place}"))
         })
@@ -228,21 +227,12 @@ fn release(game: &mut Game, conn: ConnId, _args: &str) {
     game.tell(conn, LogKind::Info, format!("The {species} is free now."));
 }
 
-/// Secteur (N, NE, E, SE, S, SW, W, NW) de `to` vu depuis `from`. `y` croît vers le sud.
-pub fn cardinal(from: Pos, to: Pos) -> &'static str {
-    const SECTORS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    let (dx, dy) = ((to.x - from.x) as f64, (to.y - from.y) as f64);
-    // Angle depuis le nord, dans le sens horaire.
-    let deg = dx.atan2(-dy).to_degrees().rem_euclid(360.0);
-    SECTORS[((deg / 45.0).round() as usize) % 8]
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
 
     use idk_shared::content::Tile;
-    use idk_shared::geo::Dir;
+    use idk_shared::geo::{Dir, Pos};
     use idk_shared::protocol::{LogLine, ServerMsg};
 
     use super::*;
@@ -265,19 +255,6 @@ mod tests {
             drain(rx);
         }
         (g, rxs)
-    }
-
-    #[test]
-    fn cardinal_sectors() {
-        let o = Pos::new(0, 0);
-        assert_eq!(cardinal(o, Pos::new(0, -10)), "N");
-        assert_eq!(cardinal(o, Pos::new(10, -10)), "NE");
-        assert_eq!(cardinal(o, Pos::new(10, 0)), "E");
-        assert_eq!(cardinal(o, Pos::new(10, 10)), "SE");
-        assert_eq!(cardinal(o, Pos::new(0, 10)), "S");
-        assert_eq!(cardinal(o, Pos::new(-10, 10)), "SW");
-        assert_eq!(cardinal(o, Pos::new(-10, 0)), "W");
-        assert_eq!(cardinal(o, Pos::new(-10, -10)), "NW");
     }
 
     #[test]
