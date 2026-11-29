@@ -63,6 +63,8 @@ pub struct GameState {
     explored: HashMap<ChunkPos, Biome>,
     pub entities: Vec<EntityView>,
     pub online: Vec<(String, u8)>,
+    /// Positions de tous les joueurs (soi compris), remplacées à chaque `Positions`.
+    pub positions: Vec<(String, Pos)>,
     /// Sac du joueur, vide jusqu'au premier `Inventory` après le Welcome.
     pub inventory: Vec<(Item, u16)>,
     pub log: VecDeque<LogEntry>,
@@ -115,8 +117,7 @@ impl GameState {
             ServerMsg::Inventory(inv) => self.inventory = inv,
             // Inatteignable : `net::session` intercepte `Rejected` avant l'état.
             ServerMsg::Rejected(_) => {}
-            // Pas encore affiché (issue #205 : réception seulement).
-            ServerMsg::Positions(_) => {}
+            ServerMsg::Positions(list) => self.positions = list,
             ServerMsg::Weather(_) => {}
         }
         self.effects.retain(|(_, _, until)| *until > now);
@@ -131,11 +132,11 @@ impl GameState {
         self.me = None;
         self.entities.clear();
         self.online.clear();
+        self.positions.clear();
         self.effects.clear();
     }
 
     /// Biome dominant des chunks déjà vus (conservé hors ligne et entre sessions de même seed).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn explored(&self) -> &HashMap<ChunkPos, Biome> {
         &self.explored
     }
