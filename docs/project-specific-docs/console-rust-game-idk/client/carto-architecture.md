@@ -1,16 +1,16 @@
 13
 | Lignes | Section |
 |---|---|
-| 18-35 | Modules |
-| 36-54 | Démarrage |
-| 55-73 | Boucle principale |
-| 74-95 | Connexion et reconnexion |
-| 96-114 | GameState |
-| 115-133 | Layouts |
-| 134-155 | Chaîne glyphes et couleurs |
-| 156-177 | Assistant de configuration |
-| 178-183 | Table BINDINGS |
-| 184-188 | Docs liées |
+| 18-36 | Modules |
+| 37-55 | Démarrage |
+| 56-74 | Boucle principale |
+| 75-96 | Connexion et reconnexion |
+| 97-115 | GameState |
+| 116-134 | Layouts |
+| 135-157 | Chaîne glyphes et couleurs |
+| 158-179 | Assistant de configuration |
+| 180-185 | Table BINDINGS |
+| 186-190 | Docs liées |
 # Client : architecture
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -30,6 +30,7 @@
 | `src/ui/game.rs`, `incognito.rs` | les deux layouts |
 | `src/ui/help.rs` | popup d'aide (F1) dessiné par-dessus le layout normal |
 | `src/ui/map.rs` | rendu de la carte, partagé par les layouts |
+| `src/ui/worldmap.rs` | écran de la carte du monde (`Mode::Map`), dessiné plein écran par-dessus le layout normal |
 | `src/ui/glyphs.rs`, `theme.rs` | choix des symboles et couleurs ; thèmes `NORMAL` et `INCOGNITO` |
 | `src/ui/setup.rs` | dessin de l'assistant |
 
@@ -67,7 +68,7 @@ Aucune simulation côté client : l'écran n'est que le reflet du dernier état 
 
 Modes de saisie : `Mode::Play` (touches via `BINDINGS`), `Mode::Help { scroll: u16 }` (écran d'aide, voir ci-dessous) et `Mode::Chat(String)` (Entrée envoie, Échap annule, 240 caractères max ; Ctrl/Alt/Super + touche ignorés sauf Ctrl+C qui quitte ; un collage devient une ligne unique, retours à la ligne remplacés par des espaces, jamais envoyée toute seule ; ↑/↓ parcourent l'historique des messages réellement envoyés pendant la session, `chat_history` (50 max, doublon consécutif ignoré, non persisté) : le 1er ↑ sauvegarde le tampon dans `chat_draft`, ↓ au-delà du dernier le restaure, `Action::Chat` remet `history_pos` à `None`). Esc en jeu (`ConfirmQuit`) : le premier Esc journalise « Press Esc again to quit. », un second Esc dans les 2 s (`QUIT_CONFIRM`) quitte, toute autre touche entre les deux désarme la confirmation (`quit_armed = None`) ; statut `Rejected` : un seul Esc quitte (l'événement `Rejected` écrit « Rejected: <raison> » au journal et vide l'état de jeu comme une déconnexion). Anti-autorepeat : sans protocole clavier kitty, un Esc maintenu arrive en `Press` répétés. `Repeat` et tout Esc reçu moins de 150 ms (`ESC_REPEAT`) après le précédent Esc sont ignorés (en jeu comme en chat, donc le Esc qui ferme le chat n'arme rien) ; ils repoussent l'horodatage (`last_esc`, et `quit_armed` s'il est armé) : une rafale continue ne quitte jamais, le second Esc valide doit venir entre 150 ms et 2 s après le dernier Esc. Ctrl+C quitte tout de suite.
 
-Carte du monde : `m` (`Action::Map`) en `Mode::Play` ouvre `Mode::Map { cx, cy }` (centre de la vue en coordonnées de chunk, initialisé au chunk de `state.my_pos()`) ; sans position connue ou en incognito : sans effet. En carte : flèches / `wasd` / `hjkl` / `zqsd` (via `action_for`, `Action::Move`) déplacent `cx`, `cy` de 1, `m` ou Esc referment (retour en `Play`, Esc n'arme pas `quit_armed`), toute autre touche est ignorée, rien n'est envoyé au serveur. Ctrl+C quitte, les autres Ctrl/Alt/Super + touche sont ignorés. Le rendu de la carte n'existe pas encore : le jeu reste dessiné dessous.
+Carte du monde : `m` (`Action::Map`) en `Mode::Play` ouvre `Mode::Map { cx, cy }` (centre de la vue en coordonnées de chunk, initialisé au chunk de `state.my_pos()`) ; sans position connue ou en incognito : sans effet. En carte : flèches / `wasd` / `hjkl` / `zqsd` (via `action_for`, `Action::Move`) déplacent `cx`, `cy` de 1, `m` ou Esc referment (retour en `Play`, Esc n'arme pas `quit_armed`), toute autre touche est ignorée, rien n'est envoyé au serveur. Ctrl+C quitte, les autres Ctrl/Alt/Super + touche sont ignorés. Rendu : voir « Chaîne glyphes et couleurs », écran de la carte du monde.
 
 Écran d'aide : F1 (`Action::Help`) en `Mode::Play` ouvre `Mode::Help { scroll: 0 }` ; sans effet en incognito (`act` ignore l'action : aucun popup de jeu dans le faux éditeur, donc `Help` n'existe jamais avec `incognito` actif). En aide : Esc ou F1 referment (retour en `Play`, Esc n'arme pas `quit_armed` ni ne journalise « Press Esc again » ; le filtre d'autorepeat `last_esc` s'applique avant, donc un Esc maintenu ne quitte pas non plus), ↑/↓ défilent d'une ligne, PgUp/PgDn de `HELP_PAGE` (10) lignes (ils ne touchent pas `log_scroll`), toute autre touche est ignorée (F2 compris). Ctrl+C quitte comme en chat (les autres Ctrl/Alt/Super + touche sont ignorés). Borne du défilement : la hauteur visible n'est connue qu'au rendu, `ui::help::draw` écrit donc `App.help_max_scroll` (`Cell<u16>` = lignes de contenu moins hauteur du corps) et `on_terminal_at` y borne `scroll` ; le rendu applique aussi `min` (terminal redimensionné entre deux images). Légende : les tuiles `connects` (mur) montrent le mur isolé (`GlyphSet::wall(0, …)`), comme la carte, pas `def.glyph`.
 
@@ -149,6 +150,7 @@ flowchart LR
 - Les murs (`def.connects`) choisissent un trait de boîte selon leurs voisins identiques (`wall_mask` : 1 nord, 2 est, 4 sud, 8 ouest) ; en `Wide`, une seconde cellule prolonge le trait vers l'est.
 - Priorité d'affichage d'une cellule : effet, puis entité, puis tuile. La tuile visée est éclaircie (normal) ou soulignée (incognito).
 - Écran d'aide (`ui/help.rs`, `draw(f, app)`) : popup centré, marges de 2 (`Rect::inner` renvoie un rectangle vide si le terminal est trop petit, pas de panique), bordure `ui::bordered`, titre ` help — esc to close ` (`-` en ASCII). Contenu généré par `lines` : section `keys` (une ligne par `Binding` de `BINDINGS`, toutes les touches y compris les variantes sans `help`, via `key_name` ; libellé via `action_label`, `→` remplacé par `->` en ASCII ; ligne `ctrl-c` ajoutée à la main car absente de `BINDINGS`), section `tiles` (`Tile::ALL`), section `animals` (`Species::ALL` puis `PLAYER_GLYPH`), section `items` (`Item::ALL`) : glyphe du `GlyphSet` courant en couleur `fg`, colonne de 3 cellules, puis le `name`.
+- Écran de la carte du monde (`ui/worldmap.rs`, `draw(f, app)`, appelé par `ui::draw` en `Mode::Map` après `game::draw`, comme l'aide) : `Clear` plein écran, cadre `ui::bordered` titré ` world map — m/esc close, arrows move `, dernière ligne intérieure = `chunk (cx, cy)` (centre du mode), le reste est la grille. 1 chunk = 1 cellule (2 en `Wide`), vue centrée sur `(cx, cy)`. Chunk de `state.explored()` : fond `BiomeDef.bg` éclairci de 0,22 (`glyphs::lighten`), peint par `ColorDepth::paint` ; en `Ascii`, lettre du biome en plus (table `BIOME_LETTER`, une lettre par `Biome::ALL`, testé) ; chunk inconnu : espaces sans fond. Marques par-dessus (fond du chunk conservé) : `o` pour chaque entité `Look::Player` visible autre que moi, puis `@` sur le chunk de `state.map_center()` (dernière position connue hors ligne), dans la couleur du joueur (`map::entity_look`). Les autres joueurs ne sont connus que s'ils sont dans les `entities` du tick (pas de liste de positions globale).
 - Chrome en jeu de glyphes `Ascii` (`ui::bordered`, `ui::pick`) : bordures `+-|`, spinner `| / - \`, curseur de saisie `_`, `...`, séparateurs `-`/`|`, `arrows` à la place des flèches dans le panneau `keys`, `up`/`down`/`left`/`right` et `->` dans l'écran d'aide ; sinon bordures arrondies, spinner braille, `█`, `…`, `·`.
 - Hors ligne : la carte est dessinée avec couleurs divisées par 2 et `DIM` (`map::render`).
 - Fond : `bg` de la tuile, sinon `bg` du biome, sinon `theme.unknown` ; chunk inconnu = fond `unknown`.

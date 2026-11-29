@@ -136,7 +136,6 @@ impl GameState {
     }
 
     /// Biome dominant des chunks déjà vus (conservé hors ligne et entre sessions de même seed).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn explored(&self) -> &HashMap<ChunkPos, Biome> {
         &self.explored
     }
