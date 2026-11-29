@@ -28,7 +28,7 @@ Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, v
 
 ## Exemples
 
-Nouvel animal : une ligne dans `SPECIES` (comportement composé avec les champs de `Ai` : `flee_radius`, `curious_radius`, `tameable`…), puis l'ajouter aux `spawns` d'un ou plusieurs biomes.
+Nouvel animal : une ligne dans `SPECIES` (comportement composé avec les champs de `Ai` : `flee_radius`, `curious_radius`, `tameable`…) et `food` (l'`Item` qui le nourrit ; doit être lâché par au moins une tuile, vérifié par `every_species_food_is_obtainable`), puis l'ajouter aux `spawns` d'un ou plusieurs biomes.
 
 Nouveau biome : une ligne dans `BIOMES`. Les biomes terrestres partagent la bande `LAND` ; dans une même bande, le biome au climat le plus proche gagne (`Biome::select`). Les bandes d'altitude doivent couvrir tout l'intervalle (test `elevation_bands_cover_range`).
 
