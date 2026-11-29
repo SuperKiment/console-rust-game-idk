@@ -141,6 +141,7 @@ fn action_label(action: Action) -> String {
         Action::Chat => "chat".into(),
         Action::ToggleIncognito => "incognito".into(),
         Action::Help => "help".into(),
+        Action::Map => "world map".into(),
         Action::LogUp => "scroll log up".into(),
         Action::LogDown => "scroll log down".into(),
         Action::LogEnd => "log back to bottom".into(),

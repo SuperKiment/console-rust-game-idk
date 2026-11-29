@@ -36,6 +36,11 @@ pub enum Mode {
     Help {
         scroll: u16,
     },
+    /// Carte du monde plein écran (`m`) ; `cx`, `cy` = centre de la vue en coordonnées de chunk.
+    Map {
+        cx: i32,
+        cy: i32,
+    },
 }
 
 pub enum Status {
@@ -226,7 +231,7 @@ impl App {
             self.quit_armed = None;
         }
         // Ctrl+C quitte aussi en chat et en aide ; les autres Ctrl/Alt/Super + touche sont ignorés.
-        if matches!(self.mode, Mode::Chat(_) | Mode::Help { .. }) && has_modifier(key) {
+        if matches!(self.mode, Mode::Chat(_) | Mode::Help { .. } | Mode::Map { .. }) && has_modifier(key) {
             if action_for(key) == Some(Action::Quit) {
                 self.quit = true;
             }
@@ -301,6 +306,18 @@ impl App {
                     _ => {}
                 }
             }
+            // Carte : flèches / wasd / hjkl / zqsd déplacent la vue d'un chunk, `m` ou Esc referme
+            // (sans armer la sortie), le reste est ignoré.
+            Mode::Map { cx, cy } => match key.code {
+                KeyCode::Esc | KeyCode::Char('m') => self.mode = Mode::Play,
+                _ => {
+                    if let Some(Action::Move(dir)) = action_for(key) {
+                        let (dx, dy) = dir.delta();
+                        *cx += dx;
+                        *cy += dy;
+                    }
+                }
+            },
             Mode::Play => {
                 if let Some(action) = action_for(key) {
                     match action {
@@ -336,6 +353,12 @@ impl App {
             // Incognito : aucun popup de jeu dans le faux éditeur.
             Action::Help if self.incognito => {}
             Action::Help => self.mode = Mode::Help { scroll: 0 },
+            Action::Map if self.incognito => {}
+            Action::Map => {
+                if let Some(c) = self.state.my_pos().map(|p| p.chunk()) {
+                    self.mode = Mode::Map { cx: c.x, cy: c.y };
+                }
+            }
             Action::LogUp => self.state.scroll_log(true, LOG_PAGE),
             Action::LogDown => self.state.scroll_log(false, LOG_PAGE),
             Action::LogEnd => self.state.log_scroll = 0,
@@ -743,6 +766,62 @@ mod tests {
 
     fn key(code: KeyCode) -> Event {
         Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    }
+
+    /// Appli en ligne avec le joueur en (40, -3), soit le chunk (2, -1).
+    fn map_app() -> App {
+        use idk_shared::protocol::{EntityView, Look, ServerMsg};
+        let mut app = App::for_test(Status::Online);
+        let now = Instant::now();
+        app.state.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 0 }, now);
+        app.state.apply(
+            ServerMsg::Entities(vec![EntityView {
+                id: 1,
+                pos: idk_shared::geo::Pos::new(40, -3),
+                facing: Dir::North,
+                look: Look::Player { name: "a".into(), color: 0 },
+            }]),
+            now,
+        );
+        app
+    }
+
+    #[test]
+    fn m_opens_map_on_player_chunk_and_arrows_pan() {
+        let mut app = map_app();
+        let c = idk_shared::geo::Pos::new(40, -3).chunk();
+        app.on_terminal(key(KeyCode::Char('m')));
+        assert!(matches!(app.mode, Mode::Map { cx, cy } if (cx, cy) == (c.x, c.y)));
+        app.on_terminal(key(KeyCode::Right));
+        assert!(matches!(app.mode, Mode::Map { cx, cy } if (cx, cy) == (c.x + 1, c.y)));
+        app.on_terminal(key(KeyCode::Char('k')));
+        assert!(matches!(app.mode, Mode::Map { cx, cy } if (cx, cy) == (c.x + 1, c.y - 1)));
+        app.on_terminal(key(KeyCode::Char('t')));
+        assert!(matches!(app.mode, Mode::Map { .. }));
+        app.on_terminal(key(KeyCode::Char('m')));
+        assert!(matches!(app.mode, Mode::Play));
+        assert!(app.sent.try_recv().is_err());
+    }
+
+    #[test]
+    fn map_esc_returns_to_play_without_quit_prompt() {
+        let mut app = map_app();
+        app.on_terminal(key(KeyCode::Char('m')));
+        app.on_terminal(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Play));
+        assert!(!app.quit && app.quit_armed.is_none());
+        assert!(app.sent.try_recv().is_err());
+    }
+
+    #[test]
+    fn m_does_nothing_in_incognito_or_without_position() {
+        let mut app = map_app();
+        app.incognito = true;
+        app.on_terminal(key(KeyCode::Char('m')));
+        assert!(matches!(app.mode, Mode::Play));
+        let mut app = App::for_test(Status::Online);
+        app.on_terminal(key(KeyCode::Char('m')));
+        assert!(matches!(app.mode, Mode::Play));
     }
 
     #[test]
