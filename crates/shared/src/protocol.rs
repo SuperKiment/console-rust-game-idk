@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::{Biome, Effect, Item, Species, Tile};
 use crate::geo::{CHUNK_AREA, ChunkPos, Dir, Pos};
 
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Radius (in chunks) of the area the server streams around each player.
 pub const VIEW_CHUNKS: i32 = 3;
@@ -134,6 +134,9 @@ pub enum ServerMsg {
     Rejected(String),
     /// Inventaire complet du joueur, envoyé au Welcome et à chaque changement.
     Inventory(Vec<(Item, u16)>),
+    /// Position de chaque joueur en ligne (soi compris), triée par nom, même hors de la vue.
+    /// Envoyée chaque seconde, à tous.
+    Positions(Vec<(String, Pos)>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

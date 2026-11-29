@@ -3,18 +3,18 @@
 |---|---|
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
-| 60-72 | — Tick (20 Hz) |
-| 73-86 | — Actions des joueurs |
-| 87-103 | — Commandes de chat |
-| 104-116 | — Console de l'hôte (stdin) |
-| 117-125 | — Animaux et index de tuiles |
-| 126-140 | — Sessions et déconnexions |
-| 141-167 | Monde par chunks |
-| 168-174 | — Streaming de chunks |
-| 175-191 | IA des animaux (paramétrique) |
-| 192-199 | — Nourrir et reproduction |
-| 200-229 | Sauvegarde |
-| 230-234 | Docs liées |
+| 60-73 | — Tick (20 Hz) |
+| 74-87 | — Actions des joueurs |
+| 88-104 | — Commandes de chat |
+| 105-117 | — Console de l'hôte (stdin) |
+| 118-126 | — Animaux et index de tuiles |
+| 127-141 | — Sessions et déconnexions |
+| 142-168 | Monde par chunks |
+| 169-175 | — Streaming de chunks |
+| 176-192 | IA des animaux (paramétrique) |
+| 193-200 | — Nourrir et reproduction |
+| 201-230 | Sauvegarde |
+| 231-235 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -66,7 +66,8 @@ flowchart LR
 3. **IA** : `ai::step`.
 4. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
 5. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
-6. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
+6. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
+7. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
 Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
 
