@@ -34,6 +34,21 @@ pub fn shifted(unix: u64, offset: i64) -> u64 {
     unix.saturating_add_signed(offset)
 }
 
+/// Biome le plus fréquent ; égalité : plus petit discriminant.
+fn dominant_biome(biomes: &[Biome]) -> Biome {
+    let mut counts = vec![0usize; Biome::ALL.len()];
+    for &b in biomes {
+        counts[b as usize] += 1;
+    }
+    let mut best = 0;
+    for (i, &n) in counts.iter().enumerate() {
+        if n > counts[best] {
+            best = i;
+        }
+    }
+    Biome::ALL[best]
+}
+
 #[derive(Default)]
 pub struct GameState {
     pub me: Option<EntityId>,
@@ -44,6 +59,8 @@ pub struct GameState {
     pub name: String,
     pub seed: u64,
     chunks: HashMap<ChunkPos, ChunkData>,
+    /// Biome dominant de chaque chunk déjà reçu ; jamais élagué (pas de `KEEP_CHUNKS`).
+    explored: HashMap<ChunkPos, Biome>,
     pub entities: Vec<EntityView>,
     pub online: Vec<(String, u8)>,
     /// Sac du joueur, vide jusqu'au premier `Inventory` après le Welcome.
@@ -58,16 +75,21 @@ impl GameState {
     pub fn apply(&mut self, msg: ServerMsg, now: Instant) {
         match msg {
             ServerMsg::Welcome { id, name, seed } => {
+                // Même monde (même seed) : les chunks déjà vus restent connus.
+                let explored =
+                    if seed == self.seed { std::mem::take(&mut self.explored) } else { HashMap::new() };
                 *self = GameState {
                     me: Some(id),
                     name,
                     seed,
+                    explored,
                     log: std::mem::take(&mut self.log),
                     log_scroll: self.log_scroll,
                     ..Default::default()
                 };
             }
             ServerMsg::Chunk(c) if c.is_valid() => {
+                self.explored.insert(c.pos, dominant_biome(&c.biomes));
                 self.chunks.insert(c.pos, c);
             }
             ServerMsg::Chunk(_) => {}
@@ -107,6 +129,12 @@ impl GameState {
         self.entities.clear();
         self.online.clear();
         self.effects.clear();
+    }
+
+    /// Biome dominant des chunks déjà vus (conservé hors ligne et entre sessions de même seed).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn explored(&self) -> &HashMap<ChunkPos, Biome> {
+        &self.explored
     }
 
     /// Hors ligne = plus d'identité mais une position gardée (`None` avant le premier Welcome).
@@ -410,5 +438,39 @@ mod tests {
         s.scroll_log(true, 10_000);
         s.push_log(LogLine::new(LogKind::Info, "newer"));
         assert_eq!(s.log_scroll, LOG_SIZE - 1);
+    }
+
+    #[test]
+    fn dominant_biome_majority_and_tie() {
+        use Biome::*;
+        assert_eq!(dominant_biome(&[Forest, Plains, Forest]), Forest);
+        // Égalité : plus petit discriminant (Plains avant Forest dans la table).
+        assert_eq!(dominant_biome(&[Forest, Plains]), Plains);
+        assert_eq!(dominant_biome(&[Forest, Plains, Plains, Forest]), Plains);
+    }
+
+    #[test]
+    fn explored_survives_pruning() {
+        let now = Instant::now();
+        let mut s = state_at(Pos::new(0, 0), now);
+        s.apply(ServerMsg::Chunk(chunk(0, 0)), now);
+        let far = Pos::new((KEEP_CHUNKS + 5) * idk_shared::geo::CHUNK_SIZE, 0);
+        let look = Look::Player { name: "a".into(), color: 0 };
+        s.apply(ServerMsg::Entities(vec![EntityView { id: 1, pos: far, facing: Dir::North, look }]), now);
+        assert!(s.tile(Pos::new(0, 0)).is_none(), "chunk élagué");
+        assert_eq!(s.explored().get(&ChunkPos::new(0, 0)), Some(&Biome::Plains));
+    }
+
+    #[test]
+    fn welcome_keeps_explored_only_for_same_seed() {
+        let now = Instant::now();
+        let mut s = GameState::default();
+        s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 7 }, now);
+        s.apply(ServerMsg::Chunk(chunk(0, 0)), now);
+        s.disconnect();
+        s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 7 }, now);
+        assert_eq!(s.explored().len(), 1, "même seed : conservé");
+        s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 8 }, now);
+        assert!(s.explored().is_empty(), "autre seed : vidé");
     }
 }
