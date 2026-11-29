@@ -98,7 +98,7 @@ fn darken(Rgb(r, g, b): Rgb) -> Rgb {
     Rgb(r / 2, g / 2, b / 2)
 }
 
-fn entity_look(e: &EntityView) -> (&'static idk_shared::content::Glyph, Rgb) {
+pub(super) fn entity_look(e: &EntityView) -> (&'static idk_shared::content::Glyph, Rgb) {
     match &e.look {
         Look::Player { color, .. } => (&PLAYER_GLYPH, PLAYER_COLORS[*color as usize % PLAYER_COLORS.len()]),
         Look::Animal { species, .. } => (&species.def().glyph, species.def().fg),

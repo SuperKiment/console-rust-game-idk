@@ -1,16 +1,16 @@
 13
 | Lignes | Section |
 |---|---|
-| 18-35 | Modules |
-| 36-54 | Démarrage |
-| 55-73 | Boucle principale |
-| 74-95 | Connexion et reconnexion |
-| 96-113 | GameState |
-| 114-132 | Layouts |
-| 133-154 | Chaîne glyphes et couleurs |
-| 155-176 | Assistant de configuration |
-| 177-182 | Table BINDINGS |
-| 183-187 | Docs liées |
+| 18-36 | Modules |
+| 37-55 | Démarrage |
+| 56-74 | Boucle principale |
+| 75-96 | Connexion et reconnexion |
+| 97-115 | GameState |
+| 116-134 | Layouts |
+| 135-157 | Chaîne glyphes et couleurs |
+| 158-179 | Assistant de configuration |
+| 180-185 | Table BINDINGS |
+| 186-190 | Docs liées |
 # Client : architecture
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -30,6 +30,7 @@
 | `src/ui/game.rs`, `incognito.rs` | les deux layouts |
 | `src/ui/help.rs` | popup d'aide (F1) dessiné par-dessus le layout normal |
 | `src/ui/map.rs` | rendu de la carte, partagé par les layouts |
+| `src/ui/worldmap.rs` | écran de la carte du monde (`Mode::Map`), dessiné plein écran par-dessus le layout normal |
 | `src/ui/glyphs.rs`, `theme.rs` | choix des symboles et couleurs ; thèmes `NORMAL` et `INCOGNITO` |
 | `src/ui/setup.rs` | dessin de l'assistant |
 
@@ -67,7 +68,7 @@ Aucune simulation côté client : l'écran n'est que le reflet du dernier état 
 
 Modes de saisie : `Mode::Play` (touches via `BINDINGS`), `Mode::Help { scroll: u16 }` (écran d'aide, voir ci-dessous) et `Mode::Chat(String)` (Entrée envoie, Échap annule, 240 caractères max ; Ctrl/Alt/Super + touche ignorés sauf Ctrl+C qui quitte ; un collage devient une ligne unique, retours à la ligne remplacés par des espaces, jamais envoyée toute seule ; ↑/↓ parcourent l'historique des messages réellement envoyés pendant la session, `chat_history` (50 max, doublon consécutif ignoré, non persisté) : le 1er ↑ sauvegarde le tampon dans `chat_draft`, ↓ au-delà du dernier le restaure, `Action::Chat` remet `history_pos` à `None`). Esc en jeu (`ConfirmQuit`) : le premier Esc journalise « Press Esc again to quit. », un second Esc dans les 2 s (`QUIT_CONFIRM`) quitte, toute autre touche entre les deux désarme la confirmation (`quit_armed = None`) ; statut `Rejected` : un seul Esc quitte (l'événement `Rejected` écrit « Rejected: <raison> » au journal et vide l'état de jeu comme une déconnexion). Anti-autorepeat : sans protocole clavier kitty, un Esc maintenu arrive en `Press` répétés. `Repeat` et tout Esc reçu moins de 150 ms (`ESC_REPEAT`) après le précédent Esc sont ignorés (en jeu comme en chat, donc le Esc qui ferme le chat n'arme rien) ; ils repoussent l'horodatage (`last_esc`, et `quit_armed` s'il est armé) : une rafale continue ne quitte jamais, le second Esc valide doit venir entre 150 ms et 2 s après le dernier Esc. Ctrl+C quitte tout de suite.
 
-Carte du monde : `m` (`Action::Map`) en `Mode::Play` ouvre `Mode::Map { cx, cy }` (centre de la vue en coordonnées de chunk, initialisé au chunk de `state.my_pos()`) ; sans position connue ou en incognito : sans effet. En carte : flèches / `wasd` / `hjkl` / `zqsd` (via `action_for`, `Action::Move`) déplacent `cx`, `cy` de 1, `m` ou Esc referment (retour en `Play`, Esc n'arme pas `quit_armed`), toute autre touche est ignorée, rien n'est envoyé au serveur. Ctrl+C quitte, les autres Ctrl/Alt/Super + touche sont ignorés. Le rendu de la carte n'existe pas encore : le jeu reste dessiné dessous.
+Carte du monde : `m` (`Action::Map`) en `Mode::Play` ouvre `Mode::Map { cx, cy }` (centre de la vue en coordonnées de chunk, initialisé au chunk de `state.my_pos()`) ; sans position connue ou en incognito : sans effet. En carte : flèches / `wasd` / `hjkl` / `zqsd` (via `action_for`, `Action::Move`) déplacent `cx`, `cy` de 1, `m` ou Esc referment (retour en `Play`, Esc n'arme pas `quit_armed`), toute autre touche est ignorée, rien n'est envoyé au serveur. Ctrl+C quitte, les autres Ctrl/Alt/Super + touche sont ignorés. Rendu : voir « Chaîne glyphes et couleurs », écran de la carte du monde.
 
 Écran d'aide : F1 (`Action::Help`) en `Mode::Play` ouvre `Mode::Help { scroll: 0 }` ; sans effet en incognito (`act` ignore l'action : aucun popup de jeu dans le faux éditeur, donc `Help` n'existe jamais avec `incognito` actif). En aide : Esc ou F1 referment (retour en `Play`, Esc n'arme pas `quit_armed` ni ne journalise « Press Esc again » ; le filtre d'autorepeat `last_esc` s'applique avant, donc un Esc maintenu ne quitte pas non plus), ↑/↓ défilent d'une ligne, PgUp/PgDn de `HELP_PAGE` (10) lignes (ils ne touchent pas `log_scroll`), toute autre touche est ignorée (F2 compris). Ctrl+C quitte comme en chat (les autres Ctrl/Alt/Super + touche sont ignorés). Borne du défilement : la hauteur visible n'est connue qu'au rendu, `ui::help::draw` écrit donc `App.help_max_scroll` (`Cell<u16>` = lignes de contenu moins hauteur du corps) et `on_terminal_at` y borne `scroll` ; le rendu applique aussi `min` (terminal redimensionné entre deux images). Légende : les tuiles `connects` (mur) montrent le mur isolé (`GlyphSet::wall(0, …)`), comme la carte, pas `def.glyph`.
 
@@ -89,7 +90,7 @@ stateDiagram-v2
 - Keepalive : `ClientMsg::Ping` toutes les 5 s (`PING_EVERY`), sinon le serveur ferme la session après 15 s de silence. Détection d'un serveur gelé ou d'une coupure sans fermeture TCP : si aucun message serveur n'arrive pendant 5 s (`SILENCE`, le serveur émet `Entities` à 20 Hz), la session échoue (`Disconnected: no data from server for 5 s`) et la reconnexion démarre. L'échéance n'est repoussée que par les messages du serveur, pas par les touches du joueur. `connect` a un timeout de 5 s (`CONNECT_TIMEOUT`).
 - Reconnexion sous le même nom : le serveur remplace l'éventuelle session fantôme et rend la position, l'orientation et les animaux apprivoisés. Si c'est cette session-ci qui est remplacée (autre client avec le même nom), elle reçoit `Rejected("name <nom> used by a new connection")` : statut `Rejected`, pas de nouvel essai, donc pas de vol de session en boucle.
 - Les touches envoyées pendant la coupure sont vidées avant de se reconnecter (`while out.try_recv().is_ok()`).
-- À `Disconnected`, `GameState::disconnect` garde les chunks et la dernière position connue (conservée aux `Disconnected` suivants, quand `me` est déjà vide : le dernier `my_pos()` connu n'est jamais écrasé par `None`), et vide `me`, `entities`, `online` et les effets (la ligne « Disconnected: … » n'est journalisée que si le statut était `Online`) ; `map::render` dessine alors la carte grisée (couleurs assombries, `DIM`, sans entités ni case visée) sous le popup de statut. Le panneau `you` affiche alors « offline » et la dernière position (`pos`) au lieu de « not in the world yet » (réservé à l'état avant le 1er `Welcome`). L'éditeur incognito (F2) se centre aussi sur `map_center()` : texte et gutter restent visibles hors ligne. Le chat ne s'ouvre pas hors ligne : le journal local reçoit « Not connected. » ; si le chat était déjà ouvert à la coupure, Entrée le laisse ouvert avec son texte (rien n'est envoyé) et journalise la même ligne. Une fois une session établie (`GameState::is_offline`), `NetEvent::Connecting` (une fois par tentative) n'écrase plus `Status::Offline` : le popup reste stable sur « offline <raison> / retrying » au lieu d'alterner avec « connecting » ; avant la 1re session, `Connecting` s'affiche normalement. À `Welcome`, tout l'état est remplacé sauf le journal et `explored` (si la seed est la même).
+- À `Disconnected`, `GameState::disconnect` garde les chunks et la dernière position connue (conservée aux `Disconnected` suivants, quand `me` est déjà vide : le dernier `my_pos()` connu n'est jamais écrasé par `None`), et vide `me`, `entities`, `online`, `positions` et les effets (la ligne « Disconnected: … » n'est journalisée que si le statut était `Online`) ; `map::render` dessine alors la carte grisée (couleurs assombries, `DIM`, sans entités ni case visée) sous le popup de statut. Le panneau `you` affiche alors « offline » et la dernière position (`pos`) au lieu de « not in the world yet » (réservé à l'état avant le 1er `Welcome`). L'éditeur incognito (F2) se centre aussi sur `map_center()` : texte et gutter restent visibles hors ligne. Le chat ne s'ouvre pas hors ligne : le journal local reçoit « Not connected. » ; si le chat était déjà ouvert à la coupure, Entrée le laisse ouvert avec son texte (rien n'est envoyé) et journalise la même ligne. Une fois une session établie (`GameState::is_offline`), `NetEvent::Connecting` (une fois par tentative) n'écrase plus `Status::Offline` : le popup reste stable sur « offline <raison> / retrying » au lieu d'alterner avec « connecting » ; avant la 1re session, `Connecting` s'affiche normalement. À `Welcome`, tout l'état est remplacé sauf le journal et `explored` (si la seed est la même).
 - Le statut passe à `Online` dès le premier message, `Welcome` inclus.
 - L'adresse serveur est normalisée (`config::normalize_server`, port `DEFAULT_PORT` ajouté s'il manque) à la sortie de l'assistant et au démarrage (`--server`, `IDK_SERVER`, fichier). Une adresse mal formée (`connect` en `InvalidInput`) donne `Rejected` ; un hôte inconnu (erreur DNS) reste en retry.
 
@@ -104,6 +105,7 @@ stateDiagram-v2
 | `explored` (privé, accesseur `explored()`) | `Chunk` valide : biome dominant du chunk (`dominant_biome`, égalité : plus petit discriminant) ; jamais élagué (ni par `KEEP_CHUNKS`) ; conservé à la déconnexion et au `Welcome` de même `seed`, vidé si la seed change |
 | `entities` | `Entities` (remplacement complet à chaque tick) |
 | `online` | `Online` |
+| `positions` | `Positions` (remplacement complet, chaque seconde), vidé au `Welcome` et à la déconnexion ; cap et distance du panneau `online` |
 | `inventory` | `Inventory` (remplacement complet), vidé au `Welcome` ; affiché par le panneau `bag` et la barre d'état incognito (`deps:`) |
 | `log` | `Log` et lignes locales ; 200 entrées max (`LOG_SIZE`), horodatées à la réception |
 | `log_scroll` | PgUp / PgDn / End : nombre d'entrées cachées sous la vue (0 = en bas), conservé au `Welcome` comme `log` |
@@ -124,7 +126,7 @@ stateDiagram-v2
 | Indicateur de défilement | titre du bloc `log` suffixé de ` ↓N` (` vN` en ASCII) quand `log_scroll` = N > 0 | en-tête ` OUTPUT (N more)` |
 | Aide des touches | panneau `keys`, généré depuis `BINDINGS` ; F1 ouvre l'écran d'aide complet (`ui/help.rs`) | aucune |
 
-Journal : `game::render_tail` pré-replie par graphème (`prewrap_long_words`) les lignes contenant un mot plus large que la zone, car le `Wrap` de ratatui renverrait ce mot entier à la ligne suivante. Panneau `bag` (`game::bag_lines`) : hauteur `max(nb d'objets, 1) + 2`, une ligne par entrée de `GameState.inventory` (ordre du serveur) : glyphe de `ItemDef.glyph` du jeu de glyphes courant en couleur `fg`, nom, puis compte aligné à droite `×12` (`x12` en ASCII), l'alignement mesure la largeur réelle (glyphes Wide sur 2 colonnes) ; sac vide : ligne grisée `empty`. Panneau `online` : si les noms dépassent la hauteur utile (bordures retirées), les derniers sont remplacés par une ligne grisée `+K more`.
+Journal : `game::render_tail` pré-replie par graphème (`prewrap_long_words`) les lignes contenant un mot plus large que la zone, car le `Wrap` de ratatui renverrait ce mot entier à la ligne suivante. Panneau `bag` (`game::bag_lines`) : hauteur `max(nb d'objets, 1) + 2`, une ligne par entrée de `GameState.inventory` (ordre du serveur) : glyphe de `ItemDef.glyph` du jeu de glyphes courant en couleur `fg`, nom, puis compte aligné à droite `×12` (`x12` en ASCII), l'alignement mesure la largeur réelle (glyphes Wide sur 2 colonnes) ; sac vide : ligne grisée `empty`. Panneau `online` : si les noms dépassent la hauteur utile (bordures retirées), les derniers sont remplacés par une ligne grisée `+K more`. Chaque autre joueur dont `GameState.positions` (remplacé à chaque `ServerMsg::Positions`, vidé par `disconnect` et `Welcome`) donne la position, si la mienne est connue, porte en grisé cap et distance en tuiles (`game::bearing`) : `@ bob ↗ 42` (`NE 42` en ASCII, `here` sous 2 tuiles) ; le texte est coupé à la largeur de la sidebar, jamais le nom.
 
 Fuseau : `state::utc_offset` (via `chrono`, lu une fois ; en docker, `/etc/localtime` est monté par `docker-compose.yml`). Le jeu de glyphes de la config ne change que les symboles du chrome (voir « Chaîne glyphes et couleurs »).
 
@@ -148,6 +150,7 @@ flowchart LR
 - Les murs (`def.connects`) choisissent un trait de boîte selon leurs voisins identiques (`wall_mask` : 1 nord, 2 est, 4 sud, 8 ouest) ; en `Wide`, une seconde cellule prolonge le trait vers l'est.
 - Priorité d'affichage d'une cellule : effet, puis entité, puis tuile. La tuile visée est éclaircie (normal) ou soulignée (incognito).
 - Écran d'aide (`ui/help.rs`, `draw(f, app)`) : popup centré, marges de 2 (`Rect::inner` renvoie un rectangle vide si le terminal est trop petit, pas de panique), bordure `ui::bordered`, titre ` help — esc to close ` (`-` en ASCII). Contenu généré par `lines` : section `keys` (une ligne par `Binding` de `BINDINGS`, toutes les touches y compris les variantes sans `help`, via `key_name` ; libellé via `action_label`, `→` remplacé par `->` en ASCII ; ligne `ctrl-c` ajoutée à la main car absente de `BINDINGS`), section `tiles` (`Tile::ALL`), section `animals` (`Species::ALL` puis `PLAYER_GLYPH`), section `items` (`Item::ALL`) : glyphe du `GlyphSet` courant en couleur `fg`, colonne de 3 cellules, puis le `name`.
+- Écran de la carte du monde (`ui/worldmap.rs`, `draw(f, app)`, appelé par `ui::draw` en `Mode::Map` après `game::draw`, comme l'aide) : `Clear` plein écran, cadre `ui::bordered` titré ` world map — m/esc close, arrows move `, dernière ligne intérieure = `chunk (cx, cy)` (centre du mode), le reste est la grille. 1 chunk = 1 cellule (2 en `Wide`), vue centrée sur `(cx, cy)`. Chunk de `state.explored()` : fond `BiomeDef.bg` éclairci de 0,22 (`glyphs::lighten`), peint par `ColorDepth::paint` ; en `Ascii`, lettre du biome en plus (table `BIOME_LETTER`, une lettre par `Biome::ALL`, testé) ; chunk inconnu : espaces sans fond. Marques par-dessus (fond du chunk conservé) : `o` pour chaque entité `Look::Player` visible autre que moi, puis `@` sur le chunk de `state.map_center()` (dernière position connue hors ligne), dans la couleur du joueur (`map::entity_look`). Les autres joueurs ne sont connus que s'ils sont dans les `entities` du tick (pas de liste de positions globale).
 - Chrome en jeu de glyphes `Ascii` (`ui::bordered`, `ui::pick`) : bordures `+-|`, spinner `| / - \`, curseur de saisie `_`, `...`, séparateurs `-`/`|`, `arrows` à la place des flèches dans le panneau `keys`, `up`/`down`/`left`/`right` et `->` dans l'écran d'aide ; sinon bordures arrondies, spinner braille, `█`, `…`, `·`.
 - Hors ligne : la carte est dessinée avec couleurs divisées par 2 et `DIM` (`map::render`).
 - Fond : `bg` de la tuile, sinon `bg` du biome, sinon `theme.unknown` ; chunk inconnu = fond `unknown`.
