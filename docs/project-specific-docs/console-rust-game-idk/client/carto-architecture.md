@@ -7,10 +7,10 @@
 | 74-95 | Connexion et reconnexion |
 | 96-113 | GameState |
 | 114-132 | Layouts |
-| 133-154 | Chaîne glyphes et couleurs |
-| 155-176 | Assistant de configuration |
-| 177-182 | Table BINDINGS |
-| 183-187 | Docs liées |
+| 133-155 | Chaîne glyphes et couleurs |
+| 156-177 | Assistant de configuration |
+| 178-183 | Table BINDINGS |
+| 184-188 | Docs liées |
 # Client : architecture
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -150,6 +150,7 @@ flowchart LR
 - Écran d'aide (`ui/help.rs`, `draw(f, app)`) : popup centré, marges de 2 (`Rect::inner` renvoie un rectangle vide si le terminal est trop petit, pas de panique), bordure `ui::bordered`, titre ` help — esc to close ` (`-` en ASCII). Contenu généré par `lines` : section `keys` (une ligne par `Binding` de `BINDINGS`, toutes les touches y compris les variantes sans `help`, via `key_name` ; libellé via `action_label`, `→` remplacé par `->` en ASCII ; ligne `ctrl-c` ajoutée à la main car absente de `BINDINGS`), section `tiles` (`Tile::ALL`), section `animals` (`Species::ALL` puis `PLAYER_GLYPH`), section `items` (`Item::ALL`) : glyphe du `GlyphSet` courant en couleur `fg`, colonne de 3 cellules, puis le `name`.
 - Chrome en jeu de glyphes `Ascii` (`ui::bordered`, `ui::pick`) : bordures `+-|`, spinner `| / - \`, curseur de saisie `_`, `...`, séparateurs `-`/`|`, `arrows` à la place des flèches dans le panneau `keys`, `up`/`down`/`left`/`right` et `->` dans l'écran d'aide ; sinon bordures arrondies, spinner braille, `█`, `…`, `·`.
 - Hors ligne : la carte est dessinée avec couleurs divisées par 2 et `DIM` (`map::render`).
+- Pluie/neige : `GameState.raining` (`ServerMsg::Weather`, remis à `false` par `Welcome`). Si vrai, `map::render` remplace le glyphe des cases « tuile » (ni effet ni entité) par une particule (`particle`, pure : hash de `(x, y, t_ms / 250)`, ~3 % des cases ; pluie `'` `,`, neige `*` `.`, rien sans précipitation selon `BiomeDef.precip` de la case ; en `Wide` suivie d'une cellule vide). Pas de particules hors ligne ni en incognito (`MapStyle.particles`). Temps = ms depuis le premier rendu (`OnceLock<Instant>`).
 - Fond : `bg` de la tuile, sinon `bg` du biome, sinon `theme.unknown` ; chunk inconnu = fond `unknown`.
 
 ## Assistant de configuration

@@ -64,7 +64,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         block("idk").title_top(Line::styled(online, Style::new().fg(paint(t.dim))).right_aligned());
     let inner = map_block.inner(map_area);
     f.render_widget(map_block, map_area);
-    let style = MapStyle { glyphs: app.config.glyphs, colors: app.config.colors, theme: t };
+    let style = MapStyle { glyphs: app.config.glyphs, colors: app.config.colors, theme: t, particles: true };
     map::render(f.buffer_mut(), inner, s, &style, Instant::now());
 
     // Side panels

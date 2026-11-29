@@ -1,8 +1,9 @@
 //! Map rendering, shared by every layout.
 
+use std::sync::OnceLock;
 use std::time::Instant;
 
-use idk_shared::content::{PLAYER_COLORS, PLAYER_GLYPH, Rgb, Tile};
+use idk_shared::content::{PLAYER_COLORS, PLAYER_GLYPH, Precip, Rgb, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityView, Look};
 use ratatui::buffer::Buffer;
@@ -18,6 +19,29 @@ pub struct MapStyle<'a> {
     pub glyphs: GlyphSet,
     pub colors: ColorDepth,
     pub theme: &'a Theme,
+    /// Particules de précipitation (désactivées en incognito).
+    pub particles: bool,
+}
+
+/// Une particule change de place toutes les 250 ms.
+const PARTICLE_STEP_MS: u64 = 250;
+/// Couleur des particules : blanc bleuté.
+const PARTICLE_FG: Rgb = Rgb(190, 210, 255);
+
+/// Particule de précipitation sur la case `p` à l'instant `t_ms` : environ 3 % des cases, sans état.
+fn particle(p: Pos, t_ms: u64, precip: Precip) -> Option<char> {
+    let glyphs = match precip {
+        Precip::None => return None,
+        Precip::Rain => ['\'', ','],
+        Precip::Snow => ['*', '.'],
+    };
+    let mut h = (p.x as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (p.y as u32 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+        ^ (t_ms / PARTICLE_STEP_MS).wrapping_mul(0x1656_67B1_9E37_79F9);
+    h ^= h >> 32;
+    h = h.wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    h ^= h >> 32;
+    (h % 100 < 3).then(|| glyphs[(h >> 8) as usize & 1])
 }
 
 /// World position shown at the top-left cell, so that `center` is in the middle of `area`.
@@ -35,6 +59,11 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
     let facing = center.step(state.facing());
     let paint = |c: Rgb| s.colors.paint(if offline { darken(c) } else { c });
     let mut sym = [0u8; 8];
+    let t_ms = {
+        static START: OnceLock<Instant> = OnceLock::new();
+        now.saturating_duration_since(*START.get_or_init(|| now)).as_millis() as u64
+    };
+    let raining = s.particles && state.raining && !offline;
 
     for row in 0..area.height {
         for col in 0..area.width / tw {
@@ -69,7 +98,16 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
             } else {
                 ground = def.walkable && def.bg.is_none();
                 style = style.fg(paint(def.fg));
-                s.glyphs.symbol(&def.glyph, &mut sym)
+                let drop =
+                    raining.then(|| state.biome(p).and_then(|b| particle(p, t_ms, b.def().precip))).flatten();
+                if let Some(c) = drop {
+                    style = style.fg(paint(PARTICLE_FG));
+                    // Wide : deuxième cellule vide pour rester sur la grille de 2 cellules.
+                    sym[..2].copy_from_slice(&[c as u8, b' ']);
+                    std::str::from_utf8(&sym[..tw as usize]).unwrap_or(" ")
+                } else {
+                    s.glyphs.symbol(&def.glyph, &mut sym)
+                }
             };
             if offline {
                 style = style.add_modifier(Modifier::DIM);
@@ -111,4 +149,46 @@ fn wall_mask(state: &GameState, p: Pos, tile: Tile) -> u8 {
         .filter(|(d, _)| state.tile(p.step(*d)) == Some(tile))
         .map(|(_, bit)| bit)
         .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_particle_without_precip() {
+        for x in 0..50 {
+            for y in 0..50 {
+                assert_eq!(particle(Pos::new(x, y), 1000, Precip::None), None);
+            }
+        }
+    }
+
+    #[test]
+    fn about_three_percent_of_cells_and_deterministic() {
+        for precip in [Precip::Rain, Precip::Snow] {
+            let n = (0..100)
+                .flat_map(|x| (0..100).map(move |y| Pos::new(x, y)))
+                .filter(|&p| particle(p, 5000, precip).is_some())
+                .count();
+            assert!((100..=600).contains(&n), "{precip:?}: {n} particules sur 10000");
+        }
+        let p = Pos::new(-7, 12);
+        assert_eq!(particle(p, 900, Precip::Rain), particle(p, 900, Precip::Rain));
+    }
+
+    #[test]
+    fn glyphs_match_precip() {
+        for x in 0..100 {
+            for y in 0..100 {
+                let p = Pos::new(x, y);
+                if let Some(c) = particle(p, 0, Precip::Rain) {
+                    assert!(c == '\'' || c == ',');
+                }
+                if let Some(c) = particle(p, 0, Precip::Snow) {
+                    assert!(c == '*' || c == '.');
+                }
+            }
+        }
+    }
 }
