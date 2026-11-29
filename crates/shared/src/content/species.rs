@@ -1,4 +1,4 @@
-use super::{Glyph, Rgb, content_table, glyph};
+use super::{Glyph, Item, Rgb, content_table, glyph};
 
 /// Behaviour parameters shared by every animal. Combining them gives distinct personalities
 /// without writing new AI code.
@@ -31,6 +31,8 @@ pub struct SpeciesDef {
     pub sounds: &'static [&'static str],
     /// Reactions to being petted, picked at random.
     pub pet: &'static [&'static str],
+    /// Objet qui le nourrit (interact avec l'objet dans le sac).
+    pub food: Item,
 }
 
 content_table! {
@@ -41,60 +43,70 @@ content_table! {
             ai: Ai { step_ms: 1400, idle: 0.7, ..AI },
             sounds: &["Moo.", "Mooo!"],
             pet: &["The cow looks at you, chewing slowly.", "The cow lets out a happy moo."],
+            food: Item::Flower,
         },
         Dog => SpeciesDef {
             name: "dog", glyph: glyph('d', 'd', "🐕"), fg: Rgb(205, 150, 90),
             ai: Ai { step_ms: 300, idle: 0.3, curious_radius: 6, tameable: true, sound_chance: 0.02, ..AI },
             sounds: &["Woof!", "Arf arf!"],
             pet: &["The dog wags its tail.", "The dog licks your hand."],
+            food: Item::Berry,
         },
         Sheep => SpeciesDef {
             name: "sheep", glyph: glyph('s', 's', "🐑"), fg: Rgb(240, 240, 240),
             ai: Ai { step_ms: 1100, idle: 0.6, ..AI },
             sounds: &["Baa.", "Baaa!"],
             pet: &["The sheep's wool is soft and warm.", "The sheep bleats contentedly."],
+            food: Item::Flower,
         },
         Chicken => SpeciesDef {
             name: "chicken", glyph: glyph('c', 'c', "🐔"), fg: Rgb(250, 230, 160),
             ai: Ai { step_ms: 450, idle: 0.5, flee_radius: 2, sound_chance: 0.02, ..AI },
             sounds: &["Cluck.", "Bok bok!"],
             pet: &["The chicken pecks at your fingers.", "The chicken flaps away indignantly."],
+            food: Item::Berry,
         },
         Rabbit => SpeciesDef {
             name: "rabbit", glyph: glyph('r', 'r', "🐇"), fg: Rgb(200, 180, 160),
             ai: Ai { step_ms: 250, idle: 0.6, flee_radius: 5, sound_chance: 0.0, ..AI },
             sounds: &[],
             pet: &["The rabbit twitches its nose.", "The rabbit freezes, then relaxes."],
+            food: Item::Flower,
         },
         Cat => SpeciesDef {
             name: "cat", glyph: glyph('f', 'f', "🐈"), fg: Rgb(220, 170, 110),
             ai: Ai { step_ms: 500, idle: 0.7, curious_radius: 3, tameable: true, sound_chance: 0.01, ..AI },
             sounds: &["Meow.", "Mrrp?"],
             pet: &["The cat purrs.", "The cat rubs against your leg."],
+            food: Item::Berry,
         },
         Pig => SpeciesDef {
             name: "pig", glyph: glyph('p', 'p', "🐖"), fg: Rgb(240, 160, 170),
             ai: Ai { step_ms: 1200, idle: 0.6, sound_chance: 0.015, ..AI },
             sounds: &["Oink.", "Snort!"],
             pet: &["The pig snuffles happily.", "The pig rolls over for a belly rub."],
+            food: Item::Mushroom,
         },
         Duck => SpeciesDef {
             name: "duck", glyph: glyph('u', 'u', "🦆"), fg: Rgb(120, 180, 90),
             ai: Ai { step_ms: 600, idle: 0.5, flee_radius: 2, sound_chance: 0.02, ..AI },
             sounds: &["Quack.", "Quack quack!"],
             pet: &["The duck waddles around you.", "The duck quacks and shakes its feathers."],
+            food: Item::Berry,
         },
         Goat => SpeciesDef {
             name: "goat", glyph: glyph('g', 'g', "🐐"), fg: Rgb(190, 180, 165),
             ai: Ai { step_ms: 400, idle: 0.5, flee_radius: 3, sound_chance: 0.01, ..AI },
             sounds: &["Maaa.", "Meh-eh-eh!"],
             pet: &["The goat nibbles at your sleeve.", "The goat butts your hand gently."],
+            food: Item::Fiber,
         },
         Fox => SpeciesDef {
             name: "fox", glyph: glyph('v', 'v', "🦊"), fg: Rgb(225, 120, 50),
             ai: Ai { step_ms: 300, idle: 0.5, flee_radius: 6, sound_chance: 0.005, ..AI },
             sounds: &["Yip!", "A fox barks in the distance."],
             pet: &["The fox sniffs your hand warily.", "The fox lets you touch it, then darts back."],
+            food: Item::Berry,
         },
     }
 }
@@ -110,6 +122,19 @@ mod tests {
         let mut seen = HashSet::new();
         for g in SPECIES.iter().map(|s| s.glyph).chain([PLAYER_GLYPH]) {
             assert!(seen.insert(g.ascii), "glyphe ASCII en double : {:?}", g.ascii);
+        }
+    }
+
+    #[test]
+    fn every_species_food_is_obtainable() {
+        use crate::content::Tile;
+        for s in SPECIES.iter() {
+            assert!(
+                Tile::ALL.iter().any(|t| t.def().drops == Some(s.food)),
+                "nourriture introuvable pour {} : {:?}",
+                s.name,
+                s.food
+            );
         }
     }
 }
