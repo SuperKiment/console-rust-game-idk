@@ -7,6 +7,7 @@ mod incognito;
 pub mod map;
 pub mod setup;
 pub mod theme;
+mod worldmap;
 
 use ratatui::Frame;
 use ratatui::symbols::border;
@@ -50,6 +51,8 @@ pub fn draw(f: &mut Frame, app: &App) {
         game::draw(f, app);
         if matches!(app.mode, Mode::Help { .. }) {
             help::draw(f, app);
+        } else if matches!(app.mode, Mode::Map { .. }) {
+            worldmap::draw(f, app);
         }
     }
 }
