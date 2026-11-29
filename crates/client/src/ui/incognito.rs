@@ -66,7 +66,7 @@ fn draw_editor(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
     f.render_widget(Paragraph::new(lines), gutter);
-    let style = MapStyle { glyphs: GlyphSet::Ascii, colors: app.config.colors, theme: t };
+    let style = MapStyle { glyphs: GlyphSet::Ascii, colors: app.config.colors, theme: t, particles: false };
     map::render(f.buffer_mut(), text, &app.state, &style, Instant::now());
 }
 

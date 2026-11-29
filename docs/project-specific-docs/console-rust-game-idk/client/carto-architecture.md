@@ -7,10 +7,10 @@
 | 75-96 | Connexion et reconnexion |
 | 97-115 | GameState |
 | 116-134 | Layouts |
-| 135-157 | Chaîne glyphes et couleurs |
-| 158-179 | Assistant de configuration |
-| 180-185 | Table BINDINGS |
-| 186-190 | Docs liées |
+| 135-158 | Chaîne glyphes et couleurs |
+| 159-180 | Assistant de configuration |
+| 181-186 | Table BINDINGS |
+| 187-191 | Docs liées |
 # Client : architecture
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -153,6 +153,7 @@ flowchart LR
 - Écran de la carte du monde (`ui/worldmap.rs`, `draw(f, app)`, appelé par `ui::draw` en `Mode::Map` après `game::draw`, comme l'aide) : `Clear` plein écran, cadre `ui::bordered` titré ` world map — m/esc close, arrows move `, dernière ligne intérieure = `chunk (cx, cy)` (centre du mode), le reste est la grille. 1 chunk = 1 cellule (2 en `Wide`), vue centrée sur `(cx, cy)`. Chunk de `state.explored()` : fond `BiomeDef.bg` éclairci de 0,22 (`glyphs::lighten`), peint par `ColorDepth::paint` ; en `Ascii`, lettre du biome en plus (table `BIOME_LETTER`, une lettre par `Biome::ALL`, testé) ; chunk inconnu : espaces sans fond. Marques par-dessus (fond du chunk conservé) : `o` pour chaque entité `Look::Player` visible autre que moi, puis `@` sur le chunk de `state.map_center()` (dernière position connue hors ligne), dans la couleur du joueur (`map::entity_look`). Les autres joueurs ne sont connus que s'ils sont dans les `entities` du tick (pas de liste de positions globale).
 - Chrome en jeu de glyphes `Ascii` (`ui::bordered`, `ui::pick`) : bordures `+-|`, spinner `| / - \`, curseur de saisie `_`, `...`, séparateurs `-`/`|`, `arrows` à la place des flèches dans le panneau `keys`, `up`/`down`/`left`/`right` et `->` dans l'écran d'aide ; sinon bordures arrondies, spinner braille, `█`, `…`, `·`.
 - Hors ligne : la carte est dessinée avec couleurs divisées par 2 et `DIM` (`map::render`).
+- Pluie/neige : `GameState.raining` (`ServerMsg::Weather`, remis à `false` par `Welcome`). Si vrai, `map::render` remplace le glyphe des cases « tuile » (ni effet ni entité) par une particule (`particle`, pure : hash de `(x, y, t_ms / 250)`, ~3 % des cases ; pluie `'` `,`, neige `*` `.`, rien sans précipitation selon `BiomeDef.precip` de la case ; en `Wide` suivie d'une cellule vide). Pas de particules hors ligne ni en incognito (`MapStyle.particles`). Temps = ms depuis le premier rendu (`OnceLock<Instant>`).
 - Fond : `bg` de la tuile, sinon `bg` du biome, sinon `theme.unknown` ; chunk inconnu = fond `unknown`.
 
 ## Assistant de configuration

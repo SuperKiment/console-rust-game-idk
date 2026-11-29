@@ -71,6 +71,8 @@ pub struct GameState {
     /// Entrées du journal cachées sous la vue (0 = collé en bas).
     pub log_scroll: usize,
     effects: Vec<(Pos, Effect, Instant)>,
+    /// Précipitations en cours (`ServerMsg::Weather`) ; remis à `false` par le Welcome.
+    pub raining: bool,
 }
 
 impl GameState {
@@ -118,7 +120,7 @@ impl GameState {
             // Inatteignable : `net::session` intercepte `Rejected` avant l'état.
             ServerMsg::Rejected(_) => {}
             ServerMsg::Positions(list) => self.positions = list,
-            ServerMsg::Weather(_) => {}
+            ServerMsg::Weather(on) => self.raining = on,
         }
         self.effects.retain(|(_, _, until)| *until > now);
     }
@@ -463,6 +465,16 @@ mod tests {
         s.apply(ServerMsg::Entities(vec![EntityView { id: 1, pos: far, facing: Dir::North, look }]), now);
         assert!(s.tile(Pos::new(0, 0)).is_none(), "chunk élagué");
         assert_eq!(s.explored().get(&ChunkPos::new(0, 0)), Some(&Biome::Plains));
+    }
+
+    #[test]
+    fn weather_sets_raining_and_welcome_resets() {
+        let now = Instant::now();
+        let mut s = GameState::default();
+        s.apply(ServerMsg::Weather(true), now);
+        assert!(s.raining);
+        s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 0 }, now);
+        assert!(!s.raining);
     }
 
     #[test]
