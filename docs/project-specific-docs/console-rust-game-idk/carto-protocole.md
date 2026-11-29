@@ -2,13 +2,13 @@
 | Lignes | Section |
 |---|---|
 | 18-21 | Framing |
-| 22-48 | Messages |
-| 49-76 | Séquence de connexion |
-| 77-85 | Règles du serveur à l'accueil |
-| 86-97 | Keepalive et timeouts |
-| 98-101 | Côté client |
-| 102-111 | Versionnement |
-| 112-114 | Points non vérifiés |
+| 22-49 | Messages |
+| 50-77 | Séquence de connexion |
+| 78-86 | Règles du serveur à l'accueil |
+| 87-98 | Keepalive et timeouts |
+| 99-102 | Côté client |
+| 103-112 | Versionnement |
+| 113-115 | Points non vérifiés |
 # Protocole client-serveur
 
 > Vérifié le 2026-11-27 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
@@ -45,6 +45,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 | `Rejected(String)` | refus (versions différentes `protocol mismatch: server N, client M`, nom déjà en ligne à la casse près `name <autre> is already online`, expulsion par l'hôte `kicked by host`, handshake invalide `bad handshake, update your client`, ou session remplacée : `name <nom> used by a new connection`) ; le serveur ferme ensuite le socket |
 | `Inventory(Vec<(Item, u16)>)` | inventaire complet du joueur, envoyé juste après `Welcome` (y compris session remplacée) et à chaque changement (objet ajouté ; rien si la pile est pleine) |
 | `Positions(Vec<(String, Pos)>)` | position de chaque joueur en ligne (soi compris), triée par nom, même hors de la vue ; envoyée à tous chaque seconde (`POSITIONS_EVERY`), rien s'il n'y a aucun joueur. Ajouté en version 7 |
+| `Weather(bool)` | météo : `true` = précipitations (pluie ou neige selon `BiomeDef.precip`), `false` = elles s'arrêtent. Ajouté en version 8 |
 
 ## Séquence de connexion
 
@@ -102,7 +103,7 @@ File d'envoi serveur par client : `mpsc::channel(SEND_QUEUE)` = 256 messages. En
 ## Versionnement
 
 > [!WARNING]
-> Tout changement incompatible de `ClientMsg`, `ServerMsg` ou de leurs types imbriqués incrémente `PROTOCOL_VERSION` (actuellement 7 : ajout de `ServerMsg::Positions` ; 6 : `Look::Animal` porte `staying`, affiché dans `nearby`). Postcard n'a pas de champs nommés : l'ordre des variantes et des champs est le format.
+> Tout changement incompatible de `ClientMsg`, `ServerMsg` ou de leurs types imbriqués incrémente `PROTOCOL_VERSION` (actuellement 8 : ajout de `ServerMsg::Weather` ; 7 : ajout de `ServerMsg::Positions` ; 6 : `Look::Animal` porte `staying`, affiché dans `nearby`). Postcard n'a pas de champs nommés : l'ordre des variantes et des champs est le format.
 
 - Ajouter une variante de message : à la **fin** de l'enum, puis incrémenter la version.
 - Contenu (`Tile`, `Biome`, `Species`, `Effect`, `Item`) : ces enums transitent aussi sur le réseau (`ChunkData`, `Look`, `Effect`, `Inventory`) et dans la sauvegarde. Ajouter les lignes en **fin de table**, jamais en milieu ni en suppression. Voir [guide-ajout-contenu.md](guide-ajout-contenu.md).

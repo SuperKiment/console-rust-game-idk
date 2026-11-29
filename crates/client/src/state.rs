@@ -118,6 +118,7 @@ impl GameState {
             // Inatteignable : `net::session` intercepte `Rejected` avant l'état.
             ServerMsg::Rejected(_) => {}
             ServerMsg::Positions(list) => self.positions = list,
+            ServerMsg::Weather(_) => {}
         }
         self.effects.retain(|(_, _, until)| *until > now);
     }
