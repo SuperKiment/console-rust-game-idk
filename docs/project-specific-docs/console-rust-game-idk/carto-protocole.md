@@ -2,13 +2,13 @@
 | Lignes | Section |
 |---|---|
 | 18-21 | Framing |
-| 22-49 | Messages |
-| 50-81 | Séquence de connexion |
-| 82-90 | Règles du serveur à l'accueil |
-| 91-102 | Keepalive et timeouts |
-| 103-106 | Côté client |
-| 107-116 | Versionnement |
-| 117-119 | Points non vérifiés |
+| 22-50 | Messages |
+| 51-86 | Séquence de connexion |
+| 87-95 | Règles du serveur à l'accueil |
+| 96-107 | Keepalive et timeouts |
+| 108-111 | Côté client |
+| 112-121 | Versionnement |
+| 122-124 | Points non vérifiés |
 # Protocole client-serveur
 
 > Vérifié le 2026-11-27 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
@@ -43,9 +43,10 @@ Définis dans `crates/shared/src/protocol.rs`.
 | `Effect { pos, effect }` | effet visuel éphémère |
 | `Online(Vec<(String, u8)>)` | joueurs connectés `(nom, couleur)`, à chaque arrivée et départ |
 | `Rejected(String)` | refus (versions différentes `protocol mismatch: server N, client M`, nom déjà en ligne à la casse près `name <autre> is already online`, expulsion par l'hôte `kicked by host`, handshake invalide `bad handshake, update your client`, ou session remplacée : `name <nom> used by a new connection`) ; le serveur ferme ensuite le socket |
-| `Inventory(Vec<(Item, u16)>)` | inventaire complet du joueur, envoyé au join après `Welcome` et `Weather` (y compris session remplacée) et à chaque changement (objet ajouté ; rien si la pile est pleine) |
+| `Inventory(Vec<(Item, u16)>)` | inventaire complet du joueur, envoyé au join après `Welcome`, `Weather` et `Time` (y compris session remplacée) et à chaque changement (objet ajouté ; rien si la pile est pleine) |
 | `Positions(Vec<(String, Pos)>)` | position de chaque joueur en ligne (soi compris), triée par nom, même hors de la vue ; envoyée à tous chaque seconde (`POSITIONS_EVERY`), rien s'il n'y a aucun joueur. Ajouté en version 7 |
 | `Weather(bool)` | météo : `true` = précipitations (pluie ou neige selon `BiomeDef.precip`), `false` = elles s'arrêtent. Ajouté en version 8. Envoyé par le serveur au join juste après `Welcome` (état courant), puis à chaque changement de météo (`Game::tick`, voir carto serveur) |
+| `Time { day_ms: u32, day_len_ms: u32 }` | heure du monde : `day_ms` ms depuis minuit dans un jour de `day_len_ms` ms (phase = `day_ms / day_len_ms` : 0 = minuit, 0,25 = 06:00, 0,5 = midi, 0,75 = 18:00). Dérivée de l'horloge Unix du serveur (`day_ms = ms Unix % day_len`), sans état ni sauvegarde. Ajouté en version 11. Envoyé au join juste après `Weather`, puis à tous toutes les 60 s (`TIME_EVERY`) pour corriger la dérive de l'horloge client |
 
 ## Séquence de connexion
 
@@ -62,6 +63,7 @@ sequenceDiagram
         N->>G: Event::Join
         G-->>C: Welcome { id, name, seed }
         G-->>C: Weather(état courant)
+        G-->>C: Time { day_ms, day_len_ms }
         G-->>C: Inventory
         G-->>C: Log "joined" (ou "reconnected") puis Online
         G-->>C: Chunk x N (rayon de 3 chunks)
@@ -71,13 +73,16 @@ sequenceDiagram
         loop chaque seconde
             G-->>C: Positions
         end
+        loop chaque minute
+            G-->>C: Time
+        end
         C->>N: Move / Interact / Build / Break / Chat
         N->>G: Event::Msg
         G-->>C: TileChanged / Log / Effect (selon l'action)
     end
 ```
 
-Le point clé : `Entities` (chaque tick) et `Positions` (chaque seconde) sont les seuls messages périodiques ; `Weather` n'est renvoyé qu'au changement de météo. Les chunks ne sont envoyés qu'à l'entrée dans la zone de vue (voir [server/carto-architecture.md](server/carto-architecture.md), section « Streaming de chunks »).
+Le point clé : `Entities` (chaque tick) et `Positions` (chaque seconde) sont les seuls messages périodiques ; `Time` est renvoyé chaque minute et `Weather` seulement au changement de météo. Les chunks ne sont envoyés qu'à l'entrée dans la zone de vue (voir [server/carto-architecture.md](server/carto-architecture.md), section « Streaming de chunks »).
 
 ## Règles du serveur à l'accueil
 
@@ -107,7 +112,7 @@ File d'envoi serveur par client : `mpsc::channel(SEND_QUEUE)` = 256 messages. En
 ## Versionnement
 
 > [!WARNING]
-> Tout changement incompatible de `ClientMsg`, `ServerMsg` ou de leurs types imbriqués incrémente `PROTOCOL_VERSION` (actuellement 10 : `Look::Animal` porte `name: Option<String>` en dernier champ, affiché dans `nearby` et dans la case visée du panneau `you` ; 9 : ajout de la tuile `Tile::Sign` en fin de table (discriminant = format réseau et sauvegarde, un ancien client ne la décode pas) ; 8 : ajout de `ServerMsg::Weather` ; 7 : ajout de `ServerMsg::Positions` ; 6 : `Look::Animal` porte `staying`, affiché dans `nearby`). Postcard n'a pas de champs nommés : l'ordre des variantes et des champs est le format.
+> Tout changement incompatible de `ClientMsg`, `ServerMsg` ou de leurs types imbriqués incrémente `PROTOCOL_VERSION` (actuellement 11 : ajout de `ServerMsg::Time` en fin d'enum ; 10 : `Look::Animal` porte `name: Option<String>` en dernier champ, affiché dans `nearby` et dans la case visée du panneau `you` ; 9 : ajout de la tuile `Tile::Sign` en fin de table (discriminant = format réseau et sauvegarde, un ancien client ne la décode pas) ; 8 : ajout de `ServerMsg::Weather` ; 7 : ajout de `ServerMsg::Positions` ; 6 : `Look::Animal` porte `staying`, affiché dans `nearby`). Postcard n'a pas de champs nommés : l'ordre des variantes et des champs est le format.
 
 - Ajouter une variante de message : à la **fin** de l'enum, puis incrémenter la version.
 - Contenu (`Tile`, `Biome`, `Species`, `Effect`, `Item`) : ces enums transitent aussi sur le réseau (`ChunkData`, `Look`, `Effect`, `Inventory`) et dans la sauvegarde. Ajouter les lignes en **fin de table**, jamais en milieu ni en suppression. Voir [guide-ajout-contenu.md](guide-ajout-contenu.md).

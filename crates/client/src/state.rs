@@ -121,6 +121,8 @@ impl GameState {
             ServerMsg::Rejected(_) => {}
             ServerMsg::Positions(list) => self.positions = list,
             ServerMsg::Weather(on) => self.raining = on,
+            // Rendu jour/nuit : issues suivantes.
+            ServerMsg::Time { .. } => {}
         }
         self.effects.retain(|(_, _, until)| *until > now);
     }

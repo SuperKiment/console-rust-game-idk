@@ -25,6 +25,10 @@ const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
 /// Période d'envoi de `ServerMsg::Positions`.
 const POSITIONS_EVERY: Duration = Duration::from_secs(1);
+/// Durée par défaut d'un jour du monde (minuit à minuit).
+pub const DAY_LEN: Duration = Duration::from_secs(20 * 60);
+/// Période de renvoi de `ServerMsg::Time` à tous (corrige la dérive de l'horloge client).
+const TIME_EVERY: Duration = Duration::from_secs(60);
 /// Durée (secondes, min et max inclus) d'un épisode de temps clair.
 const CLEAR_SECS: (u64, u64) = (300, 900);
 /// Durée (secondes, min et max inclus) d'un épisode de précipitations.
@@ -48,6 +52,11 @@ fn weather_duration(rng: &mut Rng, raining: bool) -> Duration {
 /// Secondes écoulées depuis l'epoch Unix (0 si l'horloge est avant l'epoch).
 pub fn unix_now() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Millisecondes écoulées depuis l'epoch Unix (0 si l'horloge est avant l'epoch).
+pub fn unix_ms_now() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Taille maximale d'une pile d'objets. Au-delà, l'objet est perdu.
@@ -179,6 +188,10 @@ pub struct Game {
     raining: bool,
     /// Prochain changement de météo.
     next_weather: Instant,
+    /// Durée d'un jour du monde. Non sauvegardé : option du serveur (`--day-length`).
+    pub day_len: Duration,
+    /// Prochain renvoi de `ServerMsg::Time` à tous.
+    next_time: Instant,
 }
 
 impl Game {
@@ -197,7 +210,19 @@ impl Game {
             next_positions: Instant::now(),
             raining: false,
             next_weather,
+            day_len: DAY_LEN,
+            next_time: Instant::now() + TIME_EVERY,
         }
+    }
+
+    /// Millisecondes écoulées depuis minuit à l'instant `unix_ms` (ms Unix) : horloge Unix modulo la
+    /// durée du jour, donc sans état ni sauvegarde, identique pour tous et après un redémarrage.
+    pub fn day_ms(&self, unix_ms: u64) -> u32 {
+        (unix_ms % self.day_len.as_millis() as u64) as u32
+    }
+
+    fn time_msg(&self) -> ServerMsg {
+        ServerMsg::Time { day_ms: self.day_ms(unix_ms_now()), day_len_ms: self.day_len.as_millis() as u32 }
     }
 
     pub fn event(&mut self, event: Event, now: Instant) {
@@ -240,6 +265,10 @@ impl Game {
             let text = if self.raining { "It starts raining." } else { "The rain stops." };
             self.broadcast_log(LogKind::System, text);
         }
+        if now >= self.next_time {
+            self.next_time = now + TIME_EVERY;
+            self.broadcast(self.time_msg());
+        }
         let slow: Vec<ConnId> =
             self.players.iter().filter(|(_, p)| p.overflow.get()).map(|(c, _)| *c).collect();
         for conn in slow {
@@ -281,6 +310,7 @@ impl Game {
         let pos = self.nearest_walkable(pos);
         let _ = tx.try_send(ServerMsg::Welcome { id, name: name.clone(), seed: self.world.seed });
         let _ = tx.try_send(ServerMsg::Weather(self.raining));
+        let _ = tx.try_send(self.time_msg());
         let color = player_color_index(&name);
         let player = Player {
             id,
@@ -1187,6 +1217,47 @@ pub(crate) mod tests {
         let msgs = drain(&mut rx);
         assert!(matches!(msgs[0], ServerMsg::Welcome { .. }));
         assert_eq!(msgs[1], ServerMsg::Weather(true));
+    }
+
+    #[test]
+    fn join_receives_welcome_weather_time_in_order() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        let msgs = drain(&mut rx);
+        assert!(matches!(msgs[0], ServerMsg::Welcome { .. }));
+        assert!(matches!(msgs[1], ServerMsg::Weather(_)));
+        let day_len_ms = DAY_LEN.as_millis() as u32;
+        match msgs[2] {
+            ServerMsg::Time { day_ms, day_len_ms: len } => {
+                assert_eq!(len, day_len_ms);
+                assert!(day_ms < day_len_ms);
+            }
+            ref other => panic!("expected Time, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn day_ms_is_unix_clock_modulo_day_length() {
+        let g = Game::new(World::new(5));
+        let len = DAY_LEN.as_millis() as u64;
+        assert_eq!(g.day_ms(0), 0);
+        assert_eq!(g.day_ms(len + 5), 5);
+        assert_eq!(g.day_ms(len - 1), (len - 1) as u32);
+    }
+
+    #[test]
+    fn time_is_rebroadcast_every_minute() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        drain(&mut rx);
+        g.next_time = now + TIME_EVERY;
+        g.tick(now + Duration::from_millis(100));
+        assert!(!drain(&mut rx).iter().any(|m| matches!(m, ServerMsg::Time { .. })));
+        g.tick(now + TIME_EVERY);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ServerMsg::Time { .. })));
+        assert!(g.next_time > now + TIME_EVERY);
     }
 
     #[test]
