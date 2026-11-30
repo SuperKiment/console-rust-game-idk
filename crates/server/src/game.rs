@@ -151,6 +151,11 @@ impl Animal {
     pub fn pos(&self) -> Pos {
         self.pos
     }
+
+    /// Nom affiché dans les messages : le nom donné par le maître, sinon « The dog ».
+    pub fn label(&self) -> String {
+        self.name.clone().unwrap_or_else(|| format!("The {}", self.species.def().name))
+    }
 }
 
 pub struct Game {
