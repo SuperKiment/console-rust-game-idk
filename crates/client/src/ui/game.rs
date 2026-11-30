@@ -53,6 +53,7 @@ pub fn draw(f: &mut Frame, app: &App) {
 
     // Map
     let s = &app.state;
+    let now = Instant::now();
     // Seed en hex court (8 caractères), seulement si le titre « idk » a la place
     // Pas de seed avant le premier Welcome (elle reste connue hors ligne)
     let online = if map_area.width >= SEED_MIN_WIDTH && (s.me.is_some() || s.is_offline()) {
@@ -65,7 +66,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     let inner = map_block.inner(map_area);
     f.render_widget(map_block, map_area);
     let style = MapStyle { glyphs: app.config.glyphs, colors: app.config.colors, theme: t, particles: true };
-    map::render(f.buffer_mut(), inner, s, &style, Instant::now());
+    map::render(f.buffer_mut(), inner, s, &style, now);
 
     // Side panels
     // Priorité de place : you > bag > online > nearby > keys (entier ou masqué en premier, F1 donne l'aide)
@@ -126,7 +127,12 @@ pub fn draw(f: &mut Frame, app: &App) {
         }
         None => me_offline_lines(s.is_offline(), s.map_center(), dim, text),
     };
-    f.render_widget(Paragraph::new(me_lines).block(block("you")), me_area);
+    // Heure du monde dans le titre : pas de ligne en plus dans la sidebar.
+    let you_title = match s.day_phase(now) {
+        Some(phase) => format!("you {} {}", pick(g, "·", "-"), clock_text(phase)),
+        None => "you".to_string(),
+    };
+    f.render_widget(Paragraph::new(me_lines).block(block(&you_title)), me_area);
 
     if let Some(bag_area) = bag_area {
         let inner_width = bag_area.width.saturating_sub(2) as usize;
@@ -463,11 +469,38 @@ fn bearing(from: Pos, to: Pos, glyphs: GlyphSet) -> String {
     format!("{arrow} {dist}")
 }
 
+/// Heure du monde `HH:MM` (24 h) pour une phase du jour (0 = minuit, 0,5 = midi).
+fn clock_text(phase: f32) -> String {
+    let minutes = ((phase * 1440.0) as u32).min(1439);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+
+    #[test]
+    fn clock_text_formats_day_phase() {
+        assert_eq!(clock_text(0.0), "00:00");
+        assert_eq!(clock_text(0.5), "12:00");
+        assert_eq!(clock_text(0.75), "18:00");
+        assert_eq!(clock_text(0.9999), "23:59");
+    }
+
+    #[test]
+    fn you_title_shows_world_clock_only_when_known() {
+        use idk_shared::protocol::ServerMsg;
+        let mut app = app_with_me();
+        let s = screen_at(&app, 120, 40);
+        assert!(s.contains(" you "), "{s}");
+        assert!(!s.contains("you ·") && !s.contains("you -"), "{s}");
+        let len = 86_400_000;
+        app.state.apply(ServerMsg::Time { day_ms: len / 2, day_len_ms: len }, Instant::now());
+        let s = screen_at(&app, 120, 40);
+        assert!(s.contains("you · 12:00") || s.contains("you · 12:01"), "{s}");
+    }
 
     #[test]
     fn plural_rules() {
