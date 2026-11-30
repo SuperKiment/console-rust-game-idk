@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`).
 
@@ -25,6 +25,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "sethome", usage: "sethome", help: "remember this spot as your home", run: sethome },
     Command { name: "home", usage: "home", help: "teleport to your home (or spawn)", run: home },
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
+    Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
 ];
 
 /// Exécute une commande. `line` est le texte du chat sans le `/` initial.
@@ -223,8 +224,31 @@ fn release(game: &mut Game, conn: ConnId, _args: &str) {
     let a = game.animal_mut(id);
     a.tamed_by = None;
     a.staying = false;
-    let species = a.species.def().name;
-    game.tell(conn, LogKind::Info, format!("The {species} is free now."));
+    let label = a.label();
+    // Un animal sauvage n'a pas de nom.
+    a.name = None;
+    game.tell(conn, LogKind::Info, format!("{label} is free now."));
+}
+
+fn name(game: &mut Game, conn: ConnId, args: &str) {
+    if args.trim().is_empty() {
+        return usage(game, conn, "name");
+    }
+    let Some((me, target)) = game.players.get(&conn).map(|p| (p.name.clone(), p.pos.step(p.facing))) else {
+        return;
+    };
+    let mine =
+        game.animal_at(target).filter(|id| game.animals()[id].tamed_by.as_deref() == Some(me.as_str()));
+    let Some(id) = mine else {
+        return game.tell(conn, LogKind::Info, "Face one of your animals.");
+    };
+    let new = idk_shared::protocol::clean_name(args);
+    let a = game.animal_mut(id);
+    let old = a.label();
+    a.name = Some(new.clone());
+    let pos = a.pos();
+    game.effect(pos, Effect::Heart);
+    game.tell(conn, LogKind::Info, format!("{old} is now called {new}."));
 }
 
 #[cfg(test)]
@@ -464,6 +488,46 @@ mod tests {
         assert!(!g.animals()[&dog].staying);
         run(&mut g, 1, "release");
         assert_eq!(logs(&mut rxs[0])[0].text, "Face one of your animals.");
+    }
+
+    #[test]
+    fn name_names_own_animal_and_release_clears_it() {
+        use idk_shared::content::Species;
+        let (mut g, mut rxs) = setup();
+        g.clear_animals();
+        let spot = g.players[&1].pos.step(g.players[&1].facing);
+        let dog = g.insert_animal(Species::Dog, spot, Some("alice".into()), false, Instant::now()).unwrap();
+        run(&mut g, 1, "name Rex");
+        assert_eq!(logs(&mut rxs[0])[0].text, "The dog is now called Rex.");
+        assert_eq!(g.animals()[&dog].name.as_deref(), Some("Rex"));
+        run(&mut g, 1, "release");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Rex is free now.");
+        assert_eq!(g.animals()[&dog].name, None);
+    }
+
+    #[test]
+    fn name_refused_on_other_players_animal_and_without_arg() {
+        use idk_shared::content::Species;
+        let (mut g, mut rxs) = setup();
+        g.clear_animals();
+        let spot = g.players[&1].pos.step(g.players[&1].facing);
+        let dog = g.insert_animal(Species::Dog, spot, Some("carol".into()), false, Instant::now()).unwrap();
+        run(&mut g, 1, "name Rex");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Face one of your animals.");
+        assert_eq!(g.animals()[&dog].name, None);
+        run(&mut g, 1, "name");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /name <name>");
+    }
+
+    #[test]
+    fn name_is_truncated() {
+        use idk_shared::content::Species;
+        let (mut g, _rxs) = setup();
+        g.clear_animals();
+        let spot = g.players[&1].pos.step(g.players[&1].facing);
+        let dog = g.insert_animal(Species::Dog, spot, Some("alice".into()), false, Instant::now()).unwrap();
+        run(&mut g, 1, &format!("name {}", "x".repeat(40)));
+        assert_eq!(g.animals()[&dog].name.as_deref(), Some("x".repeat(16).as_str()));
     }
 
     #[test]
