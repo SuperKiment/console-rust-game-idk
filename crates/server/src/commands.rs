@@ -1,8 +1,8 @@
-//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`).
 
-use idk_shared::content::Effect;
+use idk_shared::content::{Effect, Tile};
 use idk_shared::protocol::{LogKind, ServerMsg};
 
 use crate::game::{ConnId, Game, clean_chat};
@@ -26,6 +26,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "home", usage: "home", help: "teleport to your home (or spawn)", run: home },
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
+    Command { name: "sign", usage: "sign <text>", help: "write on the sign you face", run: sign },
 ];
 
 /// Exécute une commande. `line` est le texte du chat sans le `/` initial.
@@ -249,6 +250,19 @@ fn name(game: &mut Game, conn: ConnId, args: &str) {
     let pos = a.pos();
     game.effect(pos, Effect::Heart);
     game.tell(conn, LogKind::Info, format!("{old} is now called {new}."));
+}
+
+fn sign(game: &mut Game, conn: ConnId, args: &str) {
+    let Some(text) = clean_chat(args) else {
+        return usage(game, conn, "sign");
+    };
+    let Some(target) = game.players.get(&conn).map(|p| p.pos.step(p.facing)) else { return };
+    if game.world.tile(target) != Tile::Sign {
+        return game.tell(conn, LogKind::Info, "Face a sign.");
+    }
+    game.world.set_sign(target, text);
+    game.effect(target, Effect::Dust);
+    game.tell(conn, LogKind::Info, "You write on the sign.");
 }
 
 #[cfg(test)]
@@ -517,6 +531,64 @@ mod tests {
         assert_eq!(g.animals()[&dog].name, None);
         run(&mut g, 1, "name");
         assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /name <name>");
+    }
+
+    fn face_sign(g: &mut Game) -> Pos {
+        let p = &g.players[&1];
+        let spot = p.pos.step(p.facing);
+        g.world.set_tile(spot, Tile::Sign);
+        spot
+    }
+
+    #[test]
+    fn sign_writes_and_interact_reads() {
+        let (mut g, mut rxs) = setup();
+        let spot = face_sign(&mut g);
+        drain(&mut rxs[0]);
+        run(&mut g, 1, "sign hello");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You write on the sign.");
+        assert_eq!(g.world.sign(spot), Some("hello"));
+        let facing = g.players[&1].facing;
+        g.event(
+            crate::game::Event::Msg(1, idk_shared::protocol::ClientMsg::Interact(facing)),
+            Instant::now(),
+        );
+        assert_eq!(logs(&mut rxs[0])[0].text, "Sign: \"hello\"");
+    }
+
+    #[test]
+    fn blank_sign_says_so() {
+        let (mut g, mut rxs) = setup();
+        face_sign(&mut g);
+        drain(&mut rxs[0]);
+        let facing = g.players[&1].facing;
+        g.event(
+            crate::game::Event::Msg(1, idk_shared::protocol::ClientMsg::Interact(facing)),
+            Instant::now(),
+        );
+        assert_eq!(logs(&mut rxs[0])[0].text, "The sign is blank.");
+    }
+
+    #[test]
+    fn sign_refused_without_sign_or_text() {
+        let (mut g, mut rxs) = setup();
+        let spot = g.players[&1].pos.step(g.players[&1].facing);
+        g.world.set_tile(spot, Tile::Grass);
+        drain(&mut rxs[0]);
+        run(&mut g, 1, "sign hi");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Face a sign.");
+        assert_eq!(g.world.sign(spot), None);
+        face_sign(&mut g);
+        run(&mut g, 1, "sign");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /sign <text>");
+    }
+
+    #[test]
+    fn sign_text_is_truncated() {
+        let (mut g, _rxs) = setup();
+        let spot = face_sign(&mut g);
+        run(&mut g, 1, &format!("sign {}", "x".repeat(200)));
+        assert_eq!(g.world.sign(spot).unwrap().chars().count(), crate::world::MAX_SIGN);
     }
 
     #[test]
