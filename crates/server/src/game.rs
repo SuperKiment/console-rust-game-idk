@@ -749,7 +749,12 @@ impl Game {
                 id: a.id,
                 pos: a.pos,
                 facing: a.facing,
-                look: Look::Animal { species: a.species, tamed_by: a.tamed_by.clone(), staying: a.staying },
+                look: Look::Animal {
+                    species: a.species,
+                    tamed_by: a.tamed_by.clone(),
+                    staying: a.staying,
+                    name: a.name.clone(),
+                },
             });
             p.send(ServerMsg::Entities(players.chain(animals).collect()));
         }

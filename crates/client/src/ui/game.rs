@@ -110,7 +110,9 @@ pub fn draw(f: &mut Frame, app: &App) {
                 .entity_at(facing)
                 .map(|e| match &e.look {
                     Look::Player { name, .. } => name.clone(),
-                    Look::Animal { species, .. } => species.def().name.to_string(),
+                    Look::Animal { species, name, .. } => {
+                        name.clone().unwrap_or_else(|| species.def().name.to_string())
+                    }
                 })
                 .or_else(|| s.tile(facing).map(|t| t.def().name.to_string()))
                 .unwrap_or_default();
@@ -169,32 +171,44 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 
     // Groupés par espèce et, pour mes animaux, par état (un groupe par état : les états peuvent différer).
+    // Les animaux nommés ne sont pas comptés : une ligne chacun après les groupes.
     let mut nearby: BTreeMap<(&str, Option<bool>), usize> = BTreeMap::new();
+    let mut named: Vec<(&str, &str, Option<bool>)> = Vec::new();
     if let Some(pos) = s.my_pos() {
         for e in s.entities.iter().filter(|e| e.pos.dist(pos) <= NEARBY_RADIUS) {
-            if let Look::Animal { species, tamed_by, staying } = &e.look {
+            if let Look::Animal { species, tamed_by, staying, name } = &e.look {
                 let mine = tamed_by.as_deref() == Some(s.name.as_str());
+                if let Some(name) = name {
+                    named.push((name, species.def().name, mine.then_some(*staying)));
+                    continue;
+                }
                 *nearby.entry((species.def().name, mine.then_some(*staying))).or_default() += 1;
             }
         }
     }
-    let nearby_lines: Vec<Line> = if nearby.is_empty() {
+    let with_state = |mut l: Line<'static>, state: &Option<bool>| {
+        if let Some(staying) = state {
+            let label = if *staying { " (stays)" } else { " (follows you)" };
+            l.push_span(Span::styled(label, Style::new().fg(paint(Rgb(255, 95, 135)))));
+        }
+        l
+    };
+    let nearby_lines: Vec<Line> = if nearby.is_empty() && named.is_empty() {
         vec![Line::styled("nothing around", dim)]
     } else {
-        nearby
-            .iter()
-            .map(|((name, state), n)| {
-                let mut l = Line::from(vec![
-                    Span::styled(format!("{n:>3} "), dim),
-                    Span::styled(plural(name, *n), text),
-                ]);
-                if let Some(staying) = state {
-                    let label = if *staying { " (stays)" } else { " (follows you)" };
-                    l.push_span(Span::styled(label, Style::new().fg(paint(Rgb(255, 95, 135)))));
-                }
-                l
-            })
-            .collect()
+        let groups = nearby.iter().map(|((name, state), n)| {
+            let l =
+                Line::from(vec![Span::styled(format!("{n:>3} "), dim), Span::styled(plural(name, *n), text)]);
+            with_state(l, state)
+        });
+        let singles = named.iter().map(|(name, species, state)| {
+            let l = Line::from(vec![
+                Span::styled("    ", dim),
+                Span::styled(format!("{name} ({species})"), text),
+            ]);
+            with_state(l, state)
+        });
+        groups.chain(singles).collect()
     };
     if show_nearby {
         f.render_widget(Paragraph::new(nearby_lines).block(block("nearby")), nearby_area);
@@ -637,7 +651,12 @@ mod tests {
             id,
             pos: Pos { x: 4, y: 4 },
             facing: Dir::South,
-            look: Look::Animal { species: Species::Cow, tamed_by: Some(tamed_by.into()), staying },
+            look: Look::Animal {
+                species: Species::Cow,
+                tamed_by: Some(tamed_by.into()),
+                staying,
+                name: None,
+            },
         };
         let me = EntityView {
             id: 1,
@@ -660,6 +679,53 @@ mod tests {
         let s = nearby_screen(false);
         assert!(s.contains("cow (follows you)"), "{s}");
         assert!(!s.contains("(stays)"), "{s}");
+    }
+
+    /// Deux vaches sauvages et mon chien Rex (id 12) en (3, 5), la case visée par le joueur.
+    fn named_screen() -> String {
+        use idk_shared::content::Species;
+        use idk_shared::geo::{Dir, Pos};
+        use idk_shared::protocol::{EntityView, ServerMsg};
+        let mut app = app_with_me();
+        let view = |id, x, y, species, tamed_by: Option<&str>, name: Option<&str>| EntityView {
+            id,
+            pos: Pos { x, y },
+            facing: Dir::South,
+            look: Look::Animal {
+                species,
+                tamed_by: tamed_by.map(Into::into),
+                staying: false,
+                name: name.map(Into::into),
+            },
+        };
+        let me = EntityView {
+            id: 1,
+            pos: Pos { x: 3, y: 4 },
+            facing: Dir::South,
+            look: Look::Player { name: "bob".into(), color: 0 },
+        };
+        let es = vec![
+            me,
+            view(10, 4, 4, Species::Cow, None, None),
+            view(11, 2, 4, Species::Cow, None, None),
+            view(12, 3, 5, Species::Dog, Some("bob"), Some("Rex")),
+        ];
+        app.state.apply(ServerMsg::Entities(es), Instant::now());
+        screen_at(&app, 120, 44)
+    }
+
+    #[test]
+    fn nearby_lists_named_animals_apart_from_groups() {
+        let s = named_screen();
+        assert!(s.contains("2 cows"), "{s}");
+        assert!(s.contains("Rex (dog) (follows you)"), "{s}");
+        assert!(!s.contains("1 dog"), "{s}");
+    }
+
+    #[test]
+    fn me_panel_shows_name_of_faced_named_animal() {
+        let s = named_screen();
+        assert!(s.contains("facing  Rex (south)") || s.contains("Rex (south)"), "{s}");
     }
 
     #[test]
