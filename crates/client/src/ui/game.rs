@@ -68,7 +68,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     map::render(f.buffer_mut(), inner, s, &style, Instant::now());
 
     // Side panels
-    // Priorité de place : you > bag > keys (entier ou masqué) > online > nearby
+    // Priorité de place : you > bag > online > nearby > keys (entier ou masqué en premier, F1 donne l'aide)
     let keys = BINDINGS.iter().filter(|b| b.help.is_some()).count() as u16;
     let keys_h = keys + 2;
     let [me_area, below_me] =
@@ -82,7 +82,9 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         (None, below_me)
     };
-    let show_keys = rest.height >= keys_h;
+    // keys n'est affiché que s'il reste de quoi montrer online entier et nearby au minimum.
+    let lists_need = (s.online.len().max(1) as u16 + 2) + LIST_MIN_HEIGHT;
+    let show_keys = rest.height >= keys_h + lists_need;
     let (keys_area, lists) = if show_keys {
         let [k, l] = Layout::vertical([Constraint::Length(keys_h), Constraint::Min(0)]).areas(rest);
         (Some(k), l)
@@ -480,6 +482,27 @@ mod tests {
         term.backend().to_string()
     }
 
+    fn two_players_app() -> App {
+        let mut app = App::for_test(Status::Online);
+        app.state.online = vec![("alice".into(), 0), ("bob".into(), 0)];
+        app
+    }
+
+    #[test]
+    fn online_names_stay_visible_and_keys_hides_first() {
+        let s = screen_at(&two_players_app(), 120, 40);
+        assert!(s.contains("bob"), "{s}");
+        assert!(!s.contains("more"), "{s}");
+        assert!(!s.contains(" keys "), "{s}");
+    }
+
+    #[test]
+    fn keys_shown_when_room_for_online_too() {
+        let s = screen_at(&two_players_app(), 120, 60);
+        assert!(s.contains(" keys "), "{s}");
+        assert!(s.contains("bob"), "{s}");
+    }
+
     #[test]
     fn long_chat_input_keeps_end_and_cursor() {
         let mut app = App::for_test(Status::Online);
@@ -541,7 +564,7 @@ mod tests {
     #[test]
     fn online_panel_says_how_many_are_hidden() {
         let mut app = App::for_test(Status::Online);
-        for i in 0..8 {
+        for i in 0..40 {
             app.state.online.push((format!("p{i}"), i));
         }
         let s = screen_at(&app, 120, 40);
