@@ -132,8 +132,8 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant) {
     if game.rng.chance(ai.sound_chance)
         && let Some(sound) = game.rng.pick(def.sounds)
     {
-        let pos = game.animals()[&id].pos();
-        game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("The {} goes \"{sound}\"", def.name));
+        let (pos, label) = (game.animals()[&id].pos(), game.animals()[&id].label());
+        game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} goes \"{sound}\""));
         game.effect(pos, Effect::Sound);
     }
 
@@ -180,7 +180,7 @@ fn teleport_near(game: &mut Game, id: EntityId, target: Pos) {
 pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: u64) {
     let me = game.players[&conn].name.clone();
     let a = &game.animals()[&id];
-    let (def, pos, tamed_by) = (a.species.def(), a.pos(), a.tamed_by.clone());
+    let (def, pos, tamed_by, label) = (a.species.def(), a.pos(), a.tamed_by.clone(), a.label());
     let can_eat = !a.fed_until.is_some_and(|t| t > now) && now >= a.next_breed;
     if can_eat
         && remove_items(&mut game.players.get_mut(&conn).expect("player exists").inventory, &[(def.food, 1)])
@@ -188,11 +188,16 @@ pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: 
         game.animal_mut(id).fed_until = Some(now + FED_FOR);
         game.send_inventory(conn);
         game.effect(pos, Effect::Heart);
-        game.tell(conn, LogKind::Info, format!("The {} eats the {}.", def.name, def.food.def().name));
+        game.tell(conn, LogKind::Info, format!("{label} eats the {}.", def.food.def().name));
         return;
     }
     if let Some(line) = game.rng.pick(def.pet) {
-        game.tell(conn, LogKind::Animal, *line);
+        // Les réactions de la table commencent par « The <espèce> » : remplacé par le nom s'il y en a un.
+        let text = match line.strip_prefix(&format!("The {}", def.name)) {
+            Some(rest) => format!("{label}{rest}"),
+            None => line.to_string(),
+        };
+        game.tell(conn, LogKind::Animal, text);
     }
     game.effect(pos, Effect::Heart);
     if !def.ai.tameable {
@@ -202,11 +207,7 @@ pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: 
         Some(owner) if owner == me => {
             let a = game.animal_mut(id);
             a.staying = !a.staying;
-            if a.staying {
-                format!("The {} stays here.", def.name)
-            } else {
-                format!("The {} follows you again.", def.name)
-            }
+            if a.staying { format!("{label} stays here.") } else { format!("{label} follows you again.") }
         }
         Some(owner) => {
             let owner_online = game.players.values().any(|p| p.name == owner);
@@ -218,14 +219,14 @@ pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: 
                 let a = game.animal_mut(id);
                 a.tamed_by = Some(me);
                 a.staying = false;
-                format!("The {} will follow you now.", def.name)
+                format!("{label} will follow you now.")
             } else {
-                format!("The {} is loyal to {owner}.", def.name)
+                format!("{label} is loyal to {owner}.")
             }
         }
         None => {
             game.animal_mut(id).tamed_by = Some(me);
-            format!("The {} will follow you now.", def.name)
+            format!("{label} will follow you now.")
         }
     };
     game.tell(conn, LogKind::Info, msg);
@@ -338,6 +339,20 @@ mod tests {
         let (g, dog) = pet_by_other(None, false);
         assert_eq!(g.animals()[&dog].tamed_by.as_deref(), Some("alice"));
         assert!(!g.animals()[&dog].staying);
+    }
+
+    #[test]
+    fn pet_named_animal_uses_its_name() {
+        let (mut g, dog, mut rx, now) = setup(Species::Dog, (1, 0));
+        g.animal_mut(dog).name = Some("Rex".into());
+        drain_msgs(&mut rx);
+        pet(&mut g, 1, dog, now, unix_now());
+        let msgs = drain_msgs(&mut rx);
+        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Log(l) if l.text == "Rex will follow you now.")));
+        // La réaction de caresse (table de contenu) commence aussi par le nom.
+        let first =
+            msgs.iter().find_map(|m| if let ServerMsg::Log(l) = m { Some(l.text.clone()) } else { None });
+        assert!(first.is_some_and(|t| t.starts_with("Rex ")));
     }
 
     #[test]

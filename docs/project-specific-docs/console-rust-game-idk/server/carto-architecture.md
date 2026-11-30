@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-74 | — Tick (20 Hz) |
 | 75-90 | — Actions des joueurs |
-| 91-107 | — Commandes de chat |
-| 108-120 | — Console de l'hôte (stdin) |
-| 121-129 | — Animaux et index de tuiles |
-| 130-144 | — Sessions et déconnexions |
-| 145-172 | Monde par chunks |
-| 173-179 | — Streaming de chunks |
-| 180-196 | IA des animaux (paramétrique) |
-| 197-204 | — Nourrir et reproduction |
-| 205-235 | Sauvegarde |
-| 236-240 | Docs liées |
+| 91-108 | — Commandes de chat |
+| 109-121 | — Console de l'hôte (stdin) |
+| 122-130 | — Animaux et index de tuiles |
+| 131-145 | — Sessions et déconnexions |
+| 146-173 | Monde par chunks |
+| 174-180 | — Streaming de chunks |
+| 181-197 | IA des animaux (paramétrique) |
+| 198-205 | — Nourrir et reproduction |
+| 206-236 | Sauvegarde |
+| 237-241 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -101,7 +101,8 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/tp <nom>` | nom = tout l'argument (espaces permis), casse ASCII ignorée ; place le joueur sur la 1re tuile voisine libre de la cible (`Game::free_spot_near`, même règle que le retour des animaux apprivoisés), annule `pending_move`, effet `Dust`, log Info aux deux ; refus : « No player named X online. », « You are already here. », « No room next to X. ». Chunks et position suivent au tick suivant |
 | `/sethome` | `Player.home = Some(pos)` (un seul home, écrasé) ; « Home set at x, y. » |
 | `/home` | déjà sur la tuile visée : « You are already home. » (sans home : « You are already at the spawn point. »), ni téléportation ni effet. Sinon destination = tuile du home si libre (`ai::free`), sinon 1re voisine libre (`Game::free_spot_near`) ; `teleport_player` + effet `Dust` ; « You go home. » ; aucune tuile : « Your home is blocked. ». Sans home : `world.spawn_point()` même règle, « No home set, back to spawn. » (« The spawn point is blocked. » si rien de libre) |
-| `/release` | animal sur la tuile visée (`pos.step(facing)`, `animal_at`) apprivoisé par soi : `tamed_by = None`, `staying = false`, « The X is free now. » ; sinon « Face one of your animals. » |
+| `/release` | animal sur la tuile visée (`pos.step(facing)`, `animal_at`) apprivoisé par soi : `tamed_by = None`, `staying = false`, « The X is free now. » (nom si présent, puis `name = None`) ; sinon « Face one of your animals. » |
+| `/name <nom>` | même ciblage que `/release` ; sans argument : « Usage: /name <name> » ; `clean_name` (16 caractères max), `Animal.name = Some(nom)`, effet `Heart`, « The dog is now called Rex. » (ancien `Animal::label`) |
 
 Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Usage: <usage>`. Ajouter une commande : une entrée dans `COMMANDS` (`name`, `usage`, `help`, `run`) et sa fonction dans `src/commands.rs`.
 
