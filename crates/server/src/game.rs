@@ -475,6 +475,12 @@ impl Game {
             self.set_tile(target, t);
             let text = if t.def().walkable { "You open the door." } else { "You close the door." };
             self.tell(conn, LogKind::Info, text);
+        } else if self.world.tile(target) == Tile::Sign {
+            let text = match self.world.sign(target) {
+                Some(t) => format!("Sign: \"{t}\""),
+                None => "The sign is blank.".to_string(),
+            };
+            self.tell(conn, LogKind::Info, text);
         } else {
             let tile = self.world.tile(target).def().name;
             let mut text = format!("{tile} ahead.");
