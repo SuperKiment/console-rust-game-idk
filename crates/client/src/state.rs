@@ -157,6 +157,13 @@ impl GameState {
         &self.explored
     }
 
+    /// Fusionne une carte rechargée du disque sans écraser les chunks déjà connus.
+    pub fn merge_explored(&mut self, map: HashMap<ChunkPos, Biome>) {
+        for (pos, biome) in map {
+            self.explored.entry(pos).or_insert(biome);
+        }
+    }
+
     /// Hors ligne = plus d'identité mais une position gardée (`None` avant le premier Welcome).
     pub fn is_offline(&self) -> bool {
         self.me.is_none() && self.last_pos.is_some()
@@ -502,6 +509,19 @@ mod tests {
         assert_eq!(s.explored().len(), 1, "même seed : conservé");
         s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 8 }, now);
         assert!(s.explored().is_empty(), "autre seed : vidé");
+    }
+
+    #[test]
+    fn merge_explored_keeps_known_chunks() {
+        let now = Instant::now();
+        let mut s = GameState::default();
+        s.apply(ServerMsg::Chunk(chunk(0, 0)), now);
+        s.merge_explored(HashMap::from([
+            (ChunkPos::new(0, 0), Biome::Forest),
+            (ChunkPos::new(1, 0), Biome::Forest),
+        ]));
+        assert_eq!(s.explored().get(&ChunkPos::new(0, 0)), Some(&Biome::Plains), "connu : conservé");
+        assert_eq!(s.explored().get(&ChunkPos::new(1, 0)), Some(&Biome::Forest), "nouveau : ajouté");
     }
 
     #[test]

@@ -108,6 +108,8 @@ Fichier TOML (nom, serveur, glyphes, couleurs, incognito) ; un fichier invalide 
 `$IDK_CONFIG`, sinon `$XDG_CONFIG_HOME/idk-game/client.toml`, sinon `~/.config/idk-game/client.toml`.
 En docker : volume `client-config` monté dans `/config` ; `/etc/localtime` est monté pour que le journal et l'horloge incognito affichent l'heure locale.
 
+La carte explorée (biome de chaque chunk déjà vu, affichée par `m`) est gardée entre deux lancements : un fichier par monde, `maps/<seed en hex>.bin`, dans le dossier du fichier de config (`~/.config/idk-game/maps/` par défaut, `/config/idk-game/maps/` en docker, donc dans le volume `client-config`). Écrite toutes les 60 s et à la sortie, rechargée à la connexion ; supprime le fichier pour repartir d'une carte vierge.
+
 ## Mode incognito
 
 Remplace l'interface par une fausse fenêtre d'éditeur de code (onglets, numéros de ligne, journal façon logs serveur, barre d'état), en niveaux de gris et en ASCII. La connexion et le jeu continuent normalement.

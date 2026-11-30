@@ -1,19 +1,19 @@
-13
+14
 | Lignes | Section |
 |---|---|
-| 18-36 | Modules |
-| 37-55 | Démarrage |
-| 56-74 | Boucle principale |
-| 75-96 | Connexion et reconnexion |
-| 97-117 | GameState |
-| 118-136 | Layouts |
-| 137-161 | Chaîne glyphes et couleurs |
-| 162-183 | Assistant de configuration |
-| 184-189 | Table BINDINGS |
-| 190-194 | Docs liées |
-# Client : architecture
+| 18-37 | Modules |
+| 38-56 | Démarrage |
+| 57-67 | Boucle principale |
+| 68-87 | — Carte explorée persistée |
+| 88-109 | Connexion et reconnexion |
+| 110-130 | GameState |
+| 131-149 | Layouts |
+| 150-174 | Chaîne glyphes et couleurs |
+| 175-196 | Assistant de configuration |
+| 197-202 | Table BINDINGS |
+| 203-207 | Docs liées |
 
-> Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
+> Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `mapfile.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
 
 ## Modules
 
@@ -23,6 +23,7 @@
 | `src/setup.rs` | assistant de configuration (machine d'états `Wizard`, boucle `run`) |
 | `src/config.rs` | `Config` (TOML), `GlyphSet`, `ColorDepth`, chemin du fichier |
 | `src/app.rs` | `App`, boucle `tokio::select`, modes `Play` / `Chat` / `Help` / `Map`, statut de connexion |
+| `src/mapfile.rs` | carte explorée persistée : fichier `maps/<seed>.bin` à côté de la config (`load`, `save`) |
 | `src/net.rs` | tâche de connexion avec reconnexion automatique |
 | `src/state.rs` | `GameState` : ce que le client sait du monde |
 | `src/input.rs` | table `BINDINGS`, `action_for`, `push_pasted`, `pop_grapheme` |
@@ -61,8 +62,20 @@ Nom par défaut (`config::default_name`) : `$USER` s'il est non vide, sinon `pla
 |---|---|---|
 | terminal | `crossterm::EventStream` | `App::on_terminal` : touche vers `Action` vers `ClientMsg` |
 | signal | SIGTERM (`docker stop`), SIGHUP (fenêtre fermée) ; Unix seulement | `quit = true` : sortie normale, `main` restaure le terminal. Couvert aussi pendant l'assistant : `setup::run` lit les touches via `EventStream` dans un `tokio::select!` avec le même `terminate_signal` ; le signal vaut annulation (`Ok(None)`), `main` restaure alors le terminal et sort |
-| réseau | canal `NetEvent` | `App::on_net` : statut, `GameState::apply` |
-| frame | `interval` de 33 ms (environ 30 images/s) | `terminal.draw(ui::draw)` |
+| réseau | canal `NetEvent` | `App::on_net` : statut, `GameState::apply` ; sur `Welcome` d'une seed nouvelle, chargement de la carte explorée (voir « Carte explorée persistée ») |
+| frame | `interval` de 33 ms (environ 30 images/s) | `terminal.draw(ui::draw)` ; sauvegarde de la carte explorée toutes les 60 s |
+
+### Carte explorée persistée
+
+`crates/client/src/mapfile.rs` : `GameState.explored` survit au redémarrage du client. Fichier `<dossier de `config::path()`>/maps/<seed en hex sur 16 chiffres>.bin` (postcard : `MapFile { version: u32, chunks: Vec<(ChunkPos, Biome)> }`, `version` = 1, premier champ). Écriture atomique (`.tmp` puis `rename`, `create_dir_all`). En docker, le dossier est dans le volume `client-config` (`/config/idk-game/maps/`).
+
+| Moment | Action (`App`) |
+|---|---|
+| `Welcome` dont la seed diffère de `App.map_seed` | `load_map` : `mapfile::load` puis `GameState::merge_explored` (n'écrase pas les chunks déjà connus), `map_seed = Some(seed)`. Si une autre seed était chargée, sa carte est d'abord écrite (`save_map`) avant que `apply` ne vide `explored` |
+| tick de frame, `now >= next_map_save` | `save_map`, puis `next_map_save = now + 60 s` (`MAP_SAVE_EVERY`) |
+| sortie de `run` (après la boucle) | dernier `save_map` (couvre Ctrl+C, double Esc, SIGTERM/SIGHUP) |
+
+Fichier absent : carte vide, sans message. Fichier illisible ou version inconnue : log `System` « explored map unreadable, starting fresh », jeu normal. Erreur d'écriture : un seul log `System` (`map_save_failed`). Rien n'est écrit avant le premier `Welcome` (`map_seed` vide). Aucune différence en incognito.
 
 Aucune simulation côté client : l'écran n'est que le reflet du dernier état reçu. Les actions ne sont envoyées que si `Status::Online`.
 
@@ -102,7 +115,7 @@ stateDiagram-v2
 |---|---|
 | `me`, `name`, `seed` | `Welcome` |
 | `chunks` (privé) | `Chunk` (ignoré si invalide), `TileChanged` ; purge au-delà de `KEEP_CHUNKS` (4, `crates/shared/src/protocol.rs`) chunks de la position du joueur, faite à chaque `Entities` et pas au `Chunk` (au tick d'un `/tp`, le serveur envoie les chunks de la destination avant la nouvelle position) |
-| `explored` (privé, accesseur `explored()`) | `Chunk` valide : biome dominant du chunk (`dominant_biome`, égalité : plus petit discriminant) ; jamais élagué (ni par `KEEP_CHUNKS`) ; conservé à la déconnexion et au `Welcome` de même `seed`, vidé si la seed change |
+| `explored` (privé, accesseur `explored()`) | `Chunk` valide : biome dominant du chunk (`dominant_biome`, égalité : plus petit discriminant) ; jamais élagué (ni par `KEEP_CHUNKS`) ; conservé à la déconnexion et au `Welcome` de même `seed`, vidé si la seed change ; rechargé depuis le disque après le `Welcome` (`merge_explored`, voir « Carte explorée persistée ») |
 | `entities` | `Entities` (remplacement complet à chaque tick) |
 | `online` | `Online` |
 | `positions` | `Positions` (remplacement complet, chaque seconde), vidé au `Welcome` et à la déconnexion ; cap et distance du panneau `online` |
