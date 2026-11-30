@@ -5,12 +5,12 @@
 | 37-55 | Démarrage |
 | 56-74 | Boucle principale |
 | 75-96 | Connexion et reconnexion |
-| 97-115 | GameState |
-| 116-134 | Layouts |
-| 135-158 | Chaîne glyphes et couleurs |
-| 159-180 | Assistant de configuration |
-| 181-186 | Table BINDINGS |
-| 187-191 | Docs liées |
+| 97-116 | GameState |
+| 117-135 | Layouts |
+| 136-159 | Chaîne glyphes et couleurs |
+| 160-181 | Assistant de configuration |
+| 182-187 | Table BINDINGS |
+| 188-192 | Docs liées |
 # Client : architecture
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -110,6 +110,7 @@ stateDiagram-v2
 | `log` | `Log` et lignes locales ; 200 entrées max (`LOG_SIZE`), horodatées à la réception |
 | `log_scroll` | PgUp / PgDn / End : nombre d'entrées cachées sous la vue (0 = en bas), conservé au `Welcome` comme `log` |
 | `effects` | `Effect`, expiration selon `duration_ms` de l'effet |
+| `raining` | `Weather`, remis à `false` par `Welcome` ; particules de pluie/neige de `map::render` |
 
 `KEEP_CHUNKS` est partagé avec le serveur (voir [server/carto-architecture.md](../server/carto-architecture.md), section « Streaming de chunks ») : client et serveur oublient un chunk à la même distance. `push_log` incrémente `log_scroll` quand il est > 0 (la vue ne bouge pas à l'arrivée d'un message) puis le borne à `log.len() - 1` ; quand le journal est plein, l'entrée retirée est la plus ancienne, donc jamais sous la vue : rien d'autre à ajuster. `visible_log(rows)` renvoie les `rows` entrées qui finissent `log_scroll` entrées avant la fin (les deux `draw_log` l'utilisent). Le défilement se fait par entrée, pas par ligne repliée. Lors du dessin, un joueur passe devant un animal sur la même tuile (`entity_at`).
 
@@ -150,7 +151,7 @@ flowchart LR
 - Les murs (`def.connects`) choisissent un trait de boîte selon leurs voisins identiques (`wall_mask` : 1 nord, 2 est, 4 sud, 8 ouest) ; en `Wide`, une seconde cellule prolonge le trait vers l'est.
 - Priorité d'affichage d'une cellule : effet, puis entité, puis tuile. La tuile visée est éclaircie (normal) ou soulignée (incognito).
 - Écran d'aide (`ui/help.rs`, `draw(f, app)`) : popup centré, marges de 2 (`Rect::inner` renvoie un rectangle vide si le terminal est trop petit, pas de panique), bordure `ui::bordered`, titre ` help — esc to close ` (`-` en ASCII). Contenu généré par `lines` : section `keys` (une ligne par `Binding` de `BINDINGS`, toutes les touches y compris les variantes sans `help`, via `key_name` ; libellé via `action_label`, `→` remplacé par `->` en ASCII ; ligne `ctrl-c` ajoutée à la main car absente de `BINDINGS`), section `tiles` (`Tile::ALL`), section `animals` (`Species::ALL` puis `PLAYER_GLYPH`), section `items` (`Item::ALL`) : glyphe du `GlyphSet` courant en couleur `fg`, colonne de 3 cellules, puis le `name`.
-- Écran de la carte du monde (`ui/worldmap.rs`, `draw(f, app)`, appelé par `ui::draw` en `Mode::Map` après `game::draw`, comme l'aide) : `Clear` plein écran, cadre `ui::bordered` titré ` world map — m/esc close, arrows move `, dernière ligne intérieure = `chunk (cx, cy)` (centre du mode), le reste est la grille. 1 chunk = 1 cellule (2 en `Wide`), vue centrée sur `(cx, cy)`. Chunk de `state.explored()` : fond `BiomeDef.bg` éclairci de 0,22 (`glyphs::lighten`), peint par `ColorDepth::paint` ; en `Ascii`, lettre du biome en plus (table `BIOME_LETTER`, une lettre par `Biome::ALL`, testé) ; chunk inconnu : espaces sans fond. Marques par-dessus (fond du chunk conservé) : `o` pour chaque entité `Look::Player` visible autre que moi, puis `@` sur le chunk de `state.map_center()` (dernière position connue hors ligne), dans la couleur du joueur (`map::entity_look`). Les autres joueurs ne sont connus que s'ils sont dans les `entities` du tick (pas de liste de positions globale).
+- Écran de la carte du monde (`ui/worldmap.rs`, `draw(f, app)`, appelé par `ui::draw` en `Mode::Map` après `game::draw`, comme l'aide) : `Clear` plein écran, cadre `ui::bordered` titré ` world map — m/esc close, arrows move `, dernière ligne intérieure = `chunk (cx, cy)` (centre du mode), le reste est la grille. 1 chunk = 1 cellule (2 en `Wide`), vue centrée sur `(cx, cy)`. Chunk de `state.explored()` : fond `BiomeDef.bg` éclairci de 0,22 (`glyphs::lighten`), peint par `ColorDepth::paint` ; en `Ascii`, lettre du biome en plus (table `BIOME_LETTER`, une lettre par `Biome::ALL`, testé) ; chunk inconnu : espaces sans fond. Marques par-dessus (fond du chunk conservé) : `o` pour chaque entité `Look::Player` visible autre que moi, puis `@` sur le chunk de `state.map_center()` (dernière position connue hors ligne), dans la couleur du joueur (`map::entity_look`). Les marques `o` viennent seulement des `entities` du tick (joueurs dans la vue) : `GameState.positions` (tous les joueurs) n'est pas encore utilisé ici (issue #237).
 - Chrome en jeu de glyphes `Ascii` (`ui::bordered`, `ui::pick`) : bordures `+-|`, spinner `| / - \`, curseur de saisie `_`, `...`, séparateurs `-`/`|`, `arrows` à la place des flèches dans le panneau `keys`, `up`/`down`/`left`/`right` et `->` dans l'écran d'aide ; sinon bordures arrondies, spinner braille, `█`, `…`, `·`.
 - Hors ligne : la carte est dessinée avec couleurs divisées par 2 et `DIM` (`map::render`).
 - Pluie/neige : `GameState.raining` (`ServerMsg::Weather`, remis à `false` par `Welcome`). Si vrai, `map::render` remplace le glyphe des cases « tuile » (ni effet ni entité) par une particule (`particle`, pure : hash de `(x, y, t_ms / 250)`, ~3 % des cases ; pluie `'` `,`, neige `*` `.`, rien sans précipitation selon `BiomeDef.precip` de la case ; en `Wide` suivie d'une cellule vide). Pas de particules hors ligne ni en incognito (`MapStyle.particles`). Temps = ms depuis le premier rendu (`OnceLock<Instant>`).
