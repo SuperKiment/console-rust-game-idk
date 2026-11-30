@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-74 | — Tick (20 Hz) |
 | 75-90 | — Actions des joueurs |
-| 91-108 | — Commandes de chat |
-| 109-121 | — Console de l'hôte (stdin) |
-| 122-130 | — Animaux et index de tuiles |
-| 131-145 | — Sessions et déconnexions |
-| 146-173 | Monde par chunks |
-| 174-180 | — Streaming de chunks |
-| 181-197 | IA des animaux (paramétrique) |
-| 198-205 | — Nourrir et reproduction |
-| 206-236 | Sauvegarde |
-| 237-241 | Docs liées |
+| 91-109 | — Commandes de chat |
+| 110-122 | — Console de l'hôte (stdin) |
+| 123-131 | — Animaux et index de tuiles |
+| 132-146 | — Sessions et déconnexions |
+| 147-174 | Monde par chunks |
+| 175-181 | — Streaming de chunks |
+| 182-198 | IA des animaux (paramétrique) |
+| 199-206 | — Nourrir et reproduction |
+| 207-237 | Sauvegarde |
+| 238-242 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -78,7 +78,7 @@ Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dan
 
 `Mark` (sans cible) : si `now >= Player.next_mark` (`MARK_COOLDOWN` = 2 s, sinon ignoré sans log ni effet), émet l'effet `Marker` sur la tuile du joueur puis envoie à chaque joueur en ligne un log `System` : « You mark your position (x, y). » pour l'émetteur, « alice is at (x, y), 42 tiles NE. » pour les autres (distance `Pos::dist`, direction `Pos::compass` du destinataire vers l'émetteur ; « alice is right here. » si distance < 2).
 
-Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte), `set_tile` la bascule et le journal dit « You open the door. » / « You close the door. » ; sinon « X ahead. ».
+Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte), `set_tile` la bascule et le journal dit « You open the door. » / « You close the door. » ; sinon, si la tuile est un `Sign`, le journal dit `Sign: "<texte>"` (« The sign is blank. » sans texte) ; sinon « X ahead. ».
 
 `Chat` : caractères cachés supprimés (`is_hidden_char`, ZWJ conservé), `trim`, 240 caractères max (`MAX_CHAT`), message ignoré s'il n'a aucun caractère visible (`has_visible_char` : vide, blancs ou ZWJ seuls) ; diffusé à tous en `Log(Chat)`, sauf s'il commence par `/` (voir « Commandes de chat »).
 
@@ -103,6 +103,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/home` | déjà sur la tuile visée : « You are already home. » (sans home : « You are already at the spawn point. »), ni téléportation ni effet. Sinon destination = tuile du home si libre (`ai::free`), sinon 1re voisine libre (`Game::free_spot_near`) ; `teleport_player` + effet `Dust` ; « You go home. » ; aucune tuile : « Your home is blocked. ». Sans home : `world.spawn_point()` même règle, « No home set, back to spawn. » (« The spawn point is blocked. » si rien de libre) |
 | `/release` | animal sur la tuile visée (`pos.step(facing)`, `animal_at`) apprivoisé par soi : `tamed_by = None`, `staying = false`, « The X is free now. » (nom si présent, puis `name = None`) ; sinon « Face one of your animals. » |
 | `/name <nom>` | même ciblage que `/release` ; sans argument : « Usage: /name <name> » ; `clean_name` (16 caractères max), `Animal.name = Some(nom)`, effet `Heart`, « The dog is now called Rex. » (ancien `Animal::label`) |
+| `/sign <texte>` | `clean_chat` d'abord : texte vide, sinon « Usage: /sign <text> » ; tuile visée (`pos.step(facing)`) pas un `Sign` : « Face a sign. » ; sinon `World::set_sign` (tronqué à `MAX_SIGN` = 120, plus court que `MAX_CHAT` = 240), effet `Dust`, « You write on the sign. » |
 
 Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Usage: <usage>`. Ajouter une commande : une entrée dans `COMMANDS` (`name`, `usage`, `help`, `run`) et sa fonction dans `src/commands.rs`.
 
