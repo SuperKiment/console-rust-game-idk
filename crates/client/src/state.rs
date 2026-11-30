@@ -73,6 +73,8 @@ pub struct GameState {
     effects: Vec<(Pos, Effect, Instant)>,
     /// Précipitations en cours (`ServerMsg::Weather`) ; remis à `false` par le Welcome.
     pub raining: bool,
+    /// Dernier `ServerMsg::Time` : (`day_ms`, `day_len_ms`, instant de réception) ; remis à `None` par le Welcome.
+    clock: Option<(u32, u32, Instant)>,
 }
 
 impl GameState {
@@ -121,10 +123,20 @@ impl GameState {
             ServerMsg::Rejected(_) => {}
             ServerMsg::Positions(list) => self.positions = list,
             ServerMsg::Weather(on) => self.raining = on,
-            // Rendu jour/nuit : issues suivantes.
-            ServerMsg::Time { .. } => {}
+            ServerMsg::Time { day_ms, day_len_ms } => self.clock = Some((day_ms, day_len_ms, now)),
         }
         self.effects.retain(|(_, _, until)| *until > now);
+    }
+
+    /// Phase du jour dans [0, 1) : 0 = minuit, 0,25 = 06:00, 0,5 = midi. `None` sans horloge connue.
+    pub fn day_phase(&self, now: Instant) -> Option<f32> {
+        let (day_ms, len, at) = self.clock?;
+        if len == 0 {
+            return None;
+        }
+        let elapsed = now.saturating_duration_since(at).as_millis() as u64;
+        let ms = (day_ms as u64 + elapsed) % len as u64;
+        Some(ms as f32 / len as f32)
     }
 
     /// Connexion perdue : on garde chunks et position pour une carte grisée, sans entités ni effets.
@@ -490,5 +502,19 @@ mod tests {
         assert_eq!(s.explored().len(), 1, "même seed : conservé");
         s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 8 }, now);
         assert!(s.explored().is_empty(), "autre seed : vidé");
+    }
+
+    #[test]
+    fn day_phase_follows_clock_and_resets_on_welcome() {
+        let now = Instant::now();
+        let mut s = GameState::default();
+        assert_eq!(s.day_phase(now), None);
+        s.apply(ServerMsg::Time { day_ms: 1000, day_len_ms: 4000 }, now);
+        assert_eq!(s.day_phase(now), Some(0.25));
+        assert_eq!(s.day_phase(now + Duration::from_millis(1000)), Some(0.5));
+        // Dépasse la fin du jour : repasse par minuit.
+        assert_eq!(s.day_phase(now + Duration::from_millis(3000)), Some(0.0));
+        s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 0 }, now);
+        assert_eq!(s.day_phase(now), None);
     }
 }
