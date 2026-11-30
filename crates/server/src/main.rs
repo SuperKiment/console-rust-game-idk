@@ -26,6 +26,9 @@ struct Args {
     /// Number of rotating backups of world.bin (0 = none).
     #[arg(long, env = "IDK_BACKUPS", default_value_t = 3)]
     backups: u32,
+    /// Length of a world day in seconds (60 to 86400). Drives the day/night cycle.
+    #[arg(long, env = "IDK_DAY_LENGTH", default_value_t = 1200, value_parser = clap::value_parser!(u64).range(60..=86_400))]
+    day_length: u64,
 }
 
 #[tokio::main]
@@ -38,7 +41,12 @@ async fn main() -> std::io::Result<()> {
     let args = Args::parse();
     let listener = tokio::net::TcpListener::bind((args.bind.as_str(), args.port)).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    let opts = idk_server::Options { world_dir: Some(args.world), seed: args.seed, backups: args.backups };
+    let opts = idk_server::Options {
+        world_dir: Some(args.world),
+        seed: args.seed,
+        backups: args.backups,
+        day_length: std::time::Duration::from_secs(args.day_length),
+    };
     idk_server::run(listener, opts, shutdown_signal()).await
 }
 

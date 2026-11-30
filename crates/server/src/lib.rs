@@ -32,6 +32,8 @@ pub struct Options {
     pub seed: Option<u64>,
     /// Nombre de copies tournantes de `world.bin` (`world.bin.1..N`), 0 = aucune.
     pub backups: u32,
+    /// Durée d'un jour du monde (voir `ServerMsg::Time`). Pas sauvegardée : l'heure vient de l'horloge Unix.
+    pub day_length: Duration,
 }
 
 /// Runs the server until `shutdown` resolves, then saves the world.
@@ -84,13 +86,17 @@ fn load(opts: &Options) -> io::Result<Game> {
             tracing::warn!("backup rotation failed: {e}");
         }
         tracing::info!(dir = %dir.display(), seed = data.seed, "world loaded");
-        return Ok(Game::from_save(data, Instant::now()));
+        let mut game = Game::from_save(data, Instant::now());
+        game.day_len = opts.day_length;
+        return Ok(game);
     }
     let seed = opts.seed.unwrap_or_else(|| {
         SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
     });
     tracing::info!(seed, "new world");
-    Ok(Game::new(World::new(seed)))
+    let mut game = Game::new(World::new(seed));
+    game.day_len = opts.day_length;
+    Ok(game)
 }
 
 /// Lit la save ; si elle est illisible et qu'une copie existe, l'erreur indique où la trouver.

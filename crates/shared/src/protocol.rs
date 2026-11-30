@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::{Biome, Effect, Item, Species, Tile};
 use crate::geo::{CHUNK_AREA, ChunkPos, Dir, Pos};
 
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Radius (in chunks) of the area the server streams around each player.
 pub const VIEW_CHUNKS: i32 = 3;
@@ -139,6 +139,13 @@ pub enum ServerMsg {
     Positions(Vec<(String, Pos)>),
     /// Météo : `true` = il pleut (ou neige selon le biome), `false` = les précipitations s'arrêtent.
     Weather(bool),
+    /// Heure du monde : `day_ms` millisecondes écoulées depuis minuit dans un jour de `day_len_ms`.
+    /// Phase = `day_ms / day_len_ms` (0 = minuit, 0,25 = 06:00, 0,5 = midi, 0,75 = 18:00).
+    /// Envoyée au Welcome puis chaque minute, pour corriger la dérive de l'horloge client.
+    Time {
+        day_ms: u32,
+        day_len_ms: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
