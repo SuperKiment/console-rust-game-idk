@@ -65,5 +65,6 @@ content_table! {
         BerryBush => TileDef { name: "berry bush", glyph: glyph('&', '♧', "🫐"), fg: Rgb(200, 60, 90), breaks_into: Some(Tile::BushEmpty), drops: Some(Item::Berry), ..OBSTACLE },
         BushEmpty => TileDef { name: "bare bush", glyph: glyph('&', '♧', "🌿"), fg: Rgb(70, 110, 60), breaks_into: Some(Tile::Grass), regrow: Some((Tile::BerryBush, 300)), ..GROUND },
         Mushroom => TileDef { name: "mushroom", glyph: glyph(';', 'τ', "🍄"), fg: Rgb(200, 160, 120), breaks_into: Some(Tile::Grass), drops: Some(Item::Mushroom), ..GROUND },
+        Sign => TileDef { name: "sign", glyph: glyph('?', '¶', "🪧"), fg: Rgb(190, 150, 100), drops: Some(Item::Wood), cost: &[(Item::Wood, 1)], ..OBSTACLE },
     }
 }
