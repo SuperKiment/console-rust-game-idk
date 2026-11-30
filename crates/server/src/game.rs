@@ -138,6 +138,8 @@ pub struct Animal {
     pub tamed_by: Option<String>,
     /// Apprivoisé et prié de rester sur place (caresse du maître). Sauvegardé.
     pub staying: bool,
+    /// Nom donné par le maître (`/name`). Sauvegardé.
+    pub name: Option<String>,
     pub next_step: Instant,
     /// Nourri jusqu'à cet instant (`None` : pas nourri). Prêt à se reproduire tant que c'est dans le futur. Non sauvegardé.
     pub fed_until: Option<Instant>,
@@ -569,6 +571,7 @@ impl Game {
                 facing: Dir::South,
                 tamed_by,
                 staying,
+                name: None,
                 next_step: now,
                 fed_until: None,
                 next_breed: now,
