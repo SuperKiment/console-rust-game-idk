@@ -6,16 +6,19 @@ use std::time::{Duration, Instant};
 use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind};
 use futures::StreamExt;
 use idk_shared::content::Tile;
-use idk_shared::protocol::{ClientMsg, LogKind, LogLine, MAX_CHAT};
+use idk_shared::protocol::{ClientMsg, LogKind, LogLine, MAX_CHAT, ServerMsg};
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 use crate::config::Config;
 use crate::input::{Action, action_for, has_modifier, push_pasted};
+use crate::mapfile;
 use crate::net::{self, NetEvent};
 use crate::state::GameState;
 
 const FRAME: Duration = Duration::from_millis(33);
+/// Intervalle entre deux sauvegardes de la carte explorée.
+const MAP_SAVE_EVERY: Duration = Duration::from_secs(60);
 /// Entrées du journal sautées par PgUp / PgDn.
 const LOG_PAGE: usize = 5;
 /// Taille max de l'historique des messages envoyés (le plus ancien est retiré).
@@ -71,6 +74,12 @@ pub struct App {
     /// Tuile envoyée par `Action::Build` (changée par `[` / `]`).
     pub build: Tile,
     pub started: Instant,
+    /// Seed dont la carte explorée est chargée ; `None` avant le premier Welcome.
+    map_seed: Option<u64>,
+    /// Prochaine sauvegarde périodique de la carte explorée.
+    next_map_save: Instant,
+    /// Une erreur d'écriture a déjà été signalée (un seul log).
+    map_save_failed: bool,
     net: UnboundedSender<ClientMsg>,
     #[cfg(test)]
     sent: mpsc::UnboundedReceiver<ClientMsg>,
@@ -101,6 +110,9 @@ impl App {
             mode: Mode::Play,
             status,
             started: Instant::now(),
+            map_seed: None,
+            next_map_save: Instant::now() + MAP_SAVE_EVERY,
+            map_save_failed: false,
             net,
             sent,
             quit: false,
@@ -125,6 +137,9 @@ pub async fn run(terminal: &mut DefaultTerminal, config: Config) -> std::io::Res
         mode: Mode::Play,
         status: Status::Connecting,
         started: Instant::now(),
+        map_seed: None,
+        next_map_save: Instant::now() + MAP_SAVE_EVERY,
+        map_save_failed: false,
         net,
         #[cfg(test)]
         sent: mpsc::unbounded_channel().1,
@@ -145,9 +160,17 @@ pub async fn run(terminal: &mut DefaultTerminal, config: Config) -> std::io::Res
             // Sortie normale : `main` restaure le terminal (écran alternatif, raw mode).
             _ = &mut terminate => app.quit = true,
             Some(ev) = net_events.recv() => app.on_net(ev),
-            _ = frame.tick() => { terminal.draw(|f| crate::ui::draw(f, &app))?; }
+            _ = frame.tick() => {
+                terminal.draw(|f| crate::ui::draw(f, &app))?;
+                let now = Instant::now();
+                if now >= app.next_map_save {
+                    app.save_map();
+                    app.next_map_save = now + MAP_SAVE_EVERY;
+                }
+            }
         }
     }
+    app.save_map();
     Ok(())
 }
 
@@ -175,7 +198,18 @@ impl App {
             NetEvent::Connecting => self.status = Status::Connecting,
             NetEvent::Msg(msg) => {
                 self.status = Status::Online;
+                let welcome_seed = match &msg {
+                    ServerMsg::Welcome { seed, .. } => Some(*seed),
+                    _ => None,
+                };
+                // Autre monde : la carte du précédent est écrite avant que le Welcome ne la vide.
+                if welcome_seed.is_some_and(|s| self.map_seed.is_some_and(|m| m != s)) {
+                    self.save_map();
+                }
                 self.state.apply(msg, Instant::now());
+                if let Some(seed) = welcome_seed.filter(|s| self.map_seed != Some(*s)) {
+                    self.load_map(seed);
+                }
             }
             NetEvent::Disconnected(reason) => {
                 if matches!(self.status, Status::Online) {
@@ -191,6 +225,29 @@ impl App {
                 self.state.disconnect();
                 self.status = Status::Rejected(reason);
             }
+        }
+    }
+
+    /// Charge la carte explorée de `seed` depuis le disque. Une erreur n'est jamais fatale.
+    fn load_map(&mut self, seed: u64) {
+        match mapfile::load(seed) {
+            Ok(Some(map)) => self.state.merge_explored(map),
+            Ok(None) => {}
+            Err(_) => {
+                self.state.push_log(LogLine::new(LogKind::System, "explored map unreadable, starting fresh"));
+            }
+        }
+        self.map_seed = Some(seed);
+    }
+
+    /// Écrit la carte explorée ; l'échec n'est signalé qu'une fois.
+    fn save_map(&mut self) {
+        let Some(seed) = self.map_seed else { return };
+        if let Err(e) = mapfile::save(seed, self.state.explored())
+            && !self.map_save_failed
+        {
+            self.map_save_failed = true;
+            self.state.push_log(LogLine::new(LogKind::System, format!("explored map not saved: {e}")));
         }
     }
 

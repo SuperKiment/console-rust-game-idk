@@ -1,6 +1,7 @@
 mod app;
 mod config;
 mod input;
+mod mapfile;
 mod net;
 mod setup;
 mod state;
