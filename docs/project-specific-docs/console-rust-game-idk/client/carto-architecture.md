@@ -1,18 +1,17 @@
 14
 | Lignes | Section |
 |---|---|
-| 19-38 | Modules |
-| 39-57 | Démarrage |
-| 58-68 | Boucle principale |
-| 69-88 | — Carte explorée persistée |
-| 89-110 | Connexion et reconnexion |
-| 111-130 | GameState |
+| 18-37 | Modules |
+| 38-56 | Démarrage |
+| 57-67 | Boucle principale |
+| 68-87 | — Carte explorée persistée |
+| 88-109 | Connexion et reconnexion |
+| 110-130 | GameState |
 | 131-149 | Layouts |
-| 150-173 | Chaîne glyphes et couleurs |
-| 174-195 | Assistant de configuration |
-| 196-201 | Table BINDINGS |
-| 202-206 | Docs liées |
-# Client : architecture
+| 150-174 | Chaîne glyphes et couleurs |
+| 175-196 | Assistant de configuration |
+| 197-202 | Table BINDINGS |
+| 203-207 | Docs liées |
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `mapfile.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
 
@@ -125,6 +124,7 @@ stateDiagram-v2
 | `log_scroll` | PgUp / PgDn / End : nombre d'entrées cachées sous la vue (0 = en bas), conservé au `Welcome` comme `log` |
 | `effects` | `Effect`, expiration selon `duration_ms` de l'effet |
 | `raining` | `Weather`, remis à `false` par `Welcome` ; particules de pluie/neige de `map::render` |
+| `clock` | privé : `(day_ms, day_len_ms, instant de réception)` du dernier `Time`, remis à `None` par `Welcome` ; `day_phase(now)` donne la phase du jour (0 = minuit, 0,25 = 06:00, 0,5 = midi), `None` sans horloge |
 
 `KEEP_CHUNKS` est partagé avec le serveur (voir [server/carto-architecture.md](../server/carto-architecture.md), section « Streaming de chunks ») : client et serveur oublient un chunk à la même distance. `push_log` incrémente `log_scroll` quand il est > 0 (la vue ne bouge pas à l'arrivée d'un message) puis le borne à `log.len() - 1` ; quand le journal est plein, l'entrée retirée est la plus ancienne, donc jamais sous la vue : rien d'autre à ajuster. `visible_log(rows)` renvoie les `rows` entrées qui finissent `log_scroll` entrées avant la fin (les deux `draw_log` l'utilisent). Le défilement se fait par entrée, pas par ligne repliée. Lors du dessin, un joueur passe devant un animal sur la même tuile (`entity_at`).
 
@@ -169,6 +169,7 @@ flowchart LR
 - Chrome en jeu de glyphes `Ascii` (`ui::bordered`, `ui::pick`) : bordures `+-|`, spinner `| / - \`, curseur de saisie `_`, `...`, séparateurs `-`/`|`, `arrows` à la place des flèches dans le panneau `keys`, `up`/`down`/`left`/`right` et `->` dans l'écran d'aide ; sinon bordures arrondies, spinner braille, `█`, `…`, `·`.
 - Hors ligne : la carte est dessinée avec couleurs divisées par 2 et `DIM` (`map::render`).
 - Pluie/neige : `GameState.raining` (`ServerMsg::Weather`, remis à `false` par `Welcome`). Si vrai, `map::render` remplace le glyphe des cases « tuile » (ni effet ni entité) par une particule (`particle`, pure : hash de `(x, y, t_ms / 250)`, ~3 % des cases ; pluie `'` `,`, neige `*` `.`, rien sans précipitation selon `BiomeDef.precip` de la case ; en `Wide` suivie d'une cellule vide). Pas de particules hors ligne ni en incognito (`MapStyle.particles`). Temps = ms depuis le premier rendu (`OnceLock<Instant>`).
+- Nuit : `map::render` multiplie fg et bg de chaque case par `daylight(phase)` (`shade`, pures) : 1,0 de 07:00 à 17:00, `NIGHT_LIGHT` = 0,35 de 19:00 à 05:00, transitions linéaires de 2 h. Cases à `Pos::dist` ≤ `LIGHT_RADIUS` (6) du centre de la carte : lumière pleine. Seulement si `MapStyle.particles` (donc pas en incognito), `theme.map_colors` (pas en monochrome), en ligne et horloge connue (`GameState::day_phase`) ; jamais sur `worldmap.rs`.
 - Fond : `bg` de la tuile, sinon `bg` du biome, sinon `theme.unknown` ; chunk inconnu = fond `unknown`.
 
 ## Assistant de configuration

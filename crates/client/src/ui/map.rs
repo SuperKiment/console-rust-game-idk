@@ -23,6 +23,11 @@ pub struct MapStyle<'a> {
     pub particles: bool,
 }
 
+/// Rayon (en tuiles, `Pos::dist`) autour du joueur où la nuit n'assombrit pas la carte.
+const LIGHT_RADIUS: i32 = 6;
+/// Luminosité de la carte en pleine nuit (19:00 à 05:00).
+const NIGHT_LIGHT: f32 = 0.35;
+
 /// Une particule change de place toutes les 250 ms.
 const PARTICLE_STEP_MS: u64 = 250;
 /// Couleur des particules : blanc bleuté.
@@ -57,18 +62,25 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
     let tw = s.glyphs.tile_width();
     let o = origin(area, s.glyphs, center);
     let facing = center.step(state.facing());
-    let paint = |c: Rgb| s.colors.paint(if offline { darken(c) } else { c });
+    let paint_base = |c: Rgb| s.colors.paint(if offline { darken(c) } else { c });
     let mut sym = [0u8; 8];
     let t_ms = {
         static START: OnceLock<Instant> = OnceLock::new();
         now.saturating_duration_since(*START.get_or_init(|| now)).as_millis() as u64
     };
     let raining = s.particles && state.raining && !offline;
+    // Nuit : seulement avec ambiance (pas incognito), carte en couleur, en ligne et horloge connue.
+    let phase = (s.particles && s.theme.map_colors && !offline).then(|| state.day_phase(now)).flatten();
 
     for row in 0..area.height {
         for col in 0..area.width / tw {
             let p = Pos::new(o.x + col as i32, o.y + row as i32);
             let (x, y) = (area.x + col * tw, area.y + row);
+            let light = match phase {
+                Some(ph) if p.dist(center) > LIGHT_RADIUS => daylight(ph),
+                _ => 1.0,
+            };
+            let paint = |c: Rgb| paint_base(shade(c, light));
             let Some(tile) = state.tile(p) else {
                 let blank =
                     if s.theme.map_colors { Style::new().bg(paint(s.theme.unknown)) } else { Style::new() };
@@ -131,6 +143,28 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
     }
 }
 
+/// Luminosité de la carte selon la phase du jour (0 = minuit) : 1,0 de 07:00 à 17:00,
+/// `NIGHT_LIGHT` de 19:00 à 05:00, transitions linéaires de 2 h entre les deux.
+fn daylight(phase: f32) -> f32 {
+    let h = phase * 24.0;
+    let t = if !(5.0..19.0).contains(&h) {
+        0.0
+    } else if h < 7.0 {
+        (h - 5.0) / 2.0
+    } else if h <= 17.0 {
+        1.0
+    } else {
+        (19.0 - h) / 2.0
+    };
+    NIGHT_LIGHT + (1.0 - NIGHT_LIGHT) * t
+}
+
+/// Multiplie chaque composante par `f` (arrondi, borné 0..=255).
+fn shade(Rgb(r, g, b): Rgb, f: f32) -> Rgb {
+    let m = |v: u8| (v as f32 * f).round().clamp(0.0, 255.0) as u8;
+    Rgb(m(r), m(g), m(b))
+}
+
 /// Couleur atténuée pour la carte hors ligne.
 fn darken(Rgb(r, g, b): Rgb) -> Rgb {
     Rgb(r / 2, g / 2, b / 2)
@@ -154,6 +188,33 @@ fn wall_mask(state: &GameState, p: Pos, tile: Tile) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn approx(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn daylight_curve() {
+        let at = |h: f32| daylight(h / 24.0);
+        assert!(approx(at(12.0), 1.0));
+        assert!(approx(at(0.0), NIGHT_LIGHT));
+        assert!(approx(at(6.0), 0.675));
+        assert!(approx(at(18.0), 0.675));
+        // Continuité aux bornes.
+        for (h, v) in [(5.0, NIGHT_LIGHT), (7.0, 1.0), (17.0, 1.0), (19.0, NIGHT_LIGHT)] {
+            assert!(approx(at(h), v), "{h}h");
+            assert!((at(h - 0.001) - v).abs() < 0.01, "{h}h gauche");
+            assert!((at(h + 0.001) - v).abs() < 0.01, "{h}h droite");
+        }
+    }
+
+    #[test]
+    fn shade_scales_and_clamps() {
+        assert_eq!(shade(Rgb(100, 200, 255), 1.0), Rgb(100, 200, 255));
+        assert_eq!(shade(Rgb(100, 200, 255), 0.5), Rgb(50, 100, 128));
+        assert_eq!(shade(Rgb(100, 200, 255), 0.0), Rgb(0, 0, 0));
+        assert_eq!(shade(Rgb(200, 10, 255), 2.0), Rgb(255, 20, 255));
+    }
 
     #[test]
     fn no_particle_without_precip() {
