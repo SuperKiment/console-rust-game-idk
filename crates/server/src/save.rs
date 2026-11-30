@@ -18,7 +18,7 @@ use crate::world::World;
 /// 3. ajouter dans [`decode`] le bras `N => v<N>::SaveData décodé puis converti en SaveData`.
 ///
 /// `version` doit rester le premier champ de `SaveData` : [`decode`] le lit seul en tête.
-pub const SAVE_VERSION: u32 = 5;
+pub const SAVE_VERSION: u32 = 6;
 const FILE: &str = "world.bin";
 
 /// Format de la version 1, figé : ne plus le modifier (sert uniquement à décoder les vieilles saves).
@@ -104,6 +104,36 @@ mod v4 {
     }
 }
 
+/// Format de la version 5, figé : ne plus le modifier (sert uniquement à décoder les vieilles saves).
+/// Alias d'inventaire local et copie figée de `SavedPlayer` et d'`SavedAnimal` pour que le format ne bouge jamais.
+mod v5 {
+    use super::*;
+
+    type Inventory = Vec<(Item, u16)>;
+    type SavedAnimal = (Species, Pos, Option<String>, bool, Option<String>);
+
+    #[derive(Serialize, Deserialize)]
+    pub struct SavedPlayer {
+        pub name: String,
+        pub pos: Pos,
+        pub facing: Dir,
+        pub inventory: Inventory,
+        pub home: Option<Pos>,
+        pub last_seen: u64,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    pub struct SaveData {
+        pub version: u32,
+        pub seed: u64,
+        pub next_id: EntityId,
+        pub players: Vec<SavedPlayer>,
+        pub chunks: Vec<(ChunkPos, Vec<Tile>)>,
+        pub spawned: Vec<ChunkPos>,
+        pub animals: Vec<SavedAnimal>,
+    }
+}
+
 /// Joueur d'une save antérieure : `last_seen` = heure du chargement.
 fn player_from_old(
     name: String,
@@ -118,6 +148,33 @@ fn player_from_old(
 /// Animaux d'une save antérieure à la v4 : ils suivent leur maître (`staying = false`), sans nom.
 fn animals_from_old(old: Vec<(Species, Pos, Option<String>)>) -> Vec<SavedAnimal> {
     old.into_iter().map(|(species, pos, owner)| (species, pos, owner, false, None)).collect()
+}
+
+impl From<v5::SaveData> for SaveData {
+    /// Les saves v5 n'avaient pas de texte de panneau : aucun.
+    fn from(old: v5::SaveData) -> Self {
+        SaveData {
+            version: SAVE_VERSION,
+            seed: old.seed,
+            next_id: old.next_id,
+            players: old
+                .players
+                .into_iter()
+                .map(|p| SavedPlayer {
+                    name: p.name,
+                    pos: p.pos,
+                    facing: p.facing,
+                    inventory: p.inventory,
+                    home: p.home,
+                    last_seen: p.last_seen,
+                })
+                .collect(),
+            chunks: old.chunks,
+            spawned: old.spawned,
+            animals: old.animals,
+            signs: Vec::new(),
+        }
+    }
 }
 
 impl From<v4::SaveData> for SaveData {
@@ -142,6 +199,7 @@ impl From<v4::SaveData> for SaveData {
             chunks: old.chunks,
             spawned: old.spawned,
             animals: old.animals.into_iter().map(|(s, p, o, st)| (s, p, o, st, None)).collect(),
+            signs: Vec::new(),
         }
     }
 }
@@ -161,6 +219,7 @@ impl From<v3::SaveData> for SaveData {
             chunks: old.chunks,
             spawned: old.spawned,
             animals: animals_from_old(old.animals),
+            signs: Vec::new(),
         }
     }
 }
@@ -180,6 +239,7 @@ impl From<v2::SaveData> for SaveData {
             chunks: old.chunks,
             spawned: old.spawned,
             animals: animals_from_old(old.animals),
+            signs: Vec::new(),
         }
     }
 }
@@ -199,6 +259,7 @@ impl From<v1::SaveData> for SaveData {
             chunks: old.chunks,
             spawned: old.spawned,
             animals: animals_from_old(old.animals),
+            signs: Vec::new(),
         }
     }
 }
@@ -228,6 +289,8 @@ pub struct SaveData {
     pub spawned: Vec<ChunkPos>,
     /// `(espèce, position, maître, staying, nom)`.
     pub animals: Vec<SavedAnimal>,
+    /// `(position, texte)` des panneaux.
+    pub signs: Vec<(Pos, String)>,
 }
 
 impl Game {
@@ -261,12 +324,19 @@ impl Game {
                 .values()
                 .map(|a| (a.species, a.pos(), a.tamed_by.clone(), a.staying, a.name.clone()))
                 .collect(),
+            signs: self.world.signs().map(|(p, t)| (p, t.to_string())).collect(),
         }
     }
 
     pub fn from_save(s: SaveData, now: Instant) -> Game {
         let mut g = Game::new(World::restore(s.seed, s.chunks, s.spawned));
         g.next_id = s.next_id;
+        for (pos, text) in s.signs {
+            // Panneau sur une tuile qui n'est plus un `Sign` : texte orphelin, ignoré.
+            if g.world.tile(pos) == Tile::Sign {
+                g.world.set_sign(pos, text);
+            }
+        }
         g.offline = s
             .players
             .into_iter()
@@ -314,6 +384,7 @@ fn decode(bytes: &[u8]) -> io::Result<SaveData> {
     let (version, _) = postcard::take_from_bytes::<u32>(bytes).map_err(io::Error::other)?;
     let data = match version {
         SAVE_VERSION => postcard::from_bytes::<SaveData>(bytes).map_err(io::Error::other)?,
+        5 => postcard::from_bytes::<v5::SaveData>(bytes).map_err(io::Error::other)?.into(),
         4 => postcard::from_bytes::<v4::SaveData>(bytes).map_err(io::Error::other)?.into(),
         3 => postcard::from_bytes::<v3::SaveData>(bytes).map_err(io::Error::other)?.into(),
         2 => postcard::from_bytes::<v2::SaveData>(bytes).map_err(io::Error::other)?.into(),
@@ -393,6 +464,7 @@ mod tests {
             chunks: vec![],
             spawned: vec![],
             animals: vec![],
+            signs: vec![],
         }
     }
 
@@ -523,6 +595,57 @@ mod tests {
     }
 
     #[test]
+    fn sign_roundtrips_through_game_and_file() {
+        let now = Instant::now();
+        let mut g = Game::from_save(sample(), now);
+        let p = Pos::new(3, 3);
+        g.world.set_tile(p, Tile::Sign);
+        g.world.set_sign(p, "hello".into());
+        let dir = temp_dir("sign");
+        write(&dir, &g.to_save()).unwrap();
+        let mut back = Game::from_save(read(&dir).unwrap().unwrap(), now);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(back.world.tile(p), Tile::Sign);
+        assert_eq!(back.world.sign(p), Some("hello"));
+    }
+
+    #[test]
+    fn sign_on_non_sign_tile_is_ignored_on_load() {
+        let mut data = sample();
+        let p = Pos::new(3, 3);
+        let cp = p.chunk();
+        data.chunks = vec![(cp, vec![Tile::Grass; CHUNK_AREA])];
+        data.signs = vec![(p, "orphan".into())];
+        let g = Game::from_save(data, Instant::now());
+        assert_eq!(g.world.sign(p), None);
+    }
+
+    #[test]
+    fn v5_save_loads_without_signs() {
+        let old = v5::SaveData {
+            version: 5,
+            seed: 42,
+            next_id: 7,
+            players: vec![v5::SavedPlayer {
+                name: "bob".into(),
+                pos: Pos::new(1, 2),
+                facing: Dir::North,
+                inventory: vec![(Item::Wood, 3)],
+                home: None,
+                last_seen: 1_234,
+            }],
+            chunks: vec![(ChunkPos::new(0, 0), vec![Tile::Grass; CHUNK_AREA])],
+            spawned: vec![ChunkPos::new(0, 0)],
+            animals: vec![(Species::Dog, Pos::new(5, 5), Some("bob".into()), true, Some("Rex".into()))],
+        };
+        let data = decode(&postcard::to_stdvec(&old).unwrap()).unwrap();
+        assert_eq!((data.version, data.seed, data.next_id), (SAVE_VERSION, 42, 7));
+        assert_eq!(data.players[0].last_seen, 1_234);
+        assert_eq!(data.animals.len(), 1);
+        assert!(data.signs.is_empty());
+    }
+
+    #[test]
     fn v4_save_loads_with_unnamed_animals() {
         let old = v4::SaveData {
             version: 4,
@@ -620,11 +743,11 @@ mod tests {
     }
 
     #[test]
-    fn version_6_is_rejected() {
-        let mut bytes = postcard::to_stdvec(&6u32).unwrap();
+    fn version_7_is_rejected() {
+        let mut bytes = postcard::to_stdvec(&7u32).unwrap();
         bytes.extend_from_slice(&[0, 0, 0]);
         let err = decode(&bytes).err().unwrap();
-        assert_eq!(err.to_string(), "unsupported save version 6");
+        assert_eq!(err.to_string(), "unsupported save version 7");
     }
 
     #[test]
@@ -711,8 +834,8 @@ mod tests {
         data.chunks = vec![(ChunkPos::new(0, 0), vec![Tile::Grass; CHUNK_AREA])];
         let mut bytes = postcard::to_stdvec(&data).unwrap();
         // Dernière tuile de la liste : Grass = 0 ; on la remplace par un id hors table.
-        // Après les tuiles viennent `spawned` (len 0) et `animals` (len 0) : 2 octets.
-        let i = bytes.len() - 3;
+        // Après les tuiles viennent `spawned` (len 0) et `animals` et `signs` (len 0) : 3 octets.
+        let i = bytes.len() - 4;
         // < 128 : un seul octet en varint, l'erreur vient bien de l'enum et pas d'une troncature.
         let ok = bytes.clone();
         bytes[i] = 100;

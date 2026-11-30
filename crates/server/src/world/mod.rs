@@ -11,6 +11,9 @@ use idk_shared::protocol::ChunkData;
 
 pub use generator::Generator;
 
+/// Longueur maximale (en caractères) du texte d'un panneau.
+pub const MAX_SIGN: usize = 120;
+
 pub struct Chunk {
     pub tiles: Vec<Tile>,
     pub biomes: Vec<Biome>,
@@ -27,6 +30,8 @@ pub struct World {
     /// Chunks whose animals were already created (survives restarts, prevents duplicates).
     spawned: HashSet<ChunkPos>,
     spawn: std::cell::OnceCell<Pos>,
+    /// Texte des panneaux ; une entrée n'existe que tant que la tuile est un `Tile::Sign`.
+    signs: HashMap<Pos, String>,
 }
 
 impl World {
@@ -37,6 +42,7 @@ impl World {
             chunks: HashMap::new(),
             spawned: HashSet::new(),
             spawn: Default::default(),
+            signs: HashMap::new(),
         }
     }
 
@@ -68,6 +74,22 @@ impl World {
         let c = self.chunk(p.chunk());
         c.tiles[p.local_index()] = tile;
         c.modified = true;
+        if tile != Tile::Sign {
+            self.signs.remove(&p);
+        }
+    }
+
+    pub fn sign(&self, p: Pos) -> Option<&str> {
+        self.signs.get(&p).map(String::as_str)
+    }
+
+    /// Texte tronqué à [`MAX_SIGN`] caractères. L'appelant garantit que la tuile est un `Sign`.
+    pub fn set_sign(&mut self, p: Pos, text: String) {
+        self.signs.insert(p, text.chars().take(MAX_SIGN).collect());
+    }
+
+    pub fn signs(&self) -> impl Iterator<Item = (Pos, &str)> {
+        self.signs.iter().map(|(p, t)| (*p, t.as_str()))
     }
 
     pub fn chunk_data(&mut self, cp: ChunkPos) -> ChunkData {
@@ -128,5 +150,26 @@ mod tests {
         let cp = ChunkPos::new(0, 0);
         let mut w = World::restore(9, [], [cp]);
         assert!(w.load(cp).is_empty());
+    }
+
+    #[test]
+    fn set_sign_truncates_to_max() {
+        let mut w = World::new(1);
+        let p = Pos::new(0, 0);
+        w.set_tile(p, Tile::Sign);
+        w.set_sign(p, "é".repeat(MAX_SIGN + 30));
+        assert_eq!(w.sign(p).unwrap().chars().count(), MAX_SIGN);
+    }
+
+    #[test]
+    fn replacing_the_tile_clears_the_sign_text() {
+        let mut w = World::new(1);
+        let p = Pos::new(0, 0);
+        w.set_tile(p, Tile::Sign);
+        w.set_sign(p, "hi".into());
+        w.set_tile(p, Tile::Sign);
+        assert_eq!(w.sign(p), Some("hi"), "rewriting a sign keeps its text");
+        w.set_tile(p, Tile::Grass);
+        assert_eq!(w.sign(p), None);
     }
 }
