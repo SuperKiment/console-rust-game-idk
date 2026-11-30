@@ -1,6 +1,6 @@
 //! Carte du monde (`m`) : plein écran, un chunk par cellule, couleur du biome dominant.
 
-use idk_shared::content::{Biome, Rgb};
+use idk_shared::content::{Biome, PLAYER_COLORS, Rgb};
 use idk_shared::geo::ChunkPos;
 use idk_shared::protocol::Look;
 use ratatui::Frame;
@@ -90,7 +90,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         buf.set_stringn(x, y, std::str::from_utf8(&text).unwrap_or(" "), tw as usize, style);
     }
 
-    // Marques par-dessus : autres joueurs visibles, puis moi (dernier, donc au premier plan).
+    // Marques par-dessus : autres joueurs, puis moi (dernier, donc au premier plan).
     let mark = |buf: &mut ratatui::buffer::Buffer, c: ChunkPos, sym: &str, color: Rgb| {
         let Some((x, y)) = cell_of(c) else { return };
         let mut style = Style::new().fg(paint(color)).bold();
@@ -100,9 +100,23 @@ pub fn draw(f: &mut Frame, app: &App) {
         let text = if tw == 2 { format!("{sym} ") } else { sym.to_string() };
         buf.set_stringn(x, y, text, tw as usize, style);
     };
-    for e in &app.state.entities {
-        if matches!(e.look, Look::Player { .. }) && Some(e.id) != app.state.me {
-            mark(buf, e.pos.chunk(), "o", entity_look(e).1);
+    if app.state.positions.is_empty() {
+        // Repli (hors ligne, avant le premier envoi) : seuls les joueurs dans le rayon de vue.
+        for e in &app.state.entities {
+            if matches!(e.look, Look::Player { .. }) && Some(e.id) != app.state.me {
+                mark(buf, e.pos.chunk(), "o", entity_look(e).1);
+            }
+        }
+    } else {
+        // Tous les joueurs connectés, où qu'ils soient.
+        for (name, pos) in app.state.positions.iter().filter(|(n, _)| *n != app.state.name) {
+            let color = app
+                .state
+                .online
+                .iter()
+                .find(|(n, _)| n == name)
+                .map_or(t.accent, |(_, c)| PLAYER_COLORS[*c as usize % PLAYER_COLORS.len()]);
+            mark(buf, pos.chunk(), "o", color);
         }
     }
     if let Some(p) = app.state.map_center() {
@@ -223,6 +237,42 @@ mod tests {
         assert_eq!(buf[(x, y)].symbol(), "o");
         let Rgb(r, g, b) = PLAYER_COLORS[1];
         assert_eq!(buf[(x, y)].fg, Color::Rgb(r, g, b));
+    }
+
+    #[test]
+    fn positions_mark_far_players_outside_view() {
+        let mut app = map_app(GlyphSet::Ascii);
+        let now = Instant::now();
+        let far = Pos::new(10 * CHUNK_SIZE + 1, 1);
+        app.state.apply(ServerMsg::Online(vec![("a".into(), 0), ("bob".into(), 2)]), now);
+        app.state.apply(ServerMsg::Positions(vec![("a".into(), Pos::new(0, 0)), ("bob".into(), far)]), now);
+        app.mode = Mode::Map { cx: 8, cy: 0 };
+        let buf = render(&app, W, H);
+        let (x, y) = at(GlyphSet::Ascii, 2, 0);
+        assert_eq!(buf[(x, y)].symbol(), "o");
+        let Rgb(r, g, b) = PLAYER_COLORS[2];
+        assert_eq!(buf[(x, y)].fg, Color::Rgb(r, g, b));
+    }
+
+    #[test]
+    fn empty_positions_fall_back_to_visible_entities() {
+        let mut app = map_app(GlyphSet::Ascii);
+        let ents = vec![player(1, "a", Pos::new(0, 0), 0), player(2, "bob", Pos::new(CHUNK_SIZE + 1, 1), 1)];
+        app.state.apply(ServerMsg::Entities(ents), Instant::now());
+        assert!(app.state.positions.is_empty());
+        let buf = render(&app, W, H);
+        assert_eq!(buf[at(GlyphSet::Ascii, 1, 0)].symbol(), "o");
+    }
+
+    #[test]
+    fn positions_never_mark_self() {
+        let mut app = map_app(GlyphSet::Ascii);
+        let now = Instant::now();
+        app.state.apply(ServerMsg::Positions(vec![("a".into(), Pos::new(0, 0))]), now);
+        let buf = render(&app, W, H);
+        assert_eq!(buf[at(GlyphSet::Ascii, 0, 0)].symbol(), "@");
+        let grid = (1..H - 2).flat_map(|y| (1..W - 1).map(move |x| (x, y)));
+        assert_eq!(grid.filter(|&p| buf[p].symbol() == "o").count(), 0);
     }
 
     #[test]
