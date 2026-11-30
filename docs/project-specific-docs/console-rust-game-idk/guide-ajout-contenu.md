@@ -15,7 +15,7 @@ Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, v
 |---|---|---|
 | `Tile` / `TILES` | `content/tiles.rs` | nom, glyphe (ASCII / Unicode / large), couleur, fond optionnel (`bg`, sinon fond du biome), praticable, ce qu'elle devient une fois cassée, objet donné quand on la casse (`drops`), coût de construction (`cost`, liste vide = non constructible), raccord en traits de boîte, tuile vers laquelle `interact` bascule (`toggles_to`, `None` par défaut), repousse (`regrow`, `None` par défaut) |
 | `Biome` / `BIOMES` | `content/biomes.rs` | couleur de sol, bande d'altitude, climat préféré (température, humidité), palette pondérée de tuiles, apparitions d'animaux par chunk, précipitation (`precip` : `Precip::None`, `Rain` ou `Snow`) |
-| `Species` / `SPECIES` | `content/species.rs` | nom, glyphe, couleur, paramètres d'IA (`Ai`), sons, réactions aux caresses |
+| `Species` / `SPECIES` | `content/species.rs` | nom, glyphe, couleur, paramètres d'IA (`Ai`), sons, réactions aux caresses, aliment (`food`, un `Item` : nourrir avec `interact`, doit être obtenable en cassant une tuile, testé) |
 | `Effect` / `EFFECTS` | `content/effects.rs` | glyphe, couleur et durée d'un effet visuel éphémère |
 | `Item` / `ITEMS` | `content/items.rs` | nom, glyphe, couleur d'un objet |
 

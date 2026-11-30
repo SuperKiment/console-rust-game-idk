@@ -79,6 +79,10 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 | fibre | chèvre |
 | champignon | cochon |
 
+## Météo
+
+Le serveur alterne temps clair (5 à 15 min) et précipitations (3 à 10 min), annoncées dans le journal (`It starts raining.`, `The rain stops.`). Pluie ou neige selon le biome de chaque case (neige en taïga, toundra, montagne et sommet ; rien dans le désert), en particules sur la carte (pas en incognito). Non sauvegardée : temps clair au redémarrage du serveur.
+
 ## Commandes de chat
 
 Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/me`, `/msg` et `/tp`) :

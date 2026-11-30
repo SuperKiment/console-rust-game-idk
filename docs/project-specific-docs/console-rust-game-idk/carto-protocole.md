@@ -3,12 +3,12 @@
 |---|---|
 | 18-21 | Framing |
 | 22-49 | Messages |
-| 50-77 | Séquence de connexion |
-| 78-86 | Règles du serveur à l'accueil |
-| 87-98 | Keepalive et timeouts |
-| 99-102 | Côté client |
-| 103-112 | Versionnement |
-| 113-115 | Points non vérifiés |
+| 50-81 | Séquence de connexion |
+| 82-90 | Règles du serveur à l'accueil |
+| 91-102 | Keepalive et timeouts |
+| 103-106 | Côté client |
+| 107-116 | Versionnement |
+| 117-119 | Points non vérifiés |
 # Protocole client-serveur
 
 > Vérifié le 2026-11-27 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
@@ -43,7 +43,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 | `Effect { pos, effect }` | effet visuel éphémère |
 | `Online(Vec<(String, u8)>)` | joueurs connectés `(nom, couleur)`, à chaque arrivée et départ |
 | `Rejected(String)` | refus (versions différentes `protocol mismatch: server N, client M`, nom déjà en ligne à la casse près `name <autre> is already online`, expulsion par l'hôte `kicked by host`, handshake invalide `bad handshake, update your client`, ou session remplacée : `name <nom> used by a new connection`) ; le serveur ferme ensuite le socket |
-| `Inventory(Vec<(Item, u16)>)` | inventaire complet du joueur, envoyé juste après `Welcome` (y compris session remplacée) et à chaque changement (objet ajouté ; rien si la pile est pleine) |
+| `Inventory(Vec<(Item, u16)>)` | inventaire complet du joueur, envoyé au join après `Welcome` et `Weather` (y compris session remplacée) et à chaque changement (objet ajouté ; rien si la pile est pleine) |
 | `Positions(Vec<(String, Pos)>)` | position de chaque joueur en ligne (soi compris), triée par nom, même hors de la vue ; envoyée à tous chaque seconde (`POSITIONS_EVERY`), rien s'il n'y a aucun joueur. Ajouté en version 7 |
 | `Weather(bool)` | météo : `true` = précipitations (pluie ou neige selon `BiomeDef.precip`), `false` = elles s'arrêtent. Ajouté en version 8. Envoyé par le serveur au join juste après `Welcome` (état courant), puis à chaque changement de météo (`Game::tick`, voir carto serveur) |
 
@@ -61,11 +61,15 @@ sequenceDiagram
     else version identique
         N->>G: Event::Join
         G-->>C: Welcome { id, name, seed }
+        G-->>C: Weather(état courant)
         G-->>C: Inventory
         G-->>C: Log "joined" (ou "reconnected") puis Online
         G-->>C: Chunk x N (rayon de 3 chunks)
         loop chaque tick, 20 Hz
             G-->>C: Entities
+        end
+        loop chaque seconde
+            G-->>C: Positions
         end
         C->>N: Move / Interact / Build / Break / Chat
         N->>G: Event::Msg
@@ -73,7 +77,7 @@ sequenceDiagram
     end
 ```
 
-Le point clé : `Entities` est le seul message périodique. Les chunks ne sont envoyés qu'à l'entrée dans la zone de vue (voir [server/carto-architecture.md](server/carto-architecture.md), section « Streaming de chunks »).
+Le point clé : `Entities` (chaque tick) et `Positions` (chaque seconde) sont les seuls messages périodiques ; `Weather` n'est renvoyé qu'au changement de météo. Les chunks ne sont envoyés qu'à l'entrée dans la zone de vue (voir [server/carto-architecture.md](server/carto-architecture.md), section « Streaming de chunks »).
 
 ## Règles du serveur à l'accueil
 
