@@ -136,4 +136,11 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn light_tiles_are_buildable() {
+        for t in TILES.iter().filter(|t| t.light > 0) {
+            assert!(!t.cost.is_empty(), "{}: tuile lumineuse non constructible", t.name);
+        }
+    }
 }

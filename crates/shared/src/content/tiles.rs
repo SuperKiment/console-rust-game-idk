@@ -21,6 +21,8 @@ pub struct TileDef {
     pub toggles_to: Option<Tile>,
     /// Grows back into this tile after this many seconds (`None` = stays as is).
     pub regrow: Option<(Tile, u32)>,
+    /// Light radius at night, in tiles (0 = none).
+    pub light: u8,
 }
 
 /// Defaults for a plain walkable ground tile; rows override what differs.
@@ -36,6 +38,7 @@ const GROUND: TileDef = TileDef {
     connects: false,
     toggles_to: None,
     regrow: None,
+    light: 0,
 };
 
 /// Defaults for an obstacle that can be broken back into dirt.
@@ -66,5 +69,6 @@ content_table! {
         BushEmpty => TileDef { name: "bare bush", glyph: glyph('&', '♧', "🌿"), fg: Rgb(70, 110, 60), breaks_into: Some(Tile::Grass), regrow: Some((Tile::BerryBush, 300)), ..GROUND },
         Mushroom => TileDef { name: "mushroom", glyph: glyph(';', 'τ', "🍄"), fg: Rgb(200, 160, 120), breaks_into: Some(Tile::Grass), drops: Some(Item::Mushroom), ..GROUND },
         Sign => TileDef { name: "sign", glyph: glyph('?', '¶', "🪧"), fg: Rgb(190, 150, 100), drops: Some(Item::Wood), cost: &[(Item::Wood, 1)], ..OBSTACLE },
+        Torch => TileDef { name: "torch", glyph: glyph('i', '¡', "🔥"), fg: Rgb(255, 190, 80), drops: Some(Item::Wood), cost: &[(Item::Wood, 1), (Item::Fiber, 1)], light: 5, ..OBSTACLE },
     }
 }
