@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
-| 92-110 | — Commandes de chat |
-| 111-123 | — Console de l'hôte (stdin) |
-| 124-132 | — Animaux et index de tuiles |
-| 133-147 | — Sessions et déconnexions |
-| 148-175 | Monde par chunks |
-| 176-182 | — Streaming de chunks |
-| 183-199 | IA des animaux (paramétrique) |
-| 200-207 | — Nourrir et reproduction |
-| 208-238 | Sauvegarde |
-| 239-243 | Docs liées |
+| 92-111 | — Commandes de chat |
+| 112-124 | — Console de l'hôte (stdin) |
+| 125-133 | — Animaux et index de tuiles |
+| 134-148 | — Sessions et déconnexions |
+| 149-176 | Monde par chunks |
+| 177-183 | — Streaming de chunks |
+| 184-200 | IA des animaux (paramétrique) |
+| 201-208 | — Nourrir et reproduction |
+| 209-239 | Sauvegarde |
+| 240-244 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`, `/give`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -105,6 +105,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/release` | animal sur la tuile visée (`pos.step(facing)`, `animal_at`) apprivoisé par soi : `tamed_by = None`, `staying = false`, « The X is free now. » (nom si présent, puis `name = None`) ; sinon « Face one of your animals. » |
 | `/name <nom>` | même ciblage que `/release` ; sans argument : « Usage: /name <name> » ; `clean_name` (16 caractères max), `Animal.name = Some(nom)`, effet `Heart`, « The dog is now called Rex. » (ancien `Animal::label`) |
 | `/sign <texte>` | `clean_chat` d'abord : texte vide, sinon « Usage: /sign <text> » ; tuile visée (`pos.step(facing)`) pas un `Sign` : « Face a sign. » ; sinon `World::set_sign` (tronqué à `MAX_SIGN` = 120, plus court que `MAX_CHAT` = 240), effet `Dust`, « You write on the sign. » |
+| `/give <objet> [n]` | objet = `Item::ALL` par `def().name` (casse ASCII ignorée), `n` : `u16 >= 1`, défaut 1 ; sinon « Usage: /give <item> [n] » ; objet inconnu : « Unknown item X. » ; aucun joueur sur `pos.step(facing)` : « Face a player. » ; pile du receveur > `MAX_STACK` : « <nom>'s bag is full. » (testé avant retrait) ; `remove_items` tout ou rien, sinon « You don't have N X. » ; puis `send_inventory` aux deux et un message à chacun |
 
 Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Usage: <usage>`. Ajouter une commande : une entrée dans `COMMANDS` (`name`, `usage`, `help`, `run`) et sa fonction dans `src/commands.rs`.
 
