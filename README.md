@@ -25,7 +25,7 @@ docker compose --profile client build
 Sur la machine hôte :
 
 ```sh
-docker compose up -d server          # IDK_SEED=42 pour fixer la graine d'un nouveau monde
+docker compose up -d server          # IDK_SEED=42 pour fixer la graine d'un nouveau monde, IDK_DAY_LENGTH=300 pour un jour de 5 min
 ```
 
 L'image serveur a un healthcheck (connexion TCP locale) : `docker compose ps` indique `healthy` une fois le serveur prêt, et le client compose attend cet état pour démarrer.
