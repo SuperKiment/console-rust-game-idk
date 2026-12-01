@@ -71,7 +71,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall (1 stone)`) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
-| `x` | casser (arbre, pin, roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, fleurs, buisson à baies, buisson nu (rien), champignon : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
+| `x` | casser (arbre, pin, roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, panneau, fleurs, buisson à baies, buisson nu (rien), champignon : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
 | `PgUp`, `PgDn`, `fin` | remonter, redescendre le journal, revenir en bas |
 | `m` | carte du monde plein écran, centrée sur toi (`←↑↓→`, `wasd`, `hjkl`, `zqsd` déplacent la vue d'un chunk, `m` ou `esc` referme ; sans effet en incognito) |
@@ -91,6 +91,10 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 ## Météo
 
 Le serveur alterne temps clair (5 à 15 min) et précipitations (3 à 10 min), annoncées dans le journal (`It starts raining.`, `The rain stops.`). Pluie ou neige selon le biome de chaque case (neige en taïga, toundra, montagne et sommet ; rien dans le désert), en particules sur la carte (pas en incognito). Non sauvegardée : temps clair au redémarrage du serveur.
+
+## Jour et nuit
+
+Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 20 min par défaut), affichée `HH:MM` dans le titre du panneau `you`. La carte s'assombrit de 19:00 à 05:00 (transitions de 2 h), sauf dans un rayon de 6 tuiles autour du joueur. Pas d'assombrissement en incognito ni sans couleurs de carte.
 
 ## Commandes de chat
 
