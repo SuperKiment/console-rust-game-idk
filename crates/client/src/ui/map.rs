@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use idk_shared::content::{PLAYER_COLORS, PLAYER_GLYPH, Precip, Rgb, Tile};
+use idk_shared::content::{PLAYER_COLORS, PLAYER_GLYPH, Precip, Rgb, TILES, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityView, Look};
 use ratatui::buffer::Buffer;
@@ -71,13 +71,28 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
     let raining = s.particles && state.raining && !offline;
     // Nuit : seulement avec ambiance (pas incognito), carte en couleur, en ligne et horloge connue.
     let phase = (s.particles && s.theme.map_colors && !offline).then(|| state.day_phase(now)).flatten();
+    // Sources lumineuses (position, rayon) de la zone affichée, élargie du plus grand rayon.
+    // Une tuile hors chunks chargés (`state.tile` = None) n'éclaire pas.
+    let mut sources = Vec::new();
+    if phase.is_some() {
+        let reach = TILES.iter().map(|t| t.light).max().unwrap_or(0) as i32;
+        for y in o.y - reach..o.y + area.height as i32 + reach {
+            for x in o.x - reach..o.x + (area.width / tw) as i32 + reach {
+                let p = Pos::new(x, y);
+                let light = state.tile(p).map_or(0, |t| t.def().light);
+                if light > 0 {
+                    sources.push((p, light as i32));
+                }
+            }
+        }
+    }
 
     for row in 0..area.height {
         for col in 0..area.width / tw {
             let p = Pos::new(o.x + col as i32, o.y + row as i32);
             let (x, y) = (area.x + col * tw, area.y + row);
             let light = match phase {
-                Some(ph) if p.dist(center) > LIGHT_RADIUS => daylight(ph),
+                Some(ph) if !is_lit(p, center, &sources) => daylight(ph),
                 _ => 1.0,
             };
             let paint = |c: Rgb| paint_base(shade(c, light));
@@ -143,6 +158,11 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
     }
 }
 
+/// Case éclairée la nuit : près du joueur ou d'une source lumineuse `(position, rayon)`.
+fn is_lit(p: Pos, center: Pos, sources: &[(Pos, i32)]) -> bool {
+    p.dist(center) <= LIGHT_RADIUS || sources.iter().any(|&(s, r)| p.dist(s) <= r)
+}
+
 /// Luminosité de la carte selon la phase du jour (0 = minuit) : 1,0 de 07:00 à 17:00,
 /// `NIGHT_LIGHT` de 19:00 à 05:00, transitions linéaires de 2 h entre les deux.
 fn daylight(phase: f32) -> f32 {
@@ -206,6 +226,17 @@ mod tests {
             assert!((at(h - 0.001) - v).abs() < 0.01, "{h}h gauche");
             assert!((at(h + 0.001) - v).abs() < 0.01, "{h}h droite");
         }
+    }
+
+    #[test]
+    fn torch_lights_nearby_cells_at_night() {
+        let player = Pos::new(0, 0);
+        let torch = [(Pos::new(100, 0), 5)];
+        assert!(is_lit(Pos::new(103, 0), player, &torch));
+        assert!(is_lit(Pos::new(105, 5), player, &torch));
+        assert!(!is_lit(Pos::new(110, 0), player, &torch));
+        assert!(is_lit(Pos::new(6, 0), player, &torch));
+        assert!(!is_lit(Pos::new(7, 0), player, &[]));
     }
 
     #[test]

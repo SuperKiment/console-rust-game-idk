@@ -94,7 +94,7 @@ Le serveur alterne temps clair (5 à 15 min) et précipitations (3 à 10 min), a
 
 ## Jour et nuit
 
-Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 20 min par défaut), affichée `HH:MM` dans le titre du panneau `you`. La carte s'assombrit de 19:00 à 05:00 (transitions de 2 h), sauf dans un rayon de 6 tuiles autour du joueur. Pas d'assombrissement en incognito ni sans couleurs de carte.
+Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 20 min par défaut), affichée `HH:MM` dans le titre du panneau `you`. La carte s'assombrit de 19:00 à 05:00 (transitions de 2 h), sauf dans un rayon de 6 tuiles autour du joueur et de 5 tuiles autour de chaque torche (`b`, 1 bois + 1 fibre). Pas d'assombrissement en incognito ni sans couleurs de carte.
 
 ## Commandes de chat
 
