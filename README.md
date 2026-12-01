@@ -11,6 +11,15 @@ docker compose run --rm client
 
 Construit les images, démarre aussi le serveur, puis lance le client. Nom de joueur : `IDK_NAME=Bob docker compose run --rm client`.
 
+### Mettre à jour
+
+```sh
+git pull
+docker compose --profile client build
+```
+
+`run` ne construit une image que si elle manque : sans reconstruction, le client garde l'ancienne image et le serveur le rejette (`protocol mismatch`). Le service `client` est dans le profil compose `client` : un `docker compose build` sans `--profile client` ne reconstruit que le serveur. Serveur déjà lancé : `docker compose up -d server` le relance sur la nouvelle image.
+
 ## Héberger en LAN
 
 Sur la machine hôte :

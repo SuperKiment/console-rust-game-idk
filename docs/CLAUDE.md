@@ -40,7 +40,7 @@ Workspace cargo à la racine du dépôt (`crates/shared`, `crates/server`, `crat
 | Format | `cargo fmt --all` (CI : `cargo fmt --all -- --check`) |
 | Serveur | `cargo run -p idk-server -- --port 7777 --world ./world` |
 | Client | `cargo run -p idk-client -- --server 127.0.0.1:7777` |
-| Docker | `docker compose build` puis `docker compose run --rm client` (démarre aussi le serveur) |
+| Docker | `docker compose --profile client build` (sans `--profile client`, le client n'est pas reconstruit) puis `docker compose run --rm client` (démarre aussi le serveur) |
 
 Pièges d'environnement :
 - Session cloud : le démon docker n'est pas lancé par défaut. `dockerd > /tmp/dockerd.log 2>&1 &` puis attendre `docker info`.
