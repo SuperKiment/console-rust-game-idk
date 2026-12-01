@@ -68,8 +68,51 @@ pub fn draw(f: &mut Frame, app: &App) {
     let style = MapStyle { glyphs: app.config.glyphs, colors: app.config.colors, theme: t, particles: true };
     map::render(f.buffer_mut(), inner, s, &style, now);
 
+    let dim = Style::new().fg(paint(t.dim));
+    let text = Style::new().fg(paint(t.text));
+    // Groupés par espèce et, pour mes animaux, par état (un groupe par état : les états peuvent différer).
+    // Les animaux nommés ne sont pas comptés : une ligne chacun après les groupes.
+    let mut nearby: BTreeMap<(&str, Option<bool>), usize> = BTreeMap::new();
+    let mut named: Vec<(&str, &str, Option<bool>)> = Vec::new();
+    if let Some(pos) = s.my_pos() {
+        for e in s.entities.iter().filter(|e| e.pos.dist(pos) <= NEARBY_RADIUS) {
+            if let Look::Animal { species, tamed_by, staying, name } = &e.look {
+                let mine = tamed_by.as_deref() == Some(s.name.as_str());
+                if let Some(name) = name {
+                    named.push((name, species.def().name, mine.then_some(*staying)));
+                    continue;
+                }
+                *nearby.entry((species.def().name, mine.then_some(*staying))).or_default() += 1;
+            }
+        }
+    }
+    let with_state = |mut l: Line<'static>, state: &Option<bool>| {
+        if let Some(staying) = state {
+            let label = if *staying { " (stays)" } else { " (follows you)" };
+            l.push_span(Span::styled(label, Style::new().fg(paint(Rgb(255, 95, 135)))));
+        }
+        l
+    };
+    let mut nearby_lines: Vec<Line> = if nearby.is_empty() && named.is_empty() {
+        vec![Line::styled("nothing around", dim)]
+    } else {
+        let groups = nearby.iter().map(|((name, state), n)| {
+            let l =
+                Line::from(vec![Span::styled(format!("{n:>3} "), dim), Span::styled(plural(name, *n), text)]);
+            with_state(l, state)
+        });
+        let singles = named.iter().map(|(name, species, state)| {
+            let l = Line::from(vec![
+                Span::styled("    ", dim),
+                Span::styled(format!("{name} ({species})"), text),
+            ]);
+            with_state(l, state)
+        });
+        groups.chain(singles).collect()
+    };
+
     // Side panels
-    // Priorité de place : you > bag > online > nearby > keys (entier ou masqué en premier, F1 donne l'aide)
+    // Priorité de place : you > bag > online > nearby > keys (keys entier ou masqué en premier, F1 donne l'aide)
     let keys = BINDINGS.iter().filter(|b| b.help.is_some()).count() as u16;
     let keys_h = keys + 2;
     let [me_area, below_me] =
@@ -83,8 +126,9 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         (None, below_me)
     };
-    // keys n'est affiché que s'il reste de quoi montrer online entier et nearby au minimum.
-    let lists_need = (s.online.len().max(1) as u16 + 2) + LIST_MIN_HEIGHT;
+    // keys n'est affiché que s'il reste de quoi montrer online et nearby entiers.
+    let online_h = s.online.len().max(1) as u16 + 2;
+    let lists_need = online_h + nearby_lines.len() as u16 + 2;
     let show_keys = rest.height >= keys_h + lists_need;
     let (keys_area, lists) = if show_keys {
         let [k, l] = Layout::vertical([Constraint::Length(keys_h), Constraint::Min(0)]).areas(rest);
@@ -95,12 +139,15 @@ pub fn draw(f: &mut Frame, app: &App) {
     let show_online = lists.height >= LIST_MIN_HEIGHT;
     let show_nearby = lists.height >= 2 * LIST_MIN_HEIGHT;
     let [online_area, nearby_area] = Layout::vertical([
-        Constraint::Length(if show_nearby { lists.height / 2 } else { lists.height }),
+        // online prend sa hauteur entière, nearby le reste (au moins LIST_MIN_HEIGHT)
+        Constraint::Length(if show_nearby {
+            online_h.min(lists.height - LIST_MIN_HEIGHT)
+        } else {
+            lists.height
+        }),
         Constraint::Min(0),
     ])
     .areas(lists);
-    let dim = Style::new().fg(paint(t.dim));
-    let text = Style::new().fg(paint(t.text));
     let kv =
         |k: &str, v: String| Line::from(vec![Span::styled(format!("{k:<8}"), dim), Span::styled(v, text)]);
 
@@ -176,47 +223,14 @@ pub fn draw(f: &mut Frame, app: &App) {
         f.render_widget(Paragraph::new(online_lines).block(block("online")), online_area);
     }
 
-    // Groupés par espèce et, pour mes animaux, par état (un groupe par état : les états peuvent différer).
-    // Les animaux nommés ne sont pas comptés : une ligne chacun après les groupes.
-    let mut nearby: BTreeMap<(&str, Option<bool>), usize> = BTreeMap::new();
-    let mut named: Vec<(&str, &str, Option<bool>)> = Vec::new();
-    if let Some(pos) = s.my_pos() {
-        for e in s.entities.iter().filter(|e| e.pos.dist(pos) <= NEARBY_RADIUS) {
-            if let Look::Animal { species, tamed_by, staying, name } = &e.look {
-                let mine = tamed_by.as_deref() == Some(s.name.as_str());
-                if let Some(name) = name {
-                    named.push((name, species.def().name, mine.then_some(*staying)));
-                    continue;
-                }
-                *nearby.entry((species.def().name, mine.then_some(*staying))).or_default() += 1;
-            }
-        }
-    }
-    let with_state = |mut l: Line<'static>, state: &Option<bool>| {
-        if let Some(staying) = state {
-            let label = if *staying { " (stays)" } else { " (follows you)" };
-            l.push_span(Span::styled(label, Style::new().fg(paint(Rgb(255, 95, 135)))));
-        }
-        l
-    };
-    let nearby_lines: Vec<Line> = if nearby.is_empty() && named.is_empty() {
-        vec![Line::styled("nothing around", dim)]
-    } else {
-        let groups = nearby.iter().map(|((name, state), n)| {
-            let l =
-                Line::from(vec![Span::styled(format!("{n:>3} "), dim), Span::styled(plural(name, *n), text)]);
-            with_state(l, state)
-        });
-        let singles = named.iter().map(|(name, species, state)| {
-            let l = Line::from(vec![
-                Span::styled("    ", dim),
-                Span::styled(format!("{name} ({species})"), text),
-            ]);
-            with_state(l, state)
-        });
-        groups.chain(singles).collect()
-    };
     if show_nearby {
+        // Même mécanisme que online : si ça déborde, la dernière ligne devient `+K more`.
+        let avail = nearby_area.height.saturating_sub(2) as usize;
+        if nearby_lines.len() > avail && avail > 0 {
+            let hidden = nearby_lines.len() - (avail - 1);
+            nearby_lines.truncate(avail - 1);
+            nearby_lines.push(Line::styled(format!("+{hidden} more"), dim));
+        }
         f.render_widget(Paragraph::new(nearby_lines).block(block("nearby")), nearby_area);
     }
 
@@ -753,6 +767,69 @@ mod tests {
         assert!(s.contains("2 cows"), "{s}");
         assert!(s.contains("Rex (dog) (follows you)"), "{s}");
         assert!(!s.contains("1 dog"), "{s}");
+    }
+
+    #[test]
+    fn nearby_shows_all_lines_at_120x40_and_keys_hides() {
+        use idk_shared::content::Species;
+        use idk_shared::geo::{Dir, Pos};
+        use idk_shared::protocol::{EntityView, ServerMsg};
+        let mut app = app_with_me();
+        let view = |id, x, species, tamed_by: Option<&str>, name: Option<&str>| EntityView {
+            id,
+            pos: Pos { x, y: 4 },
+            facing: Dir::South,
+            look: Look::Animal {
+                species,
+                tamed_by: tamed_by.map(Into::into),
+                staying: false,
+                name: name.map(Into::into),
+            },
+        };
+        let me = EntityView {
+            id: 1,
+            pos: Pos { x: 3, y: 4 },
+            facing: Dir::South,
+            look: Look::Player { name: "bob".into(), color: 0 },
+        };
+        let es = vec![
+            me,
+            view(10, 4, Species::Cow, None, None),
+            view(11, 2, Species::Cat, None, None),
+            view(12, 5, Species::Dog, None, None),
+            view(13, 6, Species::Cat, Some("bob"), Some("Rex")),
+        ];
+        app.state.apply(ServerMsg::Entities(es), Instant::now());
+        let s = screen_at(&app, 120, 40);
+        assert!(s.contains("cow") && s.contains("dog") && s.contains("cat"), "{s}");
+        assert!(s.contains("Rex (cat) (follows you)"), "{s}");
+        assert!(!s.contains("more"), "{s}");
+        assert!(!s.contains(" keys "), "{s}");
+    }
+
+    #[test]
+    fn nearby_panel_says_how_many_are_hidden() {
+        use idk_shared::content::Species;
+        use idk_shared::geo::{Dir, Pos};
+        use idk_shared::protocol::{EntityView, ServerMsg};
+        let mut app = app_with_me();
+        let mut es = vec![EntityView {
+            id: 1,
+            pos: Pos { x: 3, y: 4 },
+            facing: Dir::South,
+            look: Look::Player { name: "bob".into(), color: 0 },
+        }];
+        for (i, species) in [Species::Cow, Species::Cat, Species::Dog].into_iter().enumerate() {
+            es.push(EntityView {
+                id: 10 + i as u32,
+                pos: Pos { x: 4, y: 4 },
+                facing: Dir::South,
+                look: Look::Animal { species, tamed_by: None, staying: false, name: None },
+            });
+        }
+        app.state.apply(ServerMsg::Entities(es), Instant::now());
+        let s = screen_at(&app, 120, 22);
+        assert!(s.contains("nearby") && s.contains("more"), "{s}");
     }
 
     #[test]
