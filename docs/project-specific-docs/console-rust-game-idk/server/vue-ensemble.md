@@ -8,7 +8,7 @@ Serveur de jeu faisant autorité : accepte les connexions TCP, simule le monde (
 
 ## Techno
 
-Lib (`src/lib.rs`, fonction `run`) et binaire (`src/main.rs`, `clap`). Runtime `tokio`, journalisation `tracing`. Options : `--bind`, `--port`, `--world`, `--seed`, `--backups` (env `IDK_BIND`, `IDK_PORT`, `IDK_WORLD`, `IDK_SEED`, `IDK_BACKUPS`).
+Lib (`src/lib.rs`, fonction `run`) et binaire (`src/main.rs`, `clap`). Runtime `tokio`, journalisation `tracing`. Options : `--bind`, `--port`, `--world`, `--seed`, `--backups`, `--day-length` (env `IDK_BIND`, `IDK_PORT`, `IDK_WORLD`, `IDK_SEED`, `IDK_BACKUPS`, `IDK_DAY_LENGTH`).
 
 ## Dépendances
 
