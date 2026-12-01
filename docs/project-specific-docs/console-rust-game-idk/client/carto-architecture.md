@@ -50,7 +50,7 @@ flowchart TD
     O --> R["app::run"]
 ```
 
-Les surcharges de la ligne de commande ne durent que la session et ne sont jamais écrites dans le fichier (`incognito` est combiné par OU avec la config). Si la sauvegarde de la config échoue (volume en lecture seule), le jeu continue avec la config en mémoire et un avertissement s'affiche sur stderr après la restauration du terminal. Un fichier de config invalide est renommé en `.bak` (message sur stderr) avant de relancer l'assistant. `main()` active aussi le collage bracketed (`EnableBracketedPaste`).
+Au premier lancement ou avec `--configure`, `--server` et `--name` préremplissent l'assistant (donc sauvés si validés). Sinon, les surcharges de la ligne de commande ne durent que la session et ne sont jamais écrites dans le fichier (`incognito` est combiné par OU avec la config). Si la sauvegarde de la config échoue (volume en lecture seule), le jeu continue avec la config en mémoire et un avertissement s'affiche sur stderr après la restauration du terminal. Un fichier de config invalide est renommé en `.bak` (message sur stderr) avant de relancer l'assistant. `main()` active aussi le collage bracketed (`EnableBracketedPaste`).
 
 Nom par défaut (`config::default_name`) : `$USER` s'il est non vide, sinon `player-XXXX` (4 chiffres tirés de l'heure et du pid), car l'image docker n'a pas `USER` et un nom fixe ferait s'éjecter les joueurs entre eux. L'assistant écrit ce nom dans le fichier de config : il reste stable d'un lancement à l'autre tant que la sauvegarde réussit.
 
