@@ -112,6 +112,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/release` | libère l'animal apprivoisé que tu regardes (le tien uniquement) ; caresser son animal bascule suit / reste ; il perd son nom |
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |
 | `/sign <texte>` | écrit sur le panneau que tu regardes (120 caractères max) ; se lit avec `e` |
+| `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur que tu regardes (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 
 ## Config client
 

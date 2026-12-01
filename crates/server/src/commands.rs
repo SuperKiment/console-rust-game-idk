@@ -1,11 +1,11 @@
-//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`, `/give`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`).
 
-use idk_shared::content::{Effect, Tile};
+use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::protocol::{LogKind, ServerMsg};
 
-use crate::game::{ConnId, Game, clean_chat};
+use crate::game::{ConnId, Game, MAX_STACK, clean_chat, remove_items};
 
 pub struct Command {
     pub name: &'static str,
@@ -27,6 +27,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
     Command { name: "sign", usage: "sign <text>", help: "write on the sign you face", run: sign },
+    Command { name: "give", usage: "give <item> [n]", help: "give items to the player you face", run: give },
 ];
 
 /// Exécute une commande. `line` est le texte du chat sans le `/` initial.
@@ -263,6 +264,49 @@ fn sign(game: &mut Game, conn: ConnId, args: &str) {
     game.world.set_sign(target, text);
     game.effect(target, Effect::Dust);
     game.tell(conn, LogKind::Info, "You write on the sign.");
+}
+
+fn give(game: &mut Game, conn: ConnId, args: &str) {
+    let mut words = args.split_whitespace();
+    let (Some(word), count, None) = (words.next(), words.next(), words.next()) else {
+        return usage(game, conn, "give");
+    };
+    let n = match count {
+        None => 1,
+        Some(c) => match c.parse::<u16>() {
+            Ok(n) if n >= 1 => n,
+            _ => return usage(game, conn, "give"),
+        },
+    };
+    let Some(&item) = Item::ALL.iter().find(|i| i.def().name.eq_ignore_ascii_case(word)) else {
+        return game.tell(conn, LogKind::Info, format!("Unknown item {word}."));
+    };
+    let Some((me, target)) = game.players.get(&conn).map(|p| (p.name.clone(), p.pos.step(p.facing))) else {
+        return;
+    };
+    let Some(to_conn) = game.players.iter().find(|(_, p)| p.pos == target).map(|(&c, _)| c) else {
+        return game.tell(conn, LogKind::Info, "Face a player.");
+    };
+    let item_name = item.def().name;
+    let to = &game.players[&to_conn];
+    let to_name = to.name.clone();
+    let held = to.inventory.iter().find(|(i, _)| *i == item).map_or(0, |&(_, c)| c);
+    if u32::from(held) + u32::from(n) > u32::from(MAX_STACK) {
+        return game.tell(conn, LogKind::Info, format!("{to_name}'s bag is full."));
+    }
+    let from = game.players.get_mut(&conn).expect("giver checked above");
+    if !remove_items(&mut from.inventory, &[(item, n)]) {
+        return game.tell(conn, LogKind::Info, format!("You don't have {n} {item_name}."));
+    }
+    let to = game.players.get_mut(&to_conn).expect("receiver checked above");
+    match to.inventory.iter_mut().find(|(i, _)| *i == item) {
+        Some((_, c)) => *c += n,
+        None => to.inventory.push((item, n)),
+    }
+    game.send_inventory(conn);
+    game.send_inventory(to_conn);
+    game.tell(conn, LogKind::Info, format!("You give {n} {item_name} to {to_name}."));
+    game.tell(to_conn, LogKind::Info, format!("{me} gives you {n} {item_name}."));
 }
 
 #[cfg(test)]
@@ -635,5 +679,68 @@ mod tests {
         g.event(crate::game::Event::Msg(1, idk_shared::protocol::ClientMsg::Chat("/who".into())), now);
         assert!(logs(&mut rxs[2]).is_empty());
         assert_eq!(logs(&mut rxs[0]).len(), 4, "message public + 3 lignes /who");
+    }
+
+    /// Place bob sur la tuile regardée par alice et donne `inv` à alice.
+    fn face_bob(g: &mut Game, inv: Vec<(Item, u16)>) {
+        let p = &g.players[&1];
+        let spot = p.pos.step(p.facing);
+        g.players.get_mut(&2).unwrap().pos = spot;
+        g.players.get_mut(&1).unwrap().inventory = inv;
+    }
+
+    #[test]
+    fn give_moves_items_and_sends_inventories() {
+        let (mut g, mut rxs) = setup();
+        face_bob(&mut g, vec![(Item::Wood, 5)]);
+        g.players.get_mut(&2).unwrap().inventory = vec![(Item::Wood, 1)];
+        run(&mut g, 1, "give WOOD 3");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 2)]);
+        assert_eq!(g.players[&2].inventory, vec![(Item::Wood, 4)]);
+        let a = drain(&mut rxs[0]);
+        let b = drain(&mut rxs[1]);
+        assert!(a.contains(&ServerMsg::Inventory(vec![(Item::Wood, 2)])));
+        assert!(b.contains(&ServerMsg::Inventory(vec![(Item::Wood, 4)])));
+        let text = |v: &[ServerMsg]| {
+            v.iter()
+                .find_map(|m| if let ServerMsg::Log(l) = m { Some(l.text.clone()) } else { None })
+                .unwrap()
+        };
+        assert_eq!(text(&a), "You give 3 wood to bob smith.");
+        assert_eq!(text(&b), "alice gives you 3 wood.");
+        run(&mut g, 1, "give wood");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
+        assert_eq!(g.players[&2].inventory, vec![(Item::Wood, 5)]);
+    }
+
+    #[test]
+    fn give_refused_when_missing_items_or_target_or_item_or_args() {
+        let (mut g, mut rxs) = setup();
+        face_bob(&mut g, vec![(Item::Wood, 2)]);
+        run(&mut g, 1, "give wood 3");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You don't have 3 wood.");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 2)]);
+        assert!(g.players[&2].inventory.is_empty());
+        run(&mut g, 1, "give zzz");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Unknown item zzz.");
+        for bad in ["give", "give wood 0", "give wood x", "give wood 1 2"] {
+            run(&mut g, 1, bad);
+            assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /give <item> [n]", "{bad}");
+        }
+        g.players.get_mut(&2).unwrap().pos = Pos { x: 9999, y: 9999 };
+        run(&mut g, 1, "give wood");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Face a player.");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 2)]);
+    }
+
+    #[test]
+    fn give_refused_when_receiver_stack_would_overflow() {
+        let (mut g, mut rxs) = setup();
+        face_bob(&mut g, vec![(Item::Wood, 5)]);
+        g.players.get_mut(&2).unwrap().inventory = vec![(Item::Wood, MAX_STACK - 1)];
+        run(&mut g, 1, "give wood 2");
+        assert_eq!(logs(&mut rxs[0])[0].text, "bob smith's bag is full.");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 5)]);
+        assert_eq!(g.players[&2].inventory, vec![(Item::Wood, MAX_STACK - 1)]);
     }
 }
