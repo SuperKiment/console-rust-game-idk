@@ -26,6 +26,7 @@ Les deux binaires ne se référencent pas : tout passe par le protocole de `idk-
 - [carto-protocole.md](carto-protocole.md) : framing, messages, séquence de connexion, versionnement.
 - [guide-ajout-contenu.md](guide-ajout-contenu.md) : ajouter tuiles, biomes, animaux, effets, objets.
 - [server/carto-architecture.md](server/carto-architecture.md), [client/carto-architecture.md](client/carto-architecture.md).
+- [guide-workflow-ia.md](guide-workflow-ia.md) : labels et protocole designer / développeur.
 
 ## Dossiers sans code Rust
 
