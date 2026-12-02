@@ -67,7 +67,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ; lire un panneau (son texte s'affiche dans le journal) |
+| `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) |
 | `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
@@ -113,6 +113,8 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |
 | `/sign <texte>` | écrit sur le panneau que tu regardes (120 caractères max) ; se lit avec `e` |
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur que tu regardes (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
+| `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
+| `/take <objet> [n]` | reprend `n` objets (défaut 1) du coffre que tu regardes ; refusé s'il en manque ou si ta pile dépasserait 999 ; le contenu se lit avec `e` |
 
 ## Config client
 

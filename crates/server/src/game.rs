@@ -481,6 +481,20 @@ impl Game {
                 None => "The sign is blank.".to_string(),
             };
             self.tell(conn, LogKind::Info, text);
+        } else if self.world.tile(target) == Tile::Chest {
+            let items: Vec<String> = self
+                .world
+                .chest(target)
+                .into_iter()
+                .flatten()
+                .map(|&(item, n)| format!("{n} {}", item.def().name))
+                .collect();
+            let text = if items.is_empty() {
+                "The chest is empty.".to_string()
+            } else {
+                format!("Chest: {}.", items.join(", "))
+            };
+            self.tell(conn, LogKind::Info, text);
         } else {
             let tile = self.world.tile(target).def().name;
             let mut text = format!("{tile} ahead.");
