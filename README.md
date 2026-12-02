@@ -67,8 +67,8 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies |
 | `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) |
+| `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
 | `x` | casser (arbre, pin, roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, panneau, torche, coffre, fleurs, buisson à baies, buisson nu (rien), champignon : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
