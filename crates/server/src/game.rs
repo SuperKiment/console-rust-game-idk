@@ -516,6 +516,12 @@ impl Game {
 
     fn break_tile(&mut self, conn: ConnId, target: Pos, now: Instant) {
         let def = self.world.tile(target).def();
+        if self.world.tile(target) == Tile::Chest
+            && self.world.chest(target).is_some_and(|inv| !inv.is_empty())
+        {
+            self.tell(conn, LogKind::Info, "The chest is not empty.".to_string());
+            return;
+        }
         match def.breaks_into {
             Some(into) => {
                 self.set_tile(target, into);
@@ -1302,6 +1308,35 @@ pub(crate) mod tests {
         let logs = break_east(&mut g, &mut rx, Tile::TallGrass, now);
         assert!(g.players[&1].inventory.is_empty());
         assert_eq!(logs, vec!["Nothing to break here (tall grass).".to_string()]);
+    }
+
+    #[test]
+    fn breaking_a_non_empty_chest_is_refused() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        let chest = Pos::new(o.x + 1, o.y);
+        g.world.set_tile(chest, Tile::Chest);
+        g.world.chest_mut(chest).push((Item::Stone, 2));
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+        let logs: Vec<String> = drain(&mut rx)
+            .into_iter()
+            .filter_map(|m| match m {
+                ServerMsg::Log(l) => Some(l.text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(logs, vec!["The chest is not empty.".to_string()]);
+        assert_eq!(g.world.tile(chest), Tile::Chest);
+        assert_eq!(g.world.chest(chest), Some(&vec![(Item::Stone, 2)]));
+        assert!(g.players[&1].inventory.is_empty());
+        // Vidé, le coffre se casse et rend du bois.
+        g.world.chest_mut(chest).clear();
+        let logs = break_east(&mut g, &mut rx, Tile::Chest, now);
+        assert_eq!(logs, vec!["You break the chest and get 1 wood.".to_string()]);
     }
 
     /// Casse un buisson à baies à l'est d'alice ; renvoie sa tuile, devenue `BushEmpty` et planifiée.
