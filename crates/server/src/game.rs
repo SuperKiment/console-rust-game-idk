@@ -402,7 +402,7 @@ impl Game {
             ClientMsg::Build(dir, tile) => {
                 p.facing = dir;
                 let target = p.pos.step(dir);
-                self.build(conn, target, tile);
+                self.build(conn, target, tile, now);
             }
             ClientMsg::Break(dir) => {
                 p.facing = dir;
@@ -503,7 +503,7 @@ impl Game {
         }
     }
 
-    fn build(&mut self, conn: ConnId, target: Pos, tile: Tile) {
+    fn build(&mut self, conn: ConnId, target: Pos, tile: Tile, now: Instant) {
         let cost = tile.def().cost;
         // Coût vide = tuile non constructible.
         if cost.is_empty() {
@@ -520,6 +520,7 @@ impl Game {
         let Some(player) = self.players.get_mut(&conn) else { return };
         if remove_items(&mut player.inventory, cost) {
             self.set_tile(target, tile);
+            self.schedule_regrow(target, now);
             self.send_inventory(conn);
         } else {
             let list: Vec<String> = cost.iter().map(|(item, n)| format!("{n} {}", item.def().name)).collect();
@@ -1478,6 +1479,34 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Wall);
         assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 1)]);
         assert!(drain(&mut rx).contains(&ServerMsg::Inventory(vec![(Item::Stone, 1)])));
+    }
+
+    #[test]
+    fn build_bare_bush_costs_a_berry_and_schedules_regrow() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Berry, 1)];
+        let o = grass_field(&mut g);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::BushEmpty)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::BushEmpty);
+        assert!(g.players[&1].inventory.is_empty());
+        assert_eq!(g.regrow.len(), 1);
+    }
+
+    #[test]
+    fn build_wall_schedules_no_regrow() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 1)];
+        grass_field(&mut g);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Wall)), now);
+        assert!(g.regrow.is_empty());
     }
 
     #[test]
