@@ -9,12 +9,12 @@
 | 112-124 | — Console de l'hôte (stdin) |
 | 125-133 | — Animaux et index de tuiles |
 | 134-148 | — Sessions et déconnexions |
-| 149-176 | Monde par chunks |
-| 177-183 | — Streaming de chunks |
-| 184-200 | IA des animaux (paramétrique) |
-| 201-208 | — Nourrir et reproduction |
-| 209-239 | Sauvegarde |
-| 240-244 | Docs liées |
+| 149-177 | Monde par chunks |
+| 178-184 | — Streaming de chunks |
+| 185-201 | IA des animaux (paramétrique) |
+| 202-209 | — Nourrir et reproduction |
+| 210-241 | Sauvegarde |
+| 242-246 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -170,6 +170,7 @@ flowchart TD
 - **`load(cp)`** : renvoie les animaux une seule fois (première insertion dans `spawned`). Lire une tuile avant n'efface pas les animaux (test `reading_a_tile_does_not_lose_the_chunk_animals`).
 - **`spawned`** : ensemble des chunks dont les animaux ont déjà été créés. Il survit aux redémarrages et évite les doublons : un chunk régénéré après redémarrage n'a plus de `pending_spawns`.
 - **`signs`** : `HashMap<Pos, String>`, texte des panneaux (`sign`, `set_sign` tronqué à `MAX_SIGN` = 120 caractères, `signs()`). `set_tile` supprime l'entrée dès que la nouvelle tuile n'est pas `Tile::Sign`. Sauvegardé dans `SaveData.signs`, réinjecté par `from_save` (pas par `World::restore`).
+- **`chests`** : `HashMap<Pos, Inventory>`, contenu des coffres (`chest`, `chest_mut` crée l'entrée vide, l'appelant garantit `Tile::Chest`, `chests()`). `set_tile` supprime l'entrée dès que la nouvelle tuile n'est pas `Tile::Chest`. Sauvegardé dans `SaveData.chests` (coffres non vides), réinjecté par `from_save`. `break_tile` refuse de casser un coffre non vide (« The chest is not empty. »).
 - **`modified`** : un chunk dont une tuile a changé (`set_tile`) est sauvegardé en entier ; les autres sont régénérés au chargement.
 - **Point d'apparition** (`spawn_point`) : anneaux carrés autour de (0, 0), échantillonnés toutes les 8 tuiles, d'abord dans `Plains` ou `Meadow`, sinon un biome dont l'altitude minimale est ≥ `LAND_MIN` (-0,3, donc hors `shore`), sur une tuile praticable. Calculé une fois (`OnceCell`).
 - **Connexion** (`Game::join`, `crates/server/src/game.rs`) : la position de départ (sauvegardée si le joueur était hors ligne, sinon `spawn_point`) est lue dans le monde modifié. Si la tuile n'est plus praticable (mur posé entre-temps), `nearest_walkable` prend la tuile praticable la plus proche (anneaux carrés, rayon max 32). `build` ne protège donc que les joueurs en ligne.
@@ -212,13 +213,14 @@ Priorité de décision dans `act` : animal `staying` ne bouge pas du tout (ni er
 
 | Champ de `SaveData` | Contenu |
 |---|---|
-| `version` | `SAVE_VERSION` (6) ; lue seule en tête de fichier ; version inconnue (ex. future) : erreur « unsupported save version N » |
+| `version` | `SAVE_VERSION` (7) ; lue seule en tête de fichier ; version inconnue (ex. future) : erreur « unsupported save version N » |
 | `seed`, `next_id` | graine du monde, prochain identifiant d'entité |
 | `players` | `SavedPlayer { name, pos, facing, inventory, home, last_seen }` (`home: Option<Pos>`, `/sethome` ; `last_seen` : secondes Unix, l'ordre des champs est le format) des joueurs connectés et hors ligne ; à la reconnexion sous le même nom, le joueur reprend sa position, son inventaire et son home (`Game.offline`, qui stocke aussi `last_seen`). `last_seen` est posé à `leave` (`game::unix_now`) ; à la sauvegarde, un joueur en ligne prend l'heure courante, un hors ligne garde la valeur stockée |
 | `chunks` | chunks modifiés uniquement |
 | `spawned` | chunks dont les animaux ont été créés |
 | `animals` | `(espèce, position, maître, staying, nom)` (`SavedAnimal`) ; de nouveaux identifiants sont attribués au chargement ; deux animaux sur la même tuile : le second est ignoré (avertissement) |
-| `signs` | `(position, texte)` des panneaux (dernier champ, ajouté en v6) ; au chargement (`from_save`, après `World::restore`, via `set_sign`), un texte sur une tuile qui n'est pas un `Sign` est ignoré |
+| `signs` | `(position, texte)` des panneaux (ajouté en v6) ; au chargement (`from_save`, après `World::restore`, via `set_sign`), un texte sur une tuile qui n'est pas un `Sign` est ignoré |
+| `chests` | `(position, contenu)` des coffres non vides (`Inventory`, dernier champ, ajouté en v7) ; `to_save` ignore les coffres vides ; au chargement (`from_save`, via `chest_mut`), un contenu sur une tuile qui n'est pas un `Chest` est ignoré |
 
 Déclencheurs (`crates/server/src/lib.rs`) : toutes les 60 s (`AUTOSAVE`), `/save` sur la console de l'hôte, et à l'arrêt sur ctrl-c ou SIGTERM (`shutdown_signal` dans `main.rs`). Une erreur d'écriture est journalisée sans arrêter le serveur.
 
@@ -227,7 +229,7 @@ Déclencheurs (`crates/server/src/lib.rs`) : toutes les 60 s (`AUTOSAVE`), `/sav
 
 - **Copies tournantes** : `save::rotate_backups(dir, keep)` supprime `world.bin.<keep>`, décale `world.bin.<i>` vers `.<i+1>` (i décroissant) puis **copie** `world.bin` vers `world.bin.1` (l'original reste). `keep` = `Options.backups` (`--backups`, env `IDK_BACKUPS`, défaut 3 ; 0 = aucune, `world.bin` absent = rien). Appelée une fois au démarrage après un `save::read` réussi, puis par la tâche `spawn_blocking` de l'autosave tous les `BACKUP_EVERY` (10) autosaves (10 min), **avant** `save::write` (même thread). Pas de rotation à l'arrêt. Échec de rotation : `warn`, sans bloquer. Save illisible : l'erreur (chemin inclus) est suivie de « backups: world.bin.1..N in <dir> » si `world.bin.1` existe. Restauration manuelle uniquement.
 
-Chargement : `save::decode` lit d'abord `version` seule (`postcard::take_from_bytes::<u32>`, premier champ de `SaveData`, varint), puis dispatche par `match`. Six bras : `SAVE_VERSION` (6) décode `SaveData` ; `5` décode `v5::SaveData` (copie figée, avec ses propres `SavedPlayer` et `SavedAnimal`, sans panneaux) puis la convertit (`From`, `signs` vide) ; `4` décode `v4::SaveData` (copie figée, avec sa propre `SavedPlayer`, animaux sans nom) puis la convertit (`From`, noms à `None`) ; `3` décode `v3::SaveData` (copie figée, sans `last_seen` ni `staying`) puis la convertit (`From`, `last_seen` = heure du chargement, `staying = false`) ; `2` décode `v2::SaveData` (copie figée, sans home) puis la convertit (`From`, homes à `None`, plus les valeurs par défaut de la v3 et de la v4) ; `1` décode `v1::SaveData` (copie figée, sans inventaire ni home) puis la convertit (`From`, inventaires vides, homes à `None`, plus les valeurs par défaut de la v3 et de la v4). `validate` s'applique ensuite à tous.
+Chargement : `save::decode` lit d'abord `version` seule (`postcard::take_from_bytes::<u32>`, premier champ de `SaveData`, varint), puis dispatche par `match`. Sept bras : `SAVE_VERSION` (7) décode `SaveData` ; `6` décode `v6::SaveData` (copie figée, sans coffres) puis la convertit (`From`, `chests` vide) ; `5` décode `v5::SaveData` (copie figée, avec ses propres `SavedPlayer` et `SavedAnimal`, sans panneaux) puis la convertit (`From`, `signs` vide) ; `4` décode `v4::SaveData` (copie figée, avec sa propre `SavedPlayer`, animaux sans nom) puis la convertit (`From`, noms à `None`) ; `3` décode `v3::SaveData` (copie figée, sans `last_seen` ni `staying`) puis la convertit (`From`, `last_seen` = heure du chargement, `staying = false`) ; `2` décode `v2::SaveData` (copie figée, sans home) puis la convertit (`From`, homes à `None`, plus les valeurs par défaut de la v3 et de la v4) ; `1` décode `v1::SaveData` (copie figée, sans inventaire ni home) puis la convertit (`From`, inventaires vides, homes à `None`, plus les valeurs par défaut de la v3 et de la v4). `validate` s'applique ensuite à tous.
 
 Validation au chargement (`save::validate`, appelée par `decode`) : chaque chunk de `chunks` doit avoir exactement `CHUNK_AREA` tuiles, sinon erreur « invalid chunk at (x, y) » (sinon panic d'index au premier accès). Un id de tuile inconnu est refusé par le décodage postcard (variante d'enum invalide). Le chargement renvoie donc `Err` (le serveur ne démarre pas) au lieu de paniquer plus tard. `save::read` préfixe toute erreur de décodage ou de validation par le chemin du fichier (`<world>/world.bin: ...`) ; le fichier n'est jamais écrasé.
 

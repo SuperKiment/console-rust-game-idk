@@ -9,6 +9,8 @@ use idk_shared::content::{Biome, Species, Tile};
 use idk_shared::geo::{ChunkPos, Pos};
 use idk_shared::protocol::ChunkData;
 
+use crate::game::Inventory;
+
 pub use generator::Generator;
 
 /// Longueur maximale (en caractères) du texte d'un panneau.
@@ -32,6 +34,8 @@ pub struct World {
     spawn: std::cell::OnceCell<Pos>,
     /// Texte des panneaux ; une entrée n'existe que tant que la tuile est un `Tile::Sign`.
     signs: HashMap<Pos, String>,
+    /// Contenu des coffres ; une entrée n'existe que tant que la tuile est un `Tile::Chest`.
+    chests: HashMap<Pos, Inventory>,
 }
 
 impl World {
@@ -43,6 +47,7 @@ impl World {
             spawned: HashSet::new(),
             spawn: Default::default(),
             signs: HashMap::new(),
+            chests: HashMap::new(),
         }
     }
 
@@ -77,6 +82,9 @@ impl World {
         if tile != Tile::Sign {
             self.signs.remove(&p);
         }
+        if tile != Tile::Chest {
+            self.chests.remove(&p);
+        }
     }
 
     pub fn sign(&self, p: Pos) -> Option<&str> {
@@ -90,6 +98,19 @@ impl World {
 
     pub fn signs(&self) -> impl Iterator<Item = (Pos, &str)> {
         self.signs.iter().map(|(p, t)| (*p, t.as_str()))
+    }
+
+    pub fn chest(&self, p: Pos) -> Option<&Inventory> {
+        self.chests.get(&p)
+    }
+
+    /// Contenu du coffre, créé vide au besoin. L'appelant garantit que la tuile est un `Chest`.
+    pub fn chest_mut(&mut self, p: Pos) -> &mut Inventory {
+        self.chests.entry(p).or_default()
+    }
+
+    pub fn chests(&self) -> impl Iterator<Item = (Pos, &Inventory)> {
+        self.chests.iter().map(|(p, inv)| (*p, inv))
     }
 
     pub fn chunk_data(&mut self, cp: ChunkPos) -> ChunkData {
@@ -130,6 +151,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use idk_shared::content::Item;
 
     #[test]
     fn reading_a_tile_does_not_lose_the_chunk_animals() {
@@ -171,5 +193,20 @@ mod tests {
         assert_eq!(w.sign(p), Some("hi"), "rewriting a sign keeps its text");
         w.set_tile(p, Tile::Grass);
         assert_eq!(w.sign(p), None);
+    }
+
+    #[test]
+    fn replacing_the_tile_clears_the_chest_contents() {
+        let mut w = World::new(1);
+        let p = Pos::new(0, 0);
+        w.set_tile(p, Tile::Chest);
+        assert_eq!(w.chest(p), None);
+        w.chest_mut(p).push((Item::Wood, 2));
+        w.set_tile(p, Tile::Chest);
+        assert_eq!(w.chest(p), Some(&vec![(Item::Wood, 2)]), "rewriting a chest keeps its contents");
+        assert_eq!(w.chests().count(), 1);
+        w.set_tile(p, Tile::Grass);
+        assert_eq!(w.chest(p), None);
+        assert_eq!(w.chests().count(), 0);
     }
 }
