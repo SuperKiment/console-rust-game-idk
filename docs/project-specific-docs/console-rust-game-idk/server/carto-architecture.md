@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
-| 92-111 | — Commandes de chat |
-| 112-124 | — Console de l'hôte (stdin) |
-| 125-133 | — Animaux et index de tuiles |
-| 134-148 | — Sessions et déconnexions |
-| 149-177 | Monde par chunks |
-| 178-184 | — Streaming de chunks |
-| 185-201 | IA des animaux (paramétrique) |
-| 202-209 | — Nourrir et reproduction |
-| 210-241 | Sauvegarde |
-| 242-246 | Docs liées |
+| 92-113 | — Commandes de chat |
+| 114-126 | — Console de l'hôte (stdin) |
+| 127-135 | — Animaux et index de tuiles |
+| 136-150 | — Sessions et déconnexions |
+| 151-179 | Monde par chunks |
+| 180-186 | — Streaming de chunks |
+| 187-203 | IA des animaux (paramétrique) |
+| 204-211 | — Nourrir et reproduction |
+| 212-243 | Sauvegarde |
+| 244-248 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`, `/give`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -79,7 +79,7 @@ Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dan
 
 `Mark` (sans cible) : si `now >= Player.next_mark` (`MARK_COOLDOWN` = 2 s, sinon ignoré sans log ni effet), émet l'effet `Marker` sur la tuile du joueur puis envoie à chaque joueur en ligne un log `System` : « You mark your position (x, y). » pour l'émetteur, « alice is at (x, y), 42 tiles NE. » pour les autres (distance `Pos::dist`, direction `Pos::compass` du destinataire vers l'émetteur ; « alice is right here. » si distance < 2).
 
-Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte), `set_tile` la bascule et le journal dit « You open the door. » / « You close the door. » ; sinon, si la tuile est un `Sign`, le journal dit `Sign: "<texte>"` (« The sign is blank. » sans texte) ; sinon « X ahead. ».
+Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte), `set_tile` la bascule et le journal dit « You open the door. » / « You close the door. » ; sinon, si la tuile est un `Sign`, le journal dit `Sign: "<texte>"` (« The sign is blank. » sans texte) ; sinon, si c'est un `Chest`, `Chest: 3 wood, 2 stone.` (ordre du contenu) ou « The chest is empty. » ; sinon « X ahead. ».
 
 `Chat` : caractères cachés supprimés (`is_hidden_char`, ZWJ conservé), `trim`, 240 caractères max (`MAX_CHAT`), message ignoré s'il n'a aucun caractère visible (`has_visible_char` : vide, blancs ou ZWJ seuls) ; diffusé à tous en `Log(Chat)`, sauf s'il commence par `/` (voir « Commandes de chat »).
 
@@ -106,6 +106,8 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/name <nom>` | même ciblage que `/release` ; sans argument : « Usage: /name <name> » ; `clean_name` (16 caractères max), `Animal.name = Some(nom)`, effet `Heart`, « The dog is now called Rex. » (ancien `Animal::label`) |
 | `/sign <texte>` | `clean_chat` d'abord : texte vide, sinon « Usage: /sign <text> » ; tuile visée (`pos.step(facing)`) pas un `Sign` : « Face a sign. » ; sinon `World::set_sign` (tronqué à `MAX_SIGN` = 120, plus court que `MAX_CHAT` = 240), effet `Dust`, « You write on the sign. » |
 | `/give <objet> [n]` | objet = `Item::ALL` par `def().name` (casse ASCII ignorée), `n` : `u16 >= 1`, défaut 1 ; sinon « Usage: /give <item> [n] » ; objet inconnu : « Unknown item X. » ; aucun joueur sur `pos.step(facing)` : « Face a player. » ; pile du receveur > `MAX_STACK` : « <nom>'s bag is full. » (testé avant retrait) ; `remove_items` tout ou rien, sinon « You don't have N X. » ; puis `send_inventory` aux deux et un message à chacun |
+| `/put <objet> [n]` | même parsing que `/give` (`parse_item_count`, partagé avec `take`) ; tuile visée pas un `Chest` : « Face a chest. » ; `remove_items` sur le sac, sinon « You don't have N X. » ; pile du coffre + n > `MAX_STACK` : « The chest is full of X. » (sac restauré) ; sinon `World::chest_mut`, `send_inventory`, « You put N X in the chest. » |
+| `/take <objet> [n]` | même parsing et même cible ; coffre avec moins de n (ou sans entrée) : « The chest doesn't have N X. » ; pile du sac + n > `MAX_STACK` : « Your bag is full of X. » ; sinon `remove_items` sur le contenu du coffre (retire les piles à 0), ajout au sac, `send_inventory`, « You take N X from the chest. » |
 
 Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Usage: <usage>`. Ajouter une commande : une entrée dans `COMMANDS` (`name`, `usage`, `help`, `run`) et sa fonction dans `src/commands.rs`.
 
