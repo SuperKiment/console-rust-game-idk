@@ -288,6 +288,10 @@ fn give(game: &mut Game, conn: ConnId, args: &str) {
         return game.tell(conn, LogKind::Info, "Face a player.");
     };
     let item_name = item.def().name;
+    let owned = game.players[&conn].inventory.iter().find(|(i, _)| *i == item).map_or(0, |&(_, c)| c);
+    if owned < n {
+        return game.tell(conn, LogKind::Info, format!("You don't have {n} {item_name}."));
+    }
     let to = &game.players[&to_conn];
     let to_name = to.name.clone();
     let held = to.inventory.iter().find(|(i, _)| *i == item).map_or(0, |&(_, c)| c);
@@ -741,6 +745,17 @@ mod tests {
         run(&mut g, 1, "give wood 2");
         assert_eq!(logs(&mut rxs[0])[0].text, "bob smith's bag is full.");
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 5)]);
+        assert_eq!(g.players[&2].inventory, vec![(Item::Wood, MAX_STACK - 1)]);
+    }
+
+    #[test]
+    fn give_checks_giver_stock_before_receiver_bag() {
+        let (mut g, mut rxs) = setup();
+        face_bob(&mut g, vec![]);
+        g.players.get_mut(&2).unwrap().inventory = vec![(Item::Wood, MAX_STACK - 1)];
+        run(&mut g, 1, "give wood 5");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You don't have 5 wood.");
+        assert!(g.players[&1].inventory.is_empty());
         assert_eq!(g.players[&2].inventory, vec![(Item::Wood, MAX_STACK - 1)]);
     }
 }
