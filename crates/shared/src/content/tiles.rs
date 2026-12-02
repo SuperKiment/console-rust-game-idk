@@ -70,5 +70,6 @@ content_table! {
         Mushroom => TileDef { name: "mushroom", glyph: glyph(';', 'τ', "🍄"), fg: Rgb(200, 160, 120), breaks_into: Some(Tile::Grass), drops: Some(Item::Mushroom), ..GROUND },
         Sign => TileDef { name: "sign", glyph: glyph('?', '¶', "🪧"), fg: Rgb(190, 150, 100), drops: Some(Item::Wood), cost: &[(Item::Wood, 1)], ..OBSTACLE },
         Torch => TileDef { name: "torch", glyph: glyph('i', '¡', "🔥"), fg: Rgb(255, 190, 80), drops: Some(Item::Wood), cost: &[(Item::Wood, 1), (Item::Fiber, 1)], light: 5, ..OBSTACLE },
+        Chest => TileDef { name: "chest", glyph: glyph('$', '⊟', "📦"), fg: Rgb(170, 120, 60), drops: Some(Item::Wood), cost: &[(Item::Wood, 4)], ..OBSTACLE },
     }
 }
