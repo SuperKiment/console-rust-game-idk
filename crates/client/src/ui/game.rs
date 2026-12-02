@@ -26,7 +26,7 @@ const MAP_MIN_WIDTH: u16 = 20;
 const LOG_HEIGHT: u16 = 9;
 const SEED_MIN_WIDTH: u16 = 40;
 const LOG_MIN_HEIGHT: u16 = 4;
-const ME_HEIGHT: u16 = 7;
+const ME_HEIGHT: u16 = 8;
 const LIST_MIN_HEIGHT: u16 = 3;
 const NEARBY_RADIUS: i32 = 12;
 
@@ -169,7 +169,8 @@ pub fn draw(f: &mut Frame, app: &App) {
                 kv("pos", format!("{}, {}", me.pos.x, me.pos.y)),
                 kv("biome", s.biome(me.pos).map(|b| b.def().name).unwrap_or("?").to_string()),
                 kv("facing", format!("{faced} ({})", s.facing().name())),
-                kv("build", build_label(app.build)),
+                kv("build", app.build.def().name.to_string()),
+                kv("cost", build_cost(app.build)),
             ]
         }
         None => me_offline_lines(s.is_offline(), s.map_center(), dim, text),
@@ -266,11 +267,11 @@ pub fn draw(f: &mut Frame, app: &App) {
     draw_status(f, app, t, map_area);
 }
 
-/// Tuile à construire et son coût : `wall (1 stone)`.
-fn build_label(tile: Tile) -> String {
-    let def = tile.def();
-    let cost: Vec<String> = def.cost.iter().map(|(item, n)| format!("{n} {}", item.def().name)).collect();
-    format!("{} ({})", def.name, cost.join(", "))
+/// Coût d'une tuile à construire : `1 wood, 1 fiber`.
+fn build_cost(tile: Tile) -> String {
+    let cost: Vec<String> =
+        tile.def().cost.iter().map(|(item, n)| format!("{n} {}", item.def().name)).collect();
+    cost.join(", ")
 }
 
 /// Panneau « you » sans joueur : hors ligne (dernière position connue gardée) ou pas encore entré.
@@ -865,7 +866,7 @@ mod tests {
     #[test]
     fn keys_panel_is_whole_or_hidden() {
         let app = app_with_me();
-        assert!(screen_at(&app, 120, 40).contains("quit"));
+        assert!(screen_at(&app, 120, 41).contains("quit"));
         assert!(!screen_at(&app, 60, 18).contains("keys"));
     }
 
@@ -873,7 +874,19 @@ mod tests {
     fn you_panel_shows_build_choice() {
         let app = app_with_me();
         let s = screen_at(&app, 120, 40);
-        assert!(s.contains("build") && s.contains("wall (1 stone)"), "{s}");
+        assert!(s.contains("build") && s.contains("wall"), "{s}");
+        assert!(s.contains("cost") && s.contains("1 stone"), "{s}");
+    }
+
+    #[test]
+    fn build_lines_fit_sidebar() {
+        for tile in crate::app::buildable() {
+            let name = tile.def().name.chars().count();
+            let cost = build_cost(tile).chars().count();
+            let max = usize::from(SIDEBAR) - 2;
+            assert!(8 + name <= max, "{tile:?} name");
+            assert!(8 + cost <= max, "{tile:?} cost");
+        }
     }
 
     #[test]

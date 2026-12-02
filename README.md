@@ -69,7 +69,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
 | `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ; lire un panneau (son texte s'affiche dans le journal) |
 | `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) |
-| `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall (1 stone)`) |
+| `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
 | `x` | casser (arbre, pin, roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, panneau, torche, fleurs, buisson à baies, buisson nu (rien), champignon : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
