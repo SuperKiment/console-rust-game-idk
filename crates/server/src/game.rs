@@ -1214,6 +1214,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn breaking_a_tree_leaves_a_regrowing_stump() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        break_east(&mut g, &mut rx, Tile::Tree, now);
+        let p = g.players[&1].pos;
+        assert_eq!(g.world.tile(Pos::new(p.x + 1, p.y)), Tile::Stump);
+        assert_eq!(g.regrow.len(), 1);
+    }
+
+    #[test]
     fn weather_changes_at_deadline_and_is_announced() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
@@ -1524,7 +1536,7 @@ pub(crate) mod tests {
         let logs = break_east(&mut g, &mut rx, Tile::Tree, now);
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, MAX_STACK)]);
         assert!(logs.contains(&"Your bag is full of wood.".to_string()), "{logs:?}");
-        assert_eq!(g.world.tile(Pos::new(g.players[&1].pos.x + 1, g.players[&1].pos.y)), Tile::Grass);
+        assert_eq!(g.world.tile(Pos::new(g.players[&1].pos.x + 1, g.players[&1].pos.y)), Tile::Stump);
     }
 
     #[test]
