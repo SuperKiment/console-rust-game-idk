@@ -495,6 +495,19 @@ impl Game {
                 format!("Chest: {}.", items.join(", "))
             };
             self.tell(conn, LogKind::Info, text);
+        } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
+            // Pêche : une tentative par interaction, 1 chance sur 3.
+            if self.rng.below(3) != 0 {
+                self.tell(conn, LogKind::Info, "Nothing bites.");
+                return;
+            }
+            let Some(player) = self.players.get_mut(&conn) else { return };
+            if add_item(&mut player.inventory, Item::Fish) {
+                self.send_inventory(conn);
+                self.tell(conn, LogKind::Info, "You catch a fish.");
+            } else {
+                self.tell(conn, LogKind::Info, "Your bag is full of fish.");
+            }
         } else {
             let tile = self.world.tile(target).def().name;
             let mut text = format!("{tile} ahead.");
@@ -976,6 +989,46 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(door), Tile::Door);
         let logs = drain(&mut rx);
         assert!(logs.iter().any(|m| format!("{m:?}").contains("You close the door.")), "{logs:?}");
+    }
+
+    #[test]
+    fn fishing_catches_sometimes() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
+        g.rng = Rng::new(42);
+        drain(&mut rx);
+        for _ in 0..30 {
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        }
+        let logs: Vec<String> = drain(&mut rx).iter().map(|m| format!("{m:?}")).collect();
+        let catches = logs.iter().filter(|l| l.contains("You catch a fish.")).count();
+        assert!(catches > 0, "{logs:?}");
+        assert!(logs.iter().any(|l| l.contains("Nothing bites.")), "{logs:?}");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Fish, catches as u16)]);
+    }
+
+    #[test]
+    fn fishing_with_full_stack_adds_nothing() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::DeepWater);
+        g.rng = Rng::new(42);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, MAX_STACK)];
+        drain(&mut rx);
+        for _ in 0..30 {
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        }
+        let logs: Vec<String> = drain(&mut rx).iter().map(|m| format!("{m:?}")).collect();
+        assert!(logs.iter().any(|l| l.contains("Your bag is full of fish.")), "{logs:?}");
+        assert!(!logs.iter().any(|l| l.contains("You catch a fish.")), "{logs:?}");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Fish, MAX_STACK)]);
     }
 
     #[test]
