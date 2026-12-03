@@ -28,7 +28,12 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
     Command { name: "sign", usage: "sign <text>", help: "write on the sign you face", run: sign },
-    Command { name: "give", usage: "give <item> [n]", help: "give items to the player you face", run: give },
+    Command {
+        name: "give",
+        usage: "give <item> [n]",
+        help: "give items to the player you face or stand on",
+        run: give,
+    },
     Command { name: "put", usage: "put <item> [n]", help: "put items in the chest you face", run: put },
     Command { name: "take", usage: "take <item> [n]", help: "take items from the chest you face", run: take },
 ];
@@ -308,10 +313,14 @@ fn add_items(inv: &mut Inventory, item: Item, n: u16) {
 
 fn give(game: &mut Game, conn: ConnId, args: &str) {
     let Some((item, n)) = parse_item_count(game, conn, args, "give") else { return };
-    let Some((me, target)) = game.players.get(&conn).map(|p| (p.name.clone(), p.pos.step(p.facing))) else {
+    let Some((me, here, target)) =
+        game.players.get(&conn).map(|p| (p.name.clone(), p.pos, p.pos.step(p.facing)))
+    else {
         return;
     };
-    let Some(to_conn) = game.players.iter().find(|(_, p)| p.pos == target).map(|(&c, _)| c) else {
+    // Les joueurs se traversent : le receveur peut être sur la tuile regardée, sinon sur celle du donneur.
+    let other_at = |pos| game.players.iter().find(|(c, p)| **c != conn && p.pos == pos).map(|(&c, _)| c);
+    let Some(to_conn) = other_at(target).or_else(|| other_at(here)) else {
         return game.tell(conn, LogKind::Info, "Face a player.");
     };
     let item_name = item.def().name;
@@ -800,9 +809,33 @@ mod tests {
             assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /give <item> [n]", "{bad}");
         }
         g.players.get_mut(&2).unwrap().pos = Pos { x: 9999, y: 9999 };
+        g.players.get_mut(&3).unwrap().pos = Pos { x: 9999, y: 9999 };
         run(&mut g, 1, "give wood");
         assert_eq!(logs(&mut rxs[0])[0].text, "Face a player.");
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 2)]);
+    }
+
+    #[test]
+    fn give_to_player_on_same_tile() {
+        let (mut g, _rxs) = setup();
+        face_bob(&mut g, vec![(Item::Wood, 5)]);
+        let here = g.players[&1].pos;
+        g.players.get_mut(&2).unwrap().pos = here;
+        g.players.get_mut(&3).unwrap().pos = Pos { x: 9999, y: 9999 };
+        run(&mut g, 1, "give wood 3");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 2)]);
+        assert_eq!(g.players[&2].inventory, vec![(Item::Wood, 3)]);
+    }
+
+    #[test]
+    fn give_never_targets_self() {
+        let (mut g, mut rxs) = setup();
+        face_bob(&mut g, vec![(Item::Wood, 5)]);
+        g.players.get_mut(&2).unwrap().pos = Pos { x: 9999, y: 9999 };
+        g.players.get_mut(&3).unwrap().pos = Pos { x: 9999, y: 9999 };
+        run(&mut g, 1, "give wood");
+        assert_eq!(logs(&mut rxs[0])[0].text, "Face a player.");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 5)]);
     }
 
     #[test]
