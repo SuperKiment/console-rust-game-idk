@@ -16,6 +16,7 @@ content_table! {
         Flower => ItemDef { name: "flower", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90) },
         Berry => ItemDef { name: "berry", glyph: glyph(':', '•', "🫐"), fg: Rgb(200, 60, 90) },
         Mushroom => ItemDef { name: "mushroom", glyph: glyph('?', 'τ', "🍄"), fg: Rgb(200, 160, 120) },
+        Fish => ItemDef { name: "fish", glyph: glyph('>', '∝', "🐟"), fg: Rgb(120, 170, 220) },
     }
 }
 
