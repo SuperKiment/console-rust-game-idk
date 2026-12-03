@@ -84,7 +84,8 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 | Aliment | Espèces |
 |---|---|
 | fleur | vache, mouton, lapin |
-| baie | poule, canard, chien, chat, renard |
+| baie | poule, canard, chien, renard |
+| poisson | chat |
 | fibre | chèvre |
 | champignon | cochon |
 

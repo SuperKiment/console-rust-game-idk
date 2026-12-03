@@ -78,7 +78,7 @@ content_table! {
             ai: Ai { step_ms: 500, idle: 0.7, curious_radius: 3, tameable: true, sound_chance: 0.01, ..AI },
             sounds: &["Meow.", "Mrrp?"],
             pet: &["The cat purrs.", "The cat rubs against your leg."],
-            food: Item::Berry,
+            food: Item::Fish,
         },
         Pig => SpeciesDef {
             name: "pig", glyph: glyph('p', 'p', "🐖"), fg: Rgb(240, 160, 170),
@@ -129,8 +129,10 @@ mod tests {
     fn every_species_food_is_obtainable() {
         use crate::content::Tile;
         for s in SPECIES.iter() {
+            // Le poisson ne tombe d'aucune tuile : il se pêche face à l'eau (serveur, `e`).
+            let fished = s.food == crate::content::Item::Fish;
             assert!(
-                Tile::ALL.iter().any(|t| t.def().drops == Some(s.food)),
+                fished || Tile::ALL.iter().any(|t| t.def().drops == Some(s.food)),
                 "nourriture introuvable pour {} : {:?}",
                 s.name,
                 s.food
