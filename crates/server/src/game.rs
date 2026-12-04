@@ -23,6 +23,8 @@ pub type ConnId = u64;
 pub const TICK: Duration = Duration::from_millis(50);
 const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
+/// Délai minimal entre deux tentatives de pêche d'un joueur.
+const FISH_COOLDOWN: Duration = Duration::from_secs(1);
 /// Période d'envoi de `ServerMsg::Positions`.
 const POSITIONS_EVERY: Duration = Duration::from_secs(1);
 /// Durée par défaut d'un jour du monde (minuit à minuit).
@@ -124,6 +126,8 @@ pub struct Player {
     sent: HashSet<ChunkPos>,
     next_move: Instant,
     next_mark: Instant,
+    /// Prochaine tentative de pêche autorisée (non sauvegardé).
+    next_fish: Instant,
     pending_move: Option<Dir>,
 }
 
@@ -325,6 +329,7 @@ impl Game {
             sent: HashSet::new(),
             next_move: now,
             next_mark: now,
+            next_fish: now,
             pending_move: None,
         };
         self.players.insert(conn, player);
@@ -496,7 +501,12 @@ impl Game {
             };
             self.tell(conn, LogKind::Info, text);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
-            // Pêche : une tentative par interaction, 1 chance sur 3.
+            // Pêche : une tentative par interaction, 1 chance sur 3, limitée par FISH_COOLDOWN.
+            let Some(player) = self.players.get_mut(&conn) else { return };
+            if now < player.next_fish {
+                return;
+            }
+            player.next_fish = now + FISH_COOLDOWN;
             if self.rng.below(3) != 0 {
                 self.tell(conn, LogKind::Info, "Nothing bites.");
                 return;
@@ -1001,8 +1011,8 @@ pub(crate) mod tests {
         g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
         g.rng = Rng::new(42);
         drain(&mut rx);
-        for _ in 0..30 {
-            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        for i in 0..30 {
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + i * FISH_COOLDOWN);
         }
         let logs: Vec<String> = drain(&mut rx).iter().map(|m| format!("{m:?}")).collect();
         let catches = logs.iter().filter(|l| l.contains("You catch a fish.")).count();
@@ -1022,13 +1032,40 @@ pub(crate) mod tests {
         g.rng = Rng::new(42);
         g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, MAX_STACK)];
         drain(&mut rx);
-        for _ in 0..30 {
-            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        for i in 0..30 {
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + i * FISH_COOLDOWN);
         }
         let logs: Vec<String> = drain(&mut rx).iter().map(|m| format!("{m:?}")).collect();
         assert!(logs.iter().any(|l| l.contains("Your bag is full of fish.")), "{logs:?}");
         assert!(!logs.iter().any(|l| l.contains("You catch a fish.")), "{logs:?}");
         assert_eq!(g.players[&1].inventory, vec![(Item::Fish, MAX_STACK)]);
+    }
+
+    #[test]
+    fn fishing_has_cooldown() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
+        g.rng = Rng::new(42);
+        drain(&mut rx);
+        let fish_logs = |rx: &mut _| {
+            drain(rx)
+                .iter()
+                .map(|m| format!("{m:?}"))
+                .filter(|l| l.contains("You catch a fish.") || l.contains("Nothing bites."))
+                .count()
+        };
+        for _ in 0..30 {
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        }
+        assert_eq!(fish_logs(&mut rx), 1);
+        let fish: u16 = g.players[&1].inventory.iter().map(|(_, n)| *n).sum();
+        assert!(fish <= 1);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + FISH_COOLDOWN);
+        assert_eq!(fish_logs(&mut rx), 1);
     }
 
     #[test]
