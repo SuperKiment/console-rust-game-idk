@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use idk_shared::content::Effect;
+use idk_shared::content::{Effect, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityId, LogKind};
 
@@ -160,7 +160,16 @@ fn try_step(game: &mut Game, id: EntityId, dir: Dir) {
     };
     let side = if game.rng.chance(0.5) { [l, r] } else { [r, l] };
     let options = [dir, side[0], side[1]];
-    if let Some(d) = options.into_iter().find(|d| free(game, pos.step(*d))) {
+    let swims = game.animals()[&id].species.def().ai.swims;
+    // Les nageurs entrent aussi sur l'eau peu profonde (jamais `DeepWater`), si personne n'y est.
+    let can_enter = |game: &mut Game, p: Pos| {
+        free(game, p)
+            || (swims
+                && game.world.tile(p) == Tile::Water
+                && game.animal_at(p).is_none()
+                && !game.player_at(p))
+    };
+    if let Some(d) = options.into_iter().find(|d| can_enter(game, pos.step(*d))) {
         game.move_animal(id, pos.step(d));
         game.animal_mut(id).facing = d;
     }
@@ -237,7 +246,7 @@ mod tests {
     use super::*;
     use crate::game::{Event, unix_now};
     use crate::world::World;
-    use idk_shared::content::{Item, Species, Tile};
+    use idk_shared::content::{Item, Species};
     use idk_shared::protocol::{ClientMsg, ServerMsg};
     use tokio::sync::mpsc::Receiver;
 
@@ -263,6 +272,47 @@ mod tests {
         for i in 0..secs * 20 {
             step(g, from + Duration::from_millis(i * 50));
         }
+    }
+
+    /// Entoure l'animal de `around` sur trois côtés (nord, est, ouest) et d'un arbre au sud.
+    fn surround(g: &mut Game, id: EntityId, around: Tile) -> Pos {
+        let p = g.animals()[&id].pos();
+        for d in [Dir::North, Dir::East, Dir::West] {
+            g.world.set_tile(p.step(d), around);
+        }
+        g.world.set_tile(p.step(Dir::South), Tile::Tree);
+        p
+    }
+
+    #[test]
+    fn duck_steps_onto_shallow_water() {
+        let (mut g, duck, _rx, _now) = setup(Species::Duck, (5, 5));
+        surround(&mut g, duck, Tile::Water);
+        // Un seul pas : une fois sur l'eau, la berge d'herbe voisine est aussi libre.
+        try_step(&mut g, duck, Dir::North);
+        let p = g.animals()[&duck].pos();
+        assert_eq!(g.world.tile(p), Tile::Water);
+        g.assert_animal_index();
+    }
+
+    #[test]
+    fn cow_does_not_enter_water() {
+        let (mut g, cow, _rx, _now) = setup(Species::Cow, (5, 5));
+        let start = surround(&mut g, cow, Tile::Water);
+        for d in [Dir::North, Dir::East, Dir::South, Dir::West] {
+            try_step(&mut g, cow, d);
+        }
+        assert_eq!(g.animals()[&cow].pos(), start);
+    }
+
+    #[test]
+    fn duck_does_not_enter_deep_water() {
+        let (mut g, duck, _rx, _now) = setup(Species::Duck, (5, 5));
+        let start = surround(&mut g, duck, Tile::DeepWater);
+        for d in [Dir::North, Dir::East, Dir::South, Dir::West] {
+            try_step(&mut g, duck, d);
+        }
+        assert_eq!(g.animals()[&duck].pos(), start);
     }
 
     #[test]

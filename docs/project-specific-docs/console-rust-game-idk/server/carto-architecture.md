@@ -11,10 +11,10 @@
 | 136-150 | — Sessions et déconnexions |
 | 151-179 | Monde par chunks |
 | 180-186 | — Streaming de chunks |
-| 187-203 | IA des animaux (paramétrique) |
-| 204-211 | — Nourrir et reproduction |
-| 212-243 | Sauvegarde |
-| 244-248 | Docs liées |
+| 187-204 | IA des animaux (paramétrique) |
+| 205-212 | — Nourrir et reproduction |
+| 213-244 | Sauvegarde |
+| 245-249 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -196,6 +196,7 @@ flowchart TD
 | `curious_radius` | s'approche des joueurs plus proches, une fois sur deux (arrêt à `FOLLOW_DIST` = 2 ; 0 = indifférent) |
 | `tameable` | une caresse le fait suivre le joueur ; une nouvelle caresse du maître bascule suit / reste (`Animal.staying`, sauvegardé) ; `/release` le libère ; caressé par un autre joueur, il change de maître (et suit) si le maître est hors ligne depuis `TAME_EXPIRY_SECS` (7 jours réels) ou inconnu, sinon « loyal to » |
 | `sound_chance` | probabilité par pas d'émettre un son |
+| `swims` | peut entrer sur l'eau peu profonde (`Tile::Water`, jamais `DeepWater`) : `try_step` accepte la tuile si `free` ou si (`swims`, eau, sans animal ni joueur). `free` (apparition, `/give`) et `teleport_near` restent inchangés |
 
 `ai::step` calcule la liste des joueurs une fois par tick, puis filtre les animaux : `next_step` échu d'abord, puis actif si le maître est en ligne (quelle que soit la distance, sinon la téléportation de `act` ne serait jamais atteinte) ou si un joueur est à moins de `ACTIVE_RADIUS`. Le déchargement de chunks est côté client uniquement : les animaux vivent dans `Game.animals`, rien à décharger côté serveur.
 

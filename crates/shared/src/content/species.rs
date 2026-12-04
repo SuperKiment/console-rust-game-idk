@@ -16,10 +16,19 @@ pub struct Ai {
     pub tameable: bool,
     /// Probability per step of making an ambient sound.
     pub sound_chance: f32,
+    /// Peut entrer sur l'eau peu profonde (`Tile::Water`).
+    pub swims: bool,
 }
 
-const AI: Ai =
-    Ai { step_ms: 900, idle: 0.6, flee_radius: 0, curious_radius: 0, tameable: false, sound_chance: 0.01 };
+const AI: Ai = Ai {
+    step_ms: 900,
+    idle: 0.6,
+    flee_radius: 0,
+    curious_radius: 0,
+    tameable: false,
+    sound_chance: 0.01,
+    swims: false,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct SpeciesDef {
@@ -89,7 +98,7 @@ content_table! {
         },
         Duck => SpeciesDef {
             name: "duck", glyph: glyph('u', 'u', "🦆"), fg: Rgb(120, 180, 90),
-            ai: Ai { step_ms: 600, idle: 0.5, flee_radius: 2, sound_chance: 0.02, ..AI },
+            ai: Ai { step_ms: 600, idle: 0.5, flee_radius: 2, sound_chance: 0.02, swims: true, ..AI },
             sounds: &["Quack.", "Quack quack!"],
             pet: &["The duck waddles around you.", "The duck quacks and shakes its feathers."],
             food: Item::Berry,
