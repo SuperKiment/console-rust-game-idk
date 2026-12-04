@@ -501,13 +501,15 @@ impl Game {
             };
             self.tell(conn, LogKind::Info, text);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
-            // Pêche : une tentative par interaction, 1 chance sur 3, limitée par FISH_COOLDOWN.
+            // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
             if now < player.next_fish {
                 return;
             }
             player.next_fish = now + FISH_COOLDOWN;
-            if self.rng.below(3) != 0 {
+            // La pluie fait mordre : 1 chance sur 2 au lieu de 1 sur 3.
+            let odds = if self.raining { 2 } else { 3 };
+            if self.rng.below(odds) != 0 {
                 self.tell(conn, LogKind::Info, "Nothing bites.");
                 return;
             }
@@ -1019,6 +1021,27 @@ pub(crate) mod tests {
         assert!(catches > 0, "{logs:?}");
         assert!(logs.iter().any(|l| l.contains("Nothing bites.")), "{logs:?}");
         assert_eq!(g.players[&1].inventory, vec![(Item::Fish, catches as u16)]);
+    }
+
+    #[test]
+    fn fishing_rain_raises_odds() {
+        let catches = |raining: bool| {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            let mut rx = join_rx(&mut g, 1, "alice", now);
+            g.clear_animals();
+            let o = grass_field(&mut g);
+            g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
+            g.rng = Rng::new(42);
+            g.raining = raining;
+            drain(&mut rx);
+            for i in 0..60 {
+                g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + i * FISH_COOLDOWN);
+            }
+            drain(&mut rx).iter().filter(|m| format!("{m:?}").contains("You catch a fish.")).count()
+        };
+        let (rain, dry) = (catches(true), catches(false));
+        assert!(rain > dry, "pluie {rain} prises, sec {dry} prises");
     }
 
     #[test]
