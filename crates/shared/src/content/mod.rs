@@ -140,7 +140,12 @@ mod tests {
         for t in TILES {
             assert!(!t.name.is_empty(), "tuile sans nom : {:?}", t.glyph);
             if let Some(into) = t.breaks_into {
-                assert!(into.def().walkable, "{} se casse en une tuile non praticable", t.name);
+                // Exception : l'eau (le pont redevient eau ; on en sort en marchant vers la berge).
+                assert!(
+                    into.def().walkable || into == Tile::Water,
+                    "{} se casse en une tuile non praticable",
+                    t.name
+                );
             }
         }
     }

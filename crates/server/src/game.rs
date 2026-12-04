@@ -535,9 +535,14 @@ impl Game {
             self.tell(conn, LogKind::Info, "You can't build that.");
             return;
         }
-        let blocked = !self.world.tile(target).def().walkable
-            || self.animal_at(target).is_some()
-            || self.players.values().any(|p| p.pos == target);
+        // Le pont se pose uniquement sur l'eau peu profonde ; le reste, sur un terrain praticable.
+        let bad_ground = if tile == Tile::Bridge {
+            self.world.tile(target) != Tile::Water
+        } else {
+            !self.world.tile(target).def().walkable
+        };
+        let blocked =
+            bad_ground || self.animal_at(target).is_some() || self.players.values().any(|p| p.pos == target);
         if blocked {
             self.tell(conn, LogKind::Info, "You can't build there.");
             return;
@@ -1589,6 +1594,70 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Sand);
         assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 2)]);
         assert!(format!("{:?}", drain(&mut rx)).contains("You can't build that."));
+    }
+
+    #[test]
+    fn build_bridge_on_water() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wood, 3)];
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Bridge)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Bridge);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
+    }
+
+    #[test]
+    fn build_bridge_refused_on_grass_and_deep_water() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wood, 2)];
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x, o.y + 1), Tile::DeepWater);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Bridge)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Grass);
+        assert!(format!("{:?}", drain(&mut rx)).contains("You can't build there."));
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::South, Tile::Bridge)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x, o.y + 1)), Tile::DeepWater);
+        assert!(format!("{:?}", drain(&mut rx)).contains("You can't build there."));
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 2)]);
+    }
+
+    #[test]
+    fn build_wall_refused_on_water() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 2)];
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Wall)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Water);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 2)]);
+        assert!(format!("{:?}", drain(&mut rx)).contains("You can't build there."));
+    }
+
+    #[test]
+    fn break_bridge_gives_water_and_wood() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Bridge);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Water);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
     }
 
     #[test]
