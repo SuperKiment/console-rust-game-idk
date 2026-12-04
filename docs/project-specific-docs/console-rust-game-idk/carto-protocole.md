@@ -27,7 +27,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 |---|---|
 | `Hello { version, name }` | premier message obligatoire |
 | `Move(Dir)` | avance d'une tuile, ou tourne seulement si bloqué |
-| `Interact(Dir)` | salue un joueur, nourrit ou caresse un animal, ouvre ou ferme une porte (`toggles_to`), lit un panneau, affiche le contenu d'un coffre, ou décrit la tuile visée |
+| `Interact(Dir)` | salue un joueur, nourrit ou caresse un animal, ouvre ou ferme une porte (`toggles_to`), lit un panneau, affiche le contenu d'un coffre, pêche face à l'eau (`Water`, `DeepWater`), ou décrit la tuile visée |
 | `Build(Dir, Tile)` / `Break(Dir)` | pose la tuile donnée (refusée si son `cost` est vide ; le client envoie la tuile choisie avec `[` / `]` parmi celles qui ont un `cost`) / casse la tuile adjacente |
 | `Chat(String)` | message public, ou commande si le texte commence par `/` (jamais diffusée, voir [carto serveur](server/carto-architecture.md), section « Commandes de chat ») ; nettoyé côté serveur : caractères cachés supprimés (`strip_hidden`, ZWJ conservé), espaces des bords retirés, 240 caractères max, ignoré s'il n'a aucun caractère visible : ni blanc, ni caché, ni marque combinante (`has_visible_char`) |
 | `Ping` | keepalive toutes les 5 s ; ignoré par `Game`, il sert à réarmer le délai de lecture du serveur |

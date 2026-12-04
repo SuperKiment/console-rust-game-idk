@@ -15,7 +15,7 @@ Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, v
 |---|---|---|
 | `Tile` / `TILES` | `content/tiles.rs` | nom, glyphe (ASCII / Unicode / large), couleur, fond optionnel (`bg`, sinon fond du biome), praticable, ce qu'elle devient une fois cassée, objet donné quand on la casse (`drops`), coût de construction (`cost`, liste vide = non constructible), raccord en traits de boîte, tuile vers laquelle `interact` bascule (`toggles_to`, `None` par défaut), repousse (`regrow`, `None` par défaut), rayon de lumière la nuit (`light`, 0 = aucune ; `Torch` = 5) |
 | `Biome` / `BIOMES` | `content/biomes.rs` | couleur de sol, bande d'altitude, climat préféré (température, humidité), palette pondérée de tuiles, apparitions d'animaux par chunk, précipitation (`precip` : `Precip::None`, `Rain` ou `Snow`) |
-| `Species` / `SPECIES` | `content/species.rs` | nom, glyphe, couleur, paramètres d'IA (`Ai`), sons, réactions aux caresses, aliment (`food`, un `Item` : nourrir avec `interact`, doit être obtenable en cassant une tuile, testé) |
+| `Species` / `SPECIES` | `content/species.rs` | nom, glyphe, couleur, paramètres d'IA (`Ai`), sons, réactions aux caresses, aliment (`food`, un `Item` : nourrir avec `interact`, doit être obtenable en cassant une tuile ou être le poisson, pêché face à l'eau ; testé) |
 | `Effect` / `EFFECTS` | `content/effects.rs` | glyphe, couleur et durée d'un effet visuel éphémère |
 | `Item` / `ITEMS` | `content/items.rs` | nom, glyphe, couleur d'un objet |
 
@@ -28,7 +28,7 @@ Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, v
 
 ## Exemples
 
-Nouvel animal : une ligne dans `SPECIES` (comportement composé avec les champs de `Ai` : `flee_radius`, `curious_radius`, `tameable`…) et `food` (l'`Item` qui le nourrit ; doit être lâché par au moins une tuile, vérifié par `every_species_food_is_obtainable`), puis l'ajouter aux `spawns` d'un ou plusieurs biomes.
+Nouvel animal : une ligne dans `SPECIES` (comportement composé avec les champs de `Ai` : `flee_radius`, `curious_radius`, `tameable`…) et `food` (l'`Item` qui le nourrit ; doit être lâché par au moins une tuile, ou être `Item::Fish` (pêché face à l'eau), vérifié par `every_species_food_is_obtainable`), puis l'ajouter aux `spawns` d'un ou plusieurs biomes.
 
 Nouveau biome : une ligne dans `BIOMES`. Les biomes terrestres partagent la bande `LAND` ; dans une même bande, le biome au climat le plus proche gagne (`Biome::select`). Les bandes d'altitude doivent couvrir tout l'intervalle (test `elevation_bands_cover_range`).
 
