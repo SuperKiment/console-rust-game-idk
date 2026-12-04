@@ -20,7 +20,7 @@ Ne dépend d'aucun autre crate du workspace. Utilisé par `idk-server` et `idk-c
 
 ## Place dans l'ensemble
 
-Source de vérité du contenu (une ligne de table = variante + définition) et du format réseau. Le serveur lit les champs de gameplay (`walkable`, `breaks_into`, `drops`, `cost`, `Ai`, `spawns`), le client les champs d'affichage (`glyph`, `fg`, `bg`).
+Source de vérité du contenu (une ligne de table = variante + définition) et du format réseau. Le serveur lit les champs de gameplay (`walkable`, `breaks_into`, `drops`, `cost`, `toggles_to`, `regrow`, `Ai`, `spawns`), le client les champs d'affichage (`glyph`, `fg`, `bg`, `light`).
 
 ## Tests
 
