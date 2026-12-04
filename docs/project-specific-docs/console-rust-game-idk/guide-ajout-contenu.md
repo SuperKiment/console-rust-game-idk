@@ -34,7 +34,7 @@ Nouveau biome : une ligne dans `BIOMES`. Les biomes terrestres partagent la band
 
 Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur), à la fin de la table. Pour qu'une tuile le donne quand on la casse, mettre `drops: Some(Item::X)` sur sa ligne de `TILES` : elle doit aussi avoir `breaks_into: Some(_)` (test `dropping_tiles_are_breakable`). Le serveur donne l'objet au joueur qui casse la tuile (`Game::break_tile`, `add_item`) et lui envoie son inventaire (`ServerMsg::Inventory`).
 
-Tuile constructible : `cost: &[(Item::X, n)]` sur sa ligne de `TILES` (vide par défaut = non constructible). Elle doit aussi avoir `breaks_into: Some(_)` (test `buildable_tiles_are_breakable`). `Game::build` retire le coût du sac (`remove_items`, tout ou rien) avant de poser la tuile demandée par `ClientMsg::Build(dir, tile)` ; une tuile sans coût est refusée.
+Tuile constructible : `cost: &[(Item::X, n)]` sur sa ligne de `TILES` (vide par défaut = non constructible). Elle doit aussi avoir `breaks_into: Some(_)` (test `buildable_tiles_are_breakable`). `Game::build` retire le coût du sac (`remove_items`, tout ou rien) avant de poser la tuile demandée par `ClientMsg::Build(dir, tile)` ; une tuile sans coût est refusée. Exception : `Bridge` (pont) se pose uniquement sur `Tile::Water` (pas `DeepWater`, pas de terrain) ; toute autre tuile exige une cible praticable.
 
 Tuile interactive (porte) : `toggles_to: Some(Tile::X)` ; `Interact` la remplace par `X` (journal « You open the door. » si `X` est praticable, « You close the door. » sinon). Deux lignes réciproques suffisent (`Door` <-> `OpenDoor`) ; ajouter en fin de table (discriminants = format réseau/sauvegarde).
 
