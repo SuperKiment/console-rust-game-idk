@@ -72,6 +72,6 @@ content_table! {
         Torch => TileDef { name: "torch", glyph: glyph('i', '¡', "🔥"), fg: Rgb(255, 190, 80), drops: Some(Item::Wood), cost: &[(Item::Wood, 1), (Item::Fiber, 1)], light: 5, ..OBSTACLE },
         Chest => TileDef { name: "chest", glyph: glyph('$', '⊟', "📦"), fg: Rgb(170, 120, 60), drops: Some(Item::Wood), cost: &[(Item::Wood, 4)], ..OBSTACLE },
         Stump => TileDef { name: "stump", glyph: glyph('_', '∩', "∩ "), fg: Rgb(130, 95, 60), breaks_into: Some(Tile::Grass), regrow: Some((Tile::Tree, 600)), ..GROUND },
-        PineStump => TileDef { name: "pine stump", glyph: glyph('_', '∩', "∩ "), fg: Rgb(100, 85, 60), breaks_into: Some(Tile::Grass), regrow: Some((Tile::Pine, 600)), ..GROUND },
+        PineStump => TileDef { name: "pine stump", glyph: glyph('-', '⊓', "⊓ "), fg: Rgb(100, 85, 60), breaks_into: Some(Tile::Grass), regrow: Some((Tile::Pine, 600)), ..GROUND },
     }
 }
