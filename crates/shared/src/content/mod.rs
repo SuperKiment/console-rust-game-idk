@@ -105,6 +105,14 @@ mod tests {
     }
 
     #[test]
+    fn stumps_have_distinct_glyphs() {
+        // Sans couleur, souche d'arbre et souche de pin doivent rester discernables.
+        let (stump, pine) = (Tile::Stump.def().glyph, Tile::PineStump.def().glyph);
+        assert_ne!(stump.ascii, pine.ascii);
+        assert_ne!(stump.unicode, pine.unicode);
+    }
+
+    #[test]
     fn biome_rows_reference_valid_content() {
         for b in BIOMES {
             assert!(!b.tiles.is_empty(), "{} has no tiles", b.name);
