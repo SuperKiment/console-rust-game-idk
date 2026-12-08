@@ -1691,6 +1691,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn build_path_on_grass_then_break_gives_gravel_and_stone() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 1)];
+        let o = grass_field(&mut g);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Path)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Path);
+        assert!(g.players[&1].inventory.is_empty());
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Gravel);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 1)]);
+    }
+
+    #[test]
     fn build_consumes_stone_and_sends_inventory() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
