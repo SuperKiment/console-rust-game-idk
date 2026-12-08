@@ -191,7 +191,7 @@ flowchart TD
 | Champ `Ai` | Effet |
 |---|---|
 | `step_ms` | délai entre deux pas (jitter de plus ou moins 25 %) |
-| `idle` | probabilité de rester immobile |
+| `idle` | probabilité de rester immobile (animal sauvage : au moins 0,95 la nuit) |
 | `flee_radius` | fuit les joueurs plus proches que cette distance (0 = ne fuit jamais, même avec un joueur sur sa tuile) |
 | `curious_radius` | s'approche des joueurs plus proches, une fois sur deux (arrêt à `FOLLOW_DIST` = 2 ; 0 = indifférent) |
 | `tameable` | une caresse le fait suivre le joueur ; une nouvelle caresse du maître bascule suit / reste (`Animal.staying`, sauvegardé) ; `/release` le libère ; caressé par un autre joueur, il change de maître (et suit) si le maître est hors ligne depuis `TAME_EXPIRY_SECS` (7 jours réels) ou inconnu, sinon « loyal to » |
@@ -200,7 +200,7 @@ flowchart TD
 
 `ai::step` calcule la liste des joueurs une fois par tick, puis filtre les animaux : `next_step` échu d'abord, puis actif si le maître est en ligne (quelle que soit la distance, sinon la téléportation de `act` ne serait jamais atteinte) ou si un joueur est à moins de `ACTIVE_RADIUS`. Le déchargement de chunks est côté client uniquement : les animaux vivent dans `Game.animals`, rien à décharger côté serveur.
 
-Priorité de décision dans `act` : animal `staying` ne bouge pas du tout (ni errance ni téléportation, même maître loin ou hors ligne) ; animal apprivoisé trop loin (plus de `TELEPORT_DIST` = 40) se téléporte à côté de son maître ; apprivoisé au-delà de `FOLLOW_DIST` suit son maître (délai entre pas divisé par deux, plafonné à 200 ms) ; apprivoisé proche flâne (idle 0,85) ; apprivoisé dont le maître est hors ligne flâne aussi (idle 0,85), sans fuite ni curiosité envers les autres joueurs, et reste à lui (`tamed_by`) ; sinon fuite, curiosité, puis errance. Un pas bloqué tente un déplacement latéral, jamais le demi-tour. Les sons passent dans le journal des joueurs à moins de `HEAR_RADIUS` (10) tuiles, avec un effet `Sound`.
+Priorité de décision dans `act` : animal `staying` ne bouge pas du tout (ni errance ni téléportation, même maître loin ou hors ligne) ; animal apprivoisé trop loin (plus de `TELEPORT_DIST` = 40) se téléporte à côté de son maître ; apprivoisé au-delà de `FOLLOW_DIST` suit son maître (délai entre pas divisé par deux, plafonné à 200 ms) ; apprivoisé proche flâne (idle 0,85) ; apprivoisé dont le maître est hors ligne flâne aussi (idle 0,85), sans fuite ni curiosité envers les autres joueurs, et reste à lui (`tamed_by`) ; sinon fuite, curiosité, puis errance ; la nuit (19:00 à 05:00, `Game::is_night`, calculé une fois par `step`), l'errance de l'animal sauvage reste immobile au moins `SLEEP_IDLE` (0,95) du temps (`wander_idle`), fuite et curiosité restent actives. Un pas bloqué tente un déplacement latéral, jamais le demi-tour. Les sons passent dans le journal des joueurs à moins de `HEAR_RADIUS` (10) tuiles, avec un effet `Sound`.
 
 ### Nourrir et reproduction
 
