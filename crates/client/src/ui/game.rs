@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use idk_shared::content::{PLAYER_COLORS, Rgb, Tile};
+use idk_shared::content::{Item, PLAYER_COLORS, Rgb, Tile};
 use idk_shared::geo::Pos;
 use idk_shared::protocol::{LogKind, Look};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style, Stylize};
+use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 use unicode_segmentation::UnicodeSegmentation;
@@ -148,8 +148,10 @@ pub fn draw(f: &mut Frame, app: &App) {
         Constraint::Min(0),
     ])
     .areas(lists);
-    let kv =
-        |k: &str, v: String| Line::from(vec![Span::styled(format!("{k:<8}"), dim), Span::styled(v, text)]);
+    let kv_styled = |k: &str, v: String, style: Style| {
+        Line::from(vec![Span::styled(format!("{k:<8}"), dim), Span::styled(v, style)])
+    };
+    let kv = |k: &str, v: String| kv_styled(k, v, text);
 
     let me_lines = match s.me() {
         Some(me) => {
@@ -170,7 +172,11 @@ pub fn draw(f: &mut Frame, app: &App) {
                 kv("biome", s.biome(me.pos).map(|b| b.def().name).unwrap_or("?").to_string()),
                 kv("facing", format!("{faced} ({})", s.facing().name())),
                 kv("build", app.build.def().name.to_string()),
-                kv("cost", build_cost(app.build)),
+                kv_styled(
+                    "cost",
+                    build_cost(app.build),
+                    if affordable(app.build, &s.inventory) { text } else { Style::new().fg(Color::Red) },
+                ),
             ]
         }
         None => me_offline_lines(s.is_offline(), s.map_center(), dim, text),
@@ -272,6 +278,11 @@ fn build_cost(tile: Tile) -> String {
     let cost: Vec<String> =
         tile.def().cost.iter().map(|(item, n)| format!("{n} {}", item.def().name)).collect();
     cost.join(", ")
+}
+
+/// Vrai si l'inventaire couvre le coût de la tuile.
+fn affordable(tile: Tile, inv: &[(Item, u16)]) -> bool {
+    tile.def().cost.iter().all(|(item, n)| inv.iter().any(|(i, have)| i == item && have >= n))
 }
 
 /// Panneau « you » sans joueur : hors ligne (dernière position connue gardée) ou pas encore entré.
@@ -876,6 +887,37 @@ mod tests {
         let s = screen_at(&app, 120, 40);
         assert!(s.contains("build") && s.contains("wall"), "{s}");
         assert!(s.contains("cost") && s.contains("1 stone"), "{s}");
+    }
+
+    #[test]
+    fn affordable_checks_every_cost_item() {
+        assert!(!affordable(Tile::Wall, &[]));
+        assert!(affordable(Tile::Wall, &[(Item::Stone, 1)]));
+        assert!(!affordable(Tile::Torch, &[(Item::Wood, 1)]));
+        assert!(affordable(Tile::Torch, &[(Item::Wood, 1), (Item::Fiber, 1)]));
+    }
+
+    /// Couleur de premier plan de la valeur de la ligne `cost` (colonne 8 après le libellé).
+    fn cost_value_fg(app: &App) -> Option<Color> {
+        let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        term.draw(|f| draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        for y in 0..buf.area.height {
+            let row: Vec<&str> = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+            if let Some(x) = row.windows(4).position(|w| w == ["c", "o", "s", "t"]) {
+                return Some(buf[(x as u16 + 8, y)].fg);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn cost_line_is_red_when_unaffordable() {
+        let mut app = app_with_me();
+        assert_eq!(cost_value_fg(&app), Some(Color::Red));
+        app.state.inventory = vec![(Item::Stone, 1)];
+        let fg = cost_value_fg(&app);
+        assert!(fg.is_some() && fg != Some(Color::Red), "{fg:?}");
     }
 
     #[test]
