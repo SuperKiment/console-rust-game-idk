@@ -67,11 +67,11 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; pêcher face à l'eau (1 chance sur 3) |
-| `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies |
+| `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) |
+| `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies ; pont (2 bois) : seulement face à l'eau peu profonde, on marche dessus |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
-| `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, panneau, torche, coffre (vide seulement), fleurs, buisson à baies, buisson nu (rien), champignon : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
+| `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, panneau, torche, coffre (vide seulement), fleurs, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau) : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
 | `PgUp`, `PgDn`, `fin` | remonter, redescendre le journal, revenir en bas |
 | `m` | carte du monde plein écran, centrée sur toi (`←↑↓→`, `wasd`, `hjkl`, `zqsd` déplacent la vue d'un chunk, `m` ou `esc` referme ; sans effet en incognito) |
@@ -85,6 +85,8 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 |---|---|
 | fleur | vache, mouton, lapin |
 | baie | poule, canard, chien, renard |
+
+Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 | poisson | chat |
 | fibre | chèvre |
 | champignon | cochon |
