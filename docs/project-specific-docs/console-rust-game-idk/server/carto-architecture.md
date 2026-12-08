@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
-| 92-113 | — Commandes de chat |
-| 114-126 | — Console de l'hôte (stdin) |
-| 127-135 | — Animaux et index de tuiles |
-| 136-150 | — Sessions et déconnexions |
-| 151-179 | Monde par chunks |
-| 180-186 | — Streaming de chunks |
-| 187-204 | IA des animaux (paramétrique) |
-| 205-212 | — Nourrir et reproduction |
-| 213-244 | Sauvegarde |
-| 245-249 | Docs liées |
+| 92-114 | — Commandes de chat |
+| 115-127 | — Console de l'hôte (stdin) |
+| 128-136 | — Animaux et index de tuiles |
+| 137-151 | — Sessions et déconnexions |
+| 152-180 | Monde par chunks |
+| 181-187 | — Streaming de chunks |
+| 188-205 | IA des animaux (paramétrique) |
+| 206-213 | — Nourrir et reproduction |
+| 214-245 | Sauvegarde |
+| 246-250 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -103,6 +103,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/sethome` | `Player.home = Some(pos)` (un seul home, écrasé) ; « Home set at x, y. » |
 | `/home` | déjà sur la tuile visée : « You are already home. » (sans home : « You are already at the spawn point. »), ni téléportation ni effet. Sinon destination = tuile du home si libre (`ai::free`), sinon 1re voisine libre (`Game::free_spot_near`) ; `teleport_player` + effet `Dust` ; « You go home. » ; aucune tuile : « Your home is blocked. ». Sans home : `world.spawn_point()` même règle, « No home set, back to spawn. » (« The spawn point is blocked. » si rien de libre) |
 | `/release` | animal sur la tuile visée (`pos.step(facing)`, `animal_at`) apprivoisé par soi : `tamed_by = None`, `staying = false`, « The X is free now. » (nom si présent, puis `name = None`) ; sinon « Face one of your animals. » |
+| `/pets` | animaux de `game.animals()` avec `tamed_by` = nom du joueur ; une ligne Info par animal, triées : « The dog — here » (distance < 2) ou « The cat — 30 tiles E, stays » (distance et `compass` comme `/who`, « , stays » si `staying`) ; aucun : « You have no animals. » |
 | `/name <nom>` | même ciblage que `/release` ; sans argument : « Usage: /name <name> » ; `clean_name` (16 caractères max), `Animal.name = Some(nom)`, effet `Heart`, « The dog is now called Rex. » (ancien `Animal::label`) |
 | `/sign <texte>` | `clean_chat` d'abord : texte vide, sinon « Usage: /sign <text> » ; tuile visée (`pos.step(facing)`) pas un `Sign` : « Face a sign. » ; sinon `World::set_sign` (tronqué à `MAX_SIGN` = 120, plus court que `MAX_CHAT` = 240), effet `Dust`, « You write on the sign. » |
 | `/give <objet> [n]` | objet = `Item::ALL` par `def().name` (casse ASCII ignorée), `n` : `u16 >= 1`, défaut 1 ; sinon « Usage: /give <item> [n] » ; objet inconnu : « Unknown item X. » ; receveur = autre joueur sur `pos.step(facing)`, sinon autre joueur sur la tuile du donneur (les joueurs se traversent), jamais le donneur ; aucun : « Face a player. » ; pile du receveur > `MAX_STACK` : « <nom>'s bag is full. » (testé avant retrait) ; `remove_items` tout ou rien, sinon « You don't have N X. » ; puis `send_inventory` aux deux et un message à chacun |
