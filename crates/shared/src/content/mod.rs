@@ -113,6 +113,13 @@ mod tests {
     }
 
     #[test]
+    fn tall_grass_breaks_into_grass_and_drops_fiber() {
+        let def = Tile::TallGrass.def();
+        assert_eq!(def.breaks_into, Some(Tile::Grass));
+        assert_eq!(def.drops, Some(Item::Fiber));
+    }
+
+    #[test]
     fn biome_rows_reference_valid_content() {
         for b in BIOMES {
             assert!(!b.tiles.is_empty(), "{} has no tiles", b.name);

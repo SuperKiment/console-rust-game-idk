@@ -1449,9 +1449,21 @@ pub(crate) mod tests {
         let mut g = Game::new(World::new(5));
         let mut rx = join_rx(&mut g, 1, "alice", now);
         g.clear_animals();
-        let logs = break_east(&mut g, &mut rx, Tile::TallGrass, now);
+        let logs = break_east(&mut g, &mut rx, Tile::Grass, now);
         assert!(g.players[&1].inventory.is_empty());
-        assert_eq!(logs, vec!["Nothing to break here (tall grass).".to_string()]);
+        assert_eq!(logs, vec!["Nothing to break here (grass).".to_string()]);
+    }
+
+    #[test]
+    fn breaking_tall_grass_gives_fiber() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        break_east(&mut g, &mut rx, Tile::TallGrass, now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Grass);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Fiber, 1)]);
     }
 
     #[test]
