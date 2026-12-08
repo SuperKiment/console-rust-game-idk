@@ -225,6 +225,12 @@ impl Game {
         (unix_ms % self.day_len.as_millis() as u64) as u32
     }
 
+    /// Vrai entre 19:00 et 05:00 à l'instant `unix_ms` (mêmes bornes que `daylight` côté client).
+    pub fn is_night(&self, unix_ms: u64) -> bool {
+        let h = self.day_ms(unix_ms) as f32 * 24.0 / self.day_len.as_millis() as f32;
+        !(5.0..19.0).contains(&h)
+    }
+
     fn time_msg(&self) -> ServerMsg {
         ServerMsg::Time { day_ms: self.day_ms(unix_ms_now()), day_len_ms: self.day_len.as_millis() as u32 }
     }
@@ -1386,6 +1392,18 @@ pub(crate) mod tests {
             }
             ref other => panic!("expected Time, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn is_night_follows_daylight_bounds() {
+        let g = Game::new(World::new(1));
+        let len = DAY_LEN.as_millis() as f64;
+        let at = |h: f64, m: f64| g.is_night((len * (h + m / 60.0) / 24.0) as u64 + 1);
+        assert!(at(4.0, 59.0));
+        assert!(!at(5.0, 0.0));
+        assert!(!at(18.0, 59.0));
+        assert!(at(19.0, 0.0));
+        assert!(at(0.0, 0.0));
     }
 
     #[test]

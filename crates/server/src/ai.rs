@@ -31,9 +31,13 @@ const BREED_RANGE: i32 = 3;
 /// Un chunk qui compte déjà autant d'animaux n'en accueille plus de nouveau-né.
 const MAX_ANIMALS_PER_CHUNK: usize = 8;
 
+/// Immobilité minimale de l'errance d'un animal sauvage la nuit (il dort).
+const SLEEP_IDLE: f32 = 0.95;
+
 /// Advances every active animal whose next step is due.
 pub fn step(game: &mut Game, now: Instant) {
     let players: Vec<(String, Pos)> = game.players.values().map(|p| (p.name.clone(), p.pos)).collect();
+    let night = game.is_night(crate::game::unix_ms_now());
     let due: Vec<EntityId> = game
         .animals()
         .values()
@@ -46,7 +50,7 @@ pub fn step(game: &mut Game, now: Instant) {
         .map(|a| a.id)
         .collect();
     for id in due {
-        act(game, id, &players, now);
+        act(game, id, &players, now, night);
     }
     breed(game, now);
 }
@@ -87,7 +91,7 @@ fn breed(game: &mut Game, now: Instant) {
     }
 }
 
-fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant) {
+fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, night: bool) {
     let a = &game.animals()[&id];
     let (pos, def) = (a.pos(), a.species.def());
     let ai = def.ai;
@@ -123,7 +127,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant) {
         {
             pos.dir_to(n)
         }
-        _ => wander(game, ai.idle),
+        _ => wander(game, wander_idle(ai.idle, night)),
     };
     if let Some(dir) = intent {
         try_step(game, id, dir);
@@ -140,6 +144,11 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant) {
     // ±25 % jitter so herds do not move in lockstep.
     let jitter = 0.75 + game.rng.below(51) as f32 / 100.0;
     game.animal_mut(id).next_step = now + Duration::from_millis((delay as f32 * jitter) as u64);
+}
+
+/// Immobilité d'errance d'un animal sauvage : au moins `SLEEP_IDLE` la nuit.
+fn wander_idle(idle: f32, night: bool) -> f32 {
+    if night { idle.max(SLEEP_IDLE) } else { idle }
 }
 
 fn wander(game: &mut Game, idle: f32) -> Option<Dir> {
@@ -413,6 +422,13 @@ mod tests {
     }
 
     #[test]
+    fn wander_idle_only_raises_idle_at_night() {
+        assert_eq!(wander_idle(0.6, false), 0.6);
+        assert_eq!(wander_idle(0.6, true), SLEEP_IDLE);
+        assert_eq!(wander_idle(0.97, true), 0.97);
+    }
+
+    #[test]
     fn staying_animal_near_owner_does_not_wander() {
         let (mut g, dog, _rx, now) = setup(Species::Dog, (1, 0));
         pet(&mut g, 1, dog, now, unix_now());
@@ -430,7 +446,7 @@ mod tests {
         // Plus loin que TELEPORT_DIST : le chien est ramené à côté de sa maîtresse.
         g.move_animal(dog, Pos::new(player.x + TELEPORT_DIST + 5, player.y));
         g.assert_animal_index();
-        act(&mut g, dog, &[("alice".to_string(), player)], now);
+        act(&mut g, dog, &[("alice".to_string(), player)], now, false);
         assert!(g.animals()[&dog].pos().dist(player) <= 1);
         g.assert_animal_index();
         run(&mut g, now, 20);
@@ -485,7 +501,7 @@ mod tests {
         for i in 0..200 {
             g.rng = crate::rng::Rng::new(i);
             g.move_animal(id, start);
-            act(&mut g, id, &players, now);
+            act(&mut g, id, &players, now, false);
             closer += (g.animals()[&id].pos().dist(bob) < start.dist(bob)) as u32;
             // pas normal ≥ 0,75 × step_ms ; une fuite le diviserait par 2
             let delay = g.animals()[&id].next_step - now;
