@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`).
 
@@ -26,6 +26,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "sethome", usage: "sethome", help: "remember this spot as your home", run: sethome },
     Command { name: "home", usage: "home", help: "teleport to your home (or spawn)", run: home },
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
+    Command { name: "pets", usage: "pets", help: "your animals, distance and direction", run: pets },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
     Command { name: "sign", usage: "sign <text>", help: "write on the sign you face", run: sign },
     Command {
@@ -238,6 +239,32 @@ fn release(game: &mut Game, conn: ConnId, _args: &str) {
     // Un animal sauvage n'a pas de nom.
     a.name = None;
     game.tell(conn, LogKind::Info, format!("{label} is free now."));
+}
+
+fn pets(game: &mut Game, conn: ConnId, _args: &str) {
+    let Some((name, me)) = game.players.get(&conn).map(|p| (p.name.clone(), p.pos)) else { return };
+    let mut lines: Vec<String> = game
+        .animals()
+        .values()
+        .filter(|a| a.tamed_by.as_deref() == Some(name.as_str()))
+        .map(|a| {
+            let pos = a.pos();
+            let place = if pos.dist(me) < 2 {
+                "here".to_string()
+            } else {
+                format!("{} tiles {}", pos.dist(me), me.compass(pos))
+            };
+            let state = if a.staying { ", stays" } else { "" };
+            format!("{} — {place}{state}", a.label())
+        })
+        .collect();
+    if lines.is_empty() {
+        return game.tell(conn, LogKind::Info, "You have no animals.");
+    }
+    lines.sort();
+    for line in lines {
+        game.tell(conn, LogKind::Info, line);
+    }
 }
 
 fn name(game: &mut Game, conn: ConnId, args: &str) {
@@ -627,6 +654,30 @@ mod tests {
         assert!(!g.animals()[&dog].staying);
         run(&mut g, 1, "release");
         assert_eq!(logs(&mut rxs[0])[0].text, "Face one of your animals.");
+    }
+
+    #[test]
+    fn pets_lists_own_animals() {
+        use idk_shared::content::Species;
+        let (mut g, mut rxs) = setup();
+        let now = Instant::now();
+        g.clear_animals();
+        let o = g.players[&1].pos;
+        let alice = || Some("alice".to_string());
+        g.insert_animal(Species::Dog, o, alice(), false, now).unwrap();
+        g.insert_animal(Species::Cat, Pos::new(o.x + 30, o.y), alice(), true, now).unwrap();
+        g.insert_animal(Species::Pig, Pos::new(o.x + 5, o.y), Some("bob smith".into()), false, now).unwrap();
+        run(&mut g, 1, "pets");
+        let texts: Vec<String> = logs(&mut rxs[0]).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["The cat — 30 tiles E, stays", "The dog — here"]);
+    }
+
+    #[test]
+    fn pets_without_animals() {
+        let (mut g, mut rxs) = setup();
+        g.clear_animals();
+        run(&mut g, 1, "pets");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You have no animals.");
     }
 
     #[test]
