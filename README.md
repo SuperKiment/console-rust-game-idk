@@ -69,9 +69,9 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
 | `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) |
 | `b` | construire la tuile choisie (mur, porte… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies ; pont (2 bois) : seulement face à l'eau peu profonde, on marche dessus |
-| `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`) |
+| `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`, coût en rouge si le sac ne suffit pas) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
-| `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, panneau, torche, coffre (vide seulement), fleurs, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau) : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
+| `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), planches, clôture, panneau, torche, coffre (vide seulement), fleurs, hautes herbes, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau) : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
 | `PgUp`, `PgDn`, `fin` | remonter, redescendre le journal, revenir en bas |
 | `m` | carte du monde plein écran, centrée sur toi (`←↑↓→`, `wasd`, `hjkl`, `zqsd` déplacent la vue d'un chunk, `m` ou `esc` referme ; sans effet en incognito) |
@@ -113,6 +113,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/sethome` | mémorise ta position actuelle comme home (un seul, écrasé à chaque appel ; conservé au redémarrage du serveur) |
 | `/home` | te téléporte à ton home (ou sur la tuile libre voisine si elle est occupée) ; sans home : point d'apparition |
 | `/release` | libère l'animal apprivoisé que tu regardes (le tien uniquement) ; caresser son animal bascule suit / reste ; il perd son nom |
+| `/pets` | tes animaux apprivoisés : distance et direction (`here` si à côté), « stays » s'il reste sur place |
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |
 | `/sign <texte>` | écrit sur le panneau que tu regardes (120 caractères max) ; se lit avec `e` |
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
