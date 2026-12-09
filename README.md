@@ -49,6 +49,7 @@ Le serveur lit des commandes sur son entrée standard. Avec docker : `docker att
 | `/say <texte>` | message `[host] <texte>` à tous les joueurs |
 | `/list` | joueurs en ligne et leur position |
 | `/kick <nom>` | déconnecte le joueur (il voit « kicked by host ») |
+| `/weather` | bascule la météo tout de suite (pluie ↔ temps clair), annoncée aux joueurs |
 
 Le `/` initial est optionnel. Sans terminal (entrée standard fermée), la console s'éteint et le serveur tourne normalement.
 
