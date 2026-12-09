@@ -75,5 +75,7 @@ content_table! {
         PineStump => TileDef { name: "pine stump", glyph: glyph('-', '⊓', "⊓ "), fg: Rgb(100, 85, 60), breaks_into: Some(Tile::Grass), regrow: Some((Tile::Pine, 600)), ..GROUND },
         Bridge => TileDef { name: "bridge", glyph: glyph('H', '╪', "╪╪"), fg: Rgb(190, 140, 90), bg: Some(Rgb(16, 40, 90)), breaks_into: Some(Tile::Water), drops: Some(Item::Wood), cost: &[(Item::Wood, 2)], ..GROUND },
         Path => TileDef { name: "path", glyph: glyph(':', '░', "░░"), fg: Rgb(170, 165, 155), bg: Some(Rgb(60, 58, 55)), breaks_into: Some(Tile::Gravel), drops: Some(Item::Stone), cost: &[(Item::Stone, 1)], ..GROUND },
+        Gate => TileDef { name: "gate", glyph: glyph('/', '╫', "╫─"), fg: Rgb(170, 120, 70), drops: Some(Item::Wood), cost: &[(Item::Wood, 2)], toggles_to: Some(Tile::OpenGate), ..OBSTACLE },
+        OpenGate => TileDef { name: "open gate", glyph: glyph('\\', '╨', "╨ "), fg: Rgb(170, 120, 70), breaks_into: Some(Tile::Grass), drops: Some(Item::Wood), toggles_to: Some(Tile::Gate), ..GROUND },
     }
 }
