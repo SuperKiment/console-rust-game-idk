@@ -378,6 +378,11 @@ impl Game {
         }
     }
 
+    /// Console `/weather` : le prochain `tick` bascule la météo (pluie ↔ temps clair) et l'annonce.
+    pub fn skip_weather(&mut self) {
+        self.next_weather = Instant::now();
+    }
+
     pub fn alloc_id(&mut self) -> EntityId {
         self.next_id += 1;
         self.next_id - 1
@@ -1363,6 +1368,24 @@ pub(crate) mod tests {
         assert!(msgs.contains(&ServerMsg::Weather(true)));
         assert!(log_texts(&msgs).contains(&"It starts raining."));
         assert!(g.next_weather > now + Duration::from_secs(10));
+    }
+
+    #[test]
+    fn skip_weather_toggles_on_next_tick() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        drain(&mut rx);
+        g.skip_weather();
+        g.tick(Instant::now());
+        let msgs = drain(&mut rx);
+        assert!(msgs.contains(&ServerMsg::Weather(true)));
+        assert!(log_texts(&msgs).contains(&"It starts raining."));
+        g.skip_weather();
+        g.tick(Instant::now());
+        let msgs = drain(&mut rx);
+        assert!(msgs.contains(&ServerMsg::Weather(false)));
+        assert!(log_texts(&msgs).contains(&"The rain stops."));
     }
 
     #[test]

@@ -70,7 +70,11 @@ pub fn console(game: &mut Game, line: &str) -> bool {
         },
         "list" => console_list(game),
         "kick" => console_kick(game, args),
-        _ => tracing::warn!("unknown console command /{name}, try /save /say /list /kick"),
+        "weather" => {
+            game.skip_weather();
+            tracing::info!("weather will change on next tick");
+        }
+        _ => tracing::warn!("unknown console command /{name}, try /save /say /list /kick /weather"),
     }
     false
 }
@@ -445,6 +449,15 @@ mod tests {
             drain(rx);
         }
         (g, rxs)
+    }
+
+    #[test]
+    fn console_weather_toggles_on_next_tick() {
+        let (mut g, mut rxs) = setup();
+        assert!(!console(&mut g, "/weather"));
+        g.tick(Instant::now());
+        let msgs = drain(&mut rxs[0]);
+        assert!(msgs.contains(&ServerMsg::Weather(true)));
     }
 
     #[test]
