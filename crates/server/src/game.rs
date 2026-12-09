@@ -488,8 +488,13 @@ impl Game {
         } else if let Some(id) = self.animal_at(target) {
             crate::ai::pet(self, conn, id, now, unix_now());
         } else if let Some(t) = self.world.tile(target).def().toggles_to {
+            let before = self.world.tile(target).def().name;
             self.set_tile(target, t);
-            let text = if t.def().walkable { "You open the door." } else { "You close the door." };
+            let text = if t.def().walkable {
+                format!("You open the {before}.")
+            } else {
+                format!("You close the {}.", t.def().name)
+            };
             self.tell(conn, LogKind::Info, text);
         } else if self.world.tile(target) == Tile::Sign {
             let text = match self.world.sign(target) {
@@ -1017,6 +1022,26 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(door), Tile::Door);
         let logs = drain(&mut rx);
         assert!(logs.iter().any(|m| format!("{m:?}").contains("You close the door.")), "{logs:?}");
+    }
+
+    #[test]
+    fn interact_toggles_gate() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        let gate = Pos::new(o.x + 1, o.y);
+        g.world.set_tile(gate, Tile::Gate);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(g.world.tile(gate), Tile::OpenGate);
+        let logs = drain(&mut rx);
+        assert!(logs.iter().any(|m| format!("{m:?}").contains("You open the gate.")), "{logs:?}");
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(g.world.tile(gate), Tile::Gate);
+        let logs = drain(&mut rx);
+        assert!(logs.iter().any(|m| format!("{m:?}").contains("You close the gate.")), "{logs:?}");
     }
 
     #[test]
