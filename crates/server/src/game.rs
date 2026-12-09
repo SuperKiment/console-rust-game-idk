@@ -516,6 +516,12 @@ impl Game {
                 format!("Chest: {}.", items.join(", "))
             };
             self.tell(conn, LogKind::Info, text);
+        } else if self.world.tile(target) == Tile::Bed {
+            // Comme /sethome : home = position du joueur (le lit est un obstacle).
+            let Some(player) = self.players.get_mut(&conn) else { return };
+            player.home = Some(player.pos);
+            let text = format!("Home set by the bed at {}, {}.", player.pos.x, player.pos.y);
+            self.tell(conn, LogKind::Info, text);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
             // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
@@ -1022,6 +1028,22 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(door), Tile::Door);
         let logs = drain(&mut rx);
         assert!(logs.iter().any(|m| format!("{m:?}").contains("You close the door.")), "{logs:?}");
+    }
+
+    #[test]
+    fn interact_with_bed_sets_home() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Bed);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(g.players[&1].home, Some(o));
+        let logs = drain(&mut rx);
+        let expected = format!("Home set by the bed at {}, {}.", o.x, o.y);
+        assert!(logs.iter().any(|m| format!("{m:?}").contains(&expected)), "{logs:?}");
     }
 
     #[test]
