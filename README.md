@@ -85,11 +85,11 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 |---|---|
 | fleur | vache, mouton, lapin |
 | baie | poule, canard, chien, renard |
-
-Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 | poisson | chat |
 | fibre | chèvre |
 | champignon | cochon |
+
+Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
 ## Météo
 
