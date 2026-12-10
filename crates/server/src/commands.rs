@@ -74,7 +74,18 @@ pub fn console(game: &mut Game, line: &str) -> bool {
             game.skip_weather();
             tracing::info!("weather will change on next tick");
         }
-        _ => tracing::warn!("unknown console command /{name}, try /save /say /list /kick /weather"),
+        "time" => match args.to_ascii_lowercase().as_str() {
+            "day" => {
+                game.set_hour(7);
+                tracing::info!("time set to 07:00");
+            }
+            "night" => {
+                game.set_hour(21);
+                tracing::info!("time set to 21:00");
+            }
+            _ => tracing::warn!("usage: /time day|night"),
+        },
+        _ => tracing::warn!("unknown console command /{name}, try /save /say /list /kick /weather /time"),
     }
     false
 }
@@ -458,6 +469,16 @@ mod tests {
         g.tick(Instant::now());
         let msgs = drain(&mut rxs[0]);
         assert!(msgs.contains(&ServerMsg::Weather(true)));
+    }
+
+    #[test]
+    fn console_time_night_sets_clock_and_notifies() {
+        let (mut g, mut rxs) = setup();
+        assert!(!console(&mut g, "/time night"));
+        assert!(g.is_night(crate::game::unix_ms_now()));
+        assert!(drain(&mut rxs[0]).iter().any(|m| matches!(m, ServerMsg::Time { .. })));
+        assert!(!console(&mut g, "/time day"));
+        assert!(!g.is_night(crate::game::unix_ms_now()));
     }
 
     #[test]

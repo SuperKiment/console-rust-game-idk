@@ -6,15 +6,15 @@
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
 | 92-114 | — Commandes de chat |
-| 115-128 | — Console de l'hôte (stdin) |
-| 129-137 | — Animaux et index de tuiles |
-| 138-152 | — Sessions et déconnexions |
-| 153-181 | Monde par chunks |
-| 182-188 | — Streaming de chunks |
-| 189-206 | IA des animaux (paramétrique) |
-| 207-214 | — Nourrir et reproduction |
-| 215-246 | Sauvegarde |
-| 247-251 | Docs liées |
+| 115-129 | — Console de l'hôte (stdin) |
+| 130-138 | — Animaux et index de tuiles |
+| 139-153 | — Sessions et déconnexions |
+| 154-182 | Monde par chunks |
+| 183-189 | — Streaming de chunks |
+| 190-207 | IA des animaux (paramétrique) |
+| 208-215 | — Nourrir et reproduction |
+| 216-247 | Sauvegarde |
+| 248-252 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -116,7 +116,7 @@ Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Us
 
 `run` lance `read_console` : un thread `std` détaché lit `std::io::stdin()` ligne par ligne et pousse `Event::Console(ligne)` dans le même canal d'événements que les connexions. Fin de l'entrée ou erreur (docker sans tty) : le thread s'arrête sans log. Pas `tokio::io::stdin()` : sa lecture bloquante ne s'annule pas et ferait attendre l'arrêt du runtime (Ctrl-C, fin des tests) jusqu'au prochain Entrée ; le thread détaché meurt avec le processus. Dans docker, `stdin_open` et `tty` du service `server` permettent `docker attach` (détacher : Ctrl-P Ctrl-Q).
 
-`run` intercepte `Event::Console` : `commands::console(game, ligne)` traite la ligne et renvoie `true` pour `/save`, auquel cas `run` appelle `save_in_background(.., manual = true)` (même écriture asynchrone que l'autosave, mais sans toucher au compteur ni à la rotation des backups ; journal « world saved »). Passer par `Game::event` ignore `/save` (pas d'accès disque dans `Game`). Table à part de `COMMANDS` : jamais accessible aux joueurs. Le `/` initial est optionnel, le nom de commande insensible à la casse, la ligne vide ignorée ; commande inconnue : `warn` « unknown console command /x, try /save /say /list /kick /weather ». Les réponses vont dans le journal du serveur (`tracing`), pas aux joueurs.
+`run` intercepte `Event::Console` : `commands::console(game, ligne)` traite la ligne et renvoie `true` pour `/save`, auquel cas `run` appelle `save_in_background(.., manual = true)` (même écriture asynchrone que l'autosave, mais sans toucher au compteur ni à la rotation des backups ; journal « world saved »). Passer par `Game::event` ignore `/save` (pas d'accès disque dans `Game`). Table à part de `COMMANDS` : jamais accessible aux joueurs. Le `/` initial est optionnel, le nom de commande insensible à la casse, la ligne vide ignorée ; commande inconnue : `warn` « unknown console command /x, try /save /say /list /kick /weather /time ». Les réponses vont dans le journal du serveur (`tracing`), pas aux joueurs.
 
 | Commande | Effet |
 |---|---|
@@ -125,6 +125,7 @@ Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Us
 | `/list` | une ligne `info` par joueur en ligne, triée : `nom x,y` ; « no player online » |
 | `/kick <nom>` | nom = tout l'argument, casse ASCII ignorée (comme `/tp`) ; `Rejected("kicked by host")` puis `Game::leave` (la chute du `tx` ferme la connexion, le joueur passe dans `offline`) ; inconnu : `warn` « no player named X online » |
 | `/weather` | `Game::skip_weather` met `next_weather` à maintenant : le prochain `tick` bascule `raining`, diffuse `ServerMsg::Weather` et annonce « It starts raining. » / « The rain stops. », puis tire la durée de l'épisode suivant ; `info` « weather will change on next tick » |
+| `/time day\|night` | `Game::set_hour(7)` ou `set_hour(21)` : règle `Game.time_offset_ms` (non sauvegardé, 0 au démarrage) pour que `day_ms(maintenant)` vaille `heure * day_len / 24`, puis diffuse `ServerMsg::Time` tout de suite ; `info` « time set to 07:00 » / « time set to 21:00 », autre argument : `warn` « usage: /time day\|night » |
 
 ### Animaux et index de tuiles
 
