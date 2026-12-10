@@ -113,7 +113,7 @@ content_table! {
         Fox => SpeciesDef {
             name: "fox", glyph: glyph('v', 'v', "🦊"), fg: Rgb(225, 120, 50),
             ai: Ai { step_ms: 300, idle: 0.5, flee_radius: 6, sound_chance: 0.005, ..AI },
-            sounds: &["Yip!", "A fox barks in the distance."],
+            sounds: &["Yip!", "Ack-ack-ack!"],
             pet: &["The fox sniffs your hand warily.", "The fox lets you touch it, then darts back."],
             food: Item::Berry,
         },
@@ -146,6 +146,17 @@ mod tests {
                 s.name,
                 s.food
             );
+        }
+    }
+
+    #[test]
+    fn species_sounds_are_short_cries() {
+        // `ai.rs` formate « The {name} goes "{sound}" » : un son doit être un cri court.
+        for s in SPECIES.iter() {
+            for sound in s.sounds {
+                assert!(sound.chars().count() <= 20, "{} : son trop long {sound:?}", s.name);
+                assert!(!sound.to_lowercase().contains(s.name), "{} : son contient le nom {sound:?}", s.name);
+            }
         }
     }
 }
