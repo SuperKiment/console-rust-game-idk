@@ -119,6 +119,8 @@ pub struct Player {
     pub inventory: Inventory,
     /// Position mémorisée par `/sethome`.
     pub home: Option<Pos>,
+    /// Dernier joueur qui t'a envoyé un `/msg`, pour `/r` (non sauvegardé).
+    pub last_msg_from: Option<String>,
     tx: Sender<ServerMsg>,
     /// Passe à vrai quand la file d'envoi est pleine ; `tick` déconnecte alors le joueur.
     overflow: Cell<bool>,
@@ -343,6 +345,7 @@ impl Game {
             facing,
             inventory,
             home,
+            last_msg_from: None,
             tx,
             overflow: Cell::new(false),
             sent: HashSet::new(),
