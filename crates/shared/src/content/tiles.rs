@@ -78,5 +78,6 @@ content_table! {
         Gate => TileDef { name: "gate", glyph: glyph('/', '╫', "╫─"), fg: Rgb(170, 120, 70), drops: Some(Item::Wood), cost: &[(Item::Wood, 2)], toggles_to: Some(Tile::OpenGate), ..OBSTACLE },
         OpenGate => TileDef { name: "open gate", glyph: glyph('\\', '╨', "╨ "), fg: Rgb(170, 120, 70), breaks_into: Some(Tile::Grass), drops: Some(Item::Wood), toggles_to: Some(Tile::Gate), ..GROUND },
         Bed => TileDef { name: "bed", glyph: glyph('b', 'Ш', "🛏"), fg: Rgb(200, 80, 80), drops: Some(Item::Wood), cost: &[(Item::Wood, 2), (Item::Fiber, 2)], ..OBSTACLE },
+        Campfire => TileDef { name: "campfire", glyph: glyph('W', 'Ж', "ЖЖ"), fg: Rgb(255, 140, 50), drops: Some(Item::Stone), cost: &[(Item::Wood, 3), (Item::Stone, 2)], light: 8, ..OBSTACLE },
     }
 }
