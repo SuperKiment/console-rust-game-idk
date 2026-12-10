@@ -22,6 +22,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "who", usage: "who", help: "players online, distance and direction", run: who },
     Command { name: "me", usage: "me <action>", help: "describe an action to everyone", run: me },
     Command { name: "msg", usage: "msg <name> <text>", help: "private message", run: msg },
+    Command { name: "r", usage: "r <text>", help: "reply to your last private message", run: reply },
     Command { name: "tp", usage: "tp <name>", help: "teleport next to a player", run: tp },
     Command { name: "sethome", usage: "sethome", help: "remember this spot as your home", run: sethome },
     Command { name: "home", usage: "home", help: "teleport to your home (or spawn)", run: home },
@@ -183,7 +184,20 @@ fn msg(game: &mut Game, conn: ConnId, args: &str) {
     game.tell(conn, kind.clone(), text);
     if to_conn != conn {
         game.tell(to_conn, kind, text);
+        if let Some(p) = game.players.get_mut(&to_conn) {
+            p.last_msg_from = Some(from);
+        }
     }
+}
+
+fn reply(game: &mut Game, conn: ConnId, args: &str) {
+    if args.is_empty() {
+        return usage(game, conn, "r");
+    }
+    let Some(name) = game.players.get(&conn).and_then(|p| p.last_msg_from.clone()) else {
+        return game.tell(conn, LogKind::Info, "Nobody sent you a private message.");
+    };
+    msg(game, conn, &format!("{name} {args}"));
 }
 
 fn tp(game: &mut Game, conn: ConnId, args: &str) {
@@ -537,6 +551,25 @@ mod tests {
         run(&mut g, 1, "msg carol");
         assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /msg <name> <text>");
         assert!(logs(&mut rxs[2]).is_empty());
+    }
+
+    #[test]
+    fn reply_to_last_private_message() {
+        let (mut g, mut rxs) = setup();
+        run(&mut g, 1, "msg bob smith hi");
+        drain(&mut rxs[0]);
+        drain(&mut rxs[1]);
+        run(&mut g, 2, "r yo");
+        let l = logs(&mut rxs[0]);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].text, "yo");
+        assert!(matches!(&l[0].kind, LogKind::Chat { from } if from == "bob smith -> alice"));
+        assert_eq!(logs(&mut rxs[1]).len(), 1);
+
+        run(&mut g, 3, "r x");
+        assert_eq!(logs(&mut rxs[2])[0].text, "Nobody sent you a private message.");
+        run(&mut g, 2, "r");
+        assert_eq!(logs(&mut rxs[1])[0].text, "Usage: /r <text>");
     }
 
     #[test]

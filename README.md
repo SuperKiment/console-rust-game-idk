@@ -111,6 +111,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/who` | joueurs en ligne, distance et direction (N, NE, E…) |
 | `/me <action>` | action visible de tous : `* alice <action>` |
 | `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) |
+| `/r <texte>` | répond au dernier joueur qui t'a envoyé un `/msg` |
 | `/tp <nom>` | te téléporte à côté du joueur (nom entier, casse ignorée ; refusé si aucune tuile libre autour) |
 | `/sethome` | mémorise ta position actuelle comme home (un seul, écrasé à chaque appel ; conservé au redémarrage du serveur) ; `e` face à un lit fait de même |
 | `/home` | te téléporte à ton home (ou sur la tuile libre voisine si elle est occupée) ; sans home : point d'apparition |
