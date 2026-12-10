@@ -194,6 +194,8 @@ pub struct Game {
     next_weather: Instant,
     /// Durée d'un jour du monde. Non sauvegardé : option du serveur (`--day-length`).
     pub day_len: Duration,
+    /// Décalage de l'horloge du monde en ms (`/time`). Non sauvegardé : 0 au démarrage.
+    time_offset_ms: u64,
     /// Prochain renvoi de `ServerMsg::Time` à tous.
     next_time: Instant,
 }
@@ -215,14 +217,25 @@ impl Game {
             raining: false,
             next_weather,
             day_len: DAY_LEN,
+            time_offset_ms: 0,
             next_time: Instant::now() + TIME_EVERY,
         }
     }
 
-    /// Millisecondes écoulées depuis minuit à l'instant `unix_ms` (ms Unix) : horloge Unix modulo la
-    /// durée du jour, donc sans état ni sauvegarde, identique pour tous et après un redémarrage.
+    /// Millisecondes écoulées depuis minuit à l'instant `unix_ms` (ms Unix) : horloge Unix décalée de
+    /// `time_offset_ms` (0 sauf après `/time`) modulo la durée du jour, identique pour tous.
     pub fn day_ms(&self, unix_ms: u64) -> u32 {
-        (unix_ms % self.day_len.as_millis() as u64) as u32
+        ((unix_ms + self.time_offset_ms) % self.day_len.as_millis() as u64) as u32
+    }
+
+    /// Règle l'heure du monde sur `hour`:00 (décalage de l'horloge, non sauvegardé) et l'envoie à tous.
+    pub fn set_hour(&mut self, hour: u32) {
+        let len = self.day_len.as_millis() as u64;
+        let target = u64::from(hour) * len / 24;
+        self.time_offset_ms = 0;
+        let current = u64::from(self.day_ms(unix_ms_now()));
+        self.time_offset_ms = (target + len - current) % len;
+        self.broadcast(self.time_msg());
     }
 
     /// Vrai entre 19:00 et 05:00 à l'instant `unix_ms` (mêmes bornes que `daylight` côté client).
@@ -1483,6 +1496,27 @@ pub(crate) mod tests {
         assert_eq!(g.day_ms(0), 0);
         assert_eq!(g.day_ms(len + 5), 5);
         assert_eq!(g.day_ms(len - 1), (len - 1) as u32);
+    }
+
+    #[test]
+    fn set_hour_shifts_clock_and_notifies_players() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        drain(&mut rx);
+        let len = DAY_LEN.as_millis() as u32;
+        g.set_hour(21);
+        assert!(g.is_night(unix_ms_now()));
+        let msgs = drain(&mut rx);
+        let ServerMsg::Time { day_ms, .. } =
+            msgs.iter().find(|m| matches!(m, ServerMsg::Time { .. })).expect("Time sent")
+        else {
+            unreachable!()
+        };
+        let expected = len / 24 * 21;
+        assert!(day_ms.abs_diff(expected) < 5000, "{day_ms} vs {expected}");
+        g.set_hour(7);
+        assert!(!g.is_night(unix_ms_now()));
     }
 
     #[test]
