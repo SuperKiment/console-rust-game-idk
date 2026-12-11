@@ -6,7 +6,7 @@ use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
 use idk_shared::protocol::{LogKind, ServerMsg};
 
-use crate::game::{ConnId, Game, Inventory, MAX_STACK, clean_chat, remove_items, unix_now};
+use crate::game::{ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, clean_chat, remove_items, unix_now};
 
 pub struct Command {
     pub name: &'static str,
@@ -228,18 +228,36 @@ fn me(game: &mut Game, conn: ConnId, args: &str) {
     game.broadcast_log(LogKind::Info, format!("* {name} {args}"));
 }
 
+/// Les noms peuvent contenir des espaces : le plus long nom (casse ASCII ignorée) suivi d'un espace dans `args`.
+fn longest_name_prefix<'a>(names: impl Iterator<Item = &'a str>, args: &str) -> Option<&'a str> {
+    names
+        .filter(|n| {
+            args.get(..n.len()).is_some_and(|h| h.eq_ignore_ascii_case(n)) && args[n.len()..].starts_with(' ')
+        })
+        .max_by_key(|n| n.len())
+}
+
 fn msg(game: &mut Game, conn: ConnId, args: &str) {
     let Some(from) = game.players.get(&conn).map(|p| p.name.clone()) else { return };
-    // Les noms peuvent contenir des espaces : on prend le plus long nom en ligne suivi d'un espace.
-    let target = game
-        .players
-        .iter()
-        .filter(|(_, p)| {
-            let n = p.name.len();
-            args.get(..n).is_some_and(|h| h.eq_ignore_ascii_case(&p.name)) && args[n..].starts_with(' ')
-        })
-        .max_by_key(|(_, p)| p.name.len());
-    let Some((&to_conn, to)) = target else {
+    let online = longest_name_prefix(game.players.values().map(|p| p.name.as_str()), args).map(str::to_owned);
+    let Some(to_name) = online else {
+        // Hors ligne : le message est remis à sa prochaine connexion.
+        let offline = longest_name_prefix(game.offline.keys().map(String::as_str), args).map(str::to_owned);
+        if let Some(to_name) = offline {
+            let text = args[to_name.len()..].trim();
+            if !text.is_empty() {
+                let queue = game.mail.entry(to_name.clone()).or_default();
+                queue.push((from, text.to_owned()));
+                if queue.len() > MAX_MAIL {
+                    queue.remove(0);
+                }
+                return game.tell(
+                    conn,
+                    LogKind::Info,
+                    format!("{to_name} is offline, they will get your message when they join."),
+                );
+            }
+        }
         // Un seul mot (ou rien) : arguments manquants ; sinon le nom donné n'existe pas.
         return match args.split_once(char::is_whitespace) {
             Some((name, text)) if !text.trim().is_empty() => {
@@ -248,11 +266,12 @@ fn msg(game: &mut Game, conn: ConnId, args: &str) {
             _ => usage(game, conn, "msg"),
         };
     };
-    let text = args[to.name.len()..].trim();
+    let Some(to_conn) = game.conn_of(&to_name) else { return };
+    let text = args[to_name.len()..].trim();
     if text.is_empty() {
         return usage(game, conn, "msg");
     }
-    let kind = LogKind::Chat { from: format!("{from} -> {}", to.name) };
+    let kind = LogKind::Chat { from: format!("{from} -> {to_name}") };
     game.tell(conn, kind.clone(), text);
     if to_conn != conn {
         game.tell(to_conn, kind, text);
@@ -661,6 +680,47 @@ mod tests {
         run(&mut g, 1, "msg carol");
         assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /msg <name> <text>");
         assert!(logs(&mut rxs[2]).is_empty());
+    }
+
+    #[test]
+    fn msg_to_offline_player_is_delivered_on_join() {
+        let (mut g, mut rxs) = setup();
+        g.leave(2);
+        drain(&mut rxs[0]);
+        run(&mut g, 1, "msg bob smith hi");
+        let l = logs(&mut rxs[0]);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].text, "bob smith is offline, they will get your message when they join.");
+
+        let mut bob = join_rx(&mut g, 2, "bob smith", Instant::now());
+        let l = logs(&mut bob);
+        let pos = l.iter().position(|x| x.text == "While you were away:").expect("header");
+        assert_eq!(l[pos + 1].text, "hi");
+        assert!(matches!(&l[pos + 1].kind, LogKind::Chat { from } if from == "alice -> bob smith"));
+        assert!(g.mail.is_empty());
+
+        drain(&mut rxs[0]);
+        run(&mut g, 2, "r yo");
+        assert_eq!(logs(&mut rxs[0])[0].text, "yo");
+    }
+
+    #[test]
+    fn offline_mail_is_capped_and_unknown_names_refused() {
+        let (mut g, mut rxs) = setup();
+        g.leave(2);
+        for i in 0..=MAX_MAIL {
+            run(&mut g, 1, &format!("msg bob smith m{i}"));
+        }
+        assert_eq!(g.mail["bob smith"].len(), MAX_MAIL);
+        let mut bob = join_rx(&mut g, 2, "bob smith", Instant::now());
+        let texts: Vec<String> = logs(&mut bob).into_iter().map(|l| l.text).collect();
+        assert!(!texts.contains(&"m0".to_string()), "le plus ancien est perdu");
+        assert!(texts.contains(&format!("m{MAX_MAIL}")));
+        assert_eq!(texts.iter().filter(|t| t.starts_with('m')).count(), MAX_MAIL);
+
+        drain(&mut rxs[0]);
+        run(&mut g, 1, "msg nobody hi");
+        assert_eq!(logs(&mut rxs[0])[0].text, "No player named nobody online.");
     }
 
     #[test]

@@ -63,6 +63,8 @@ pub fn unix_ms_now() -> u64 {
 
 /// Taille maximale d'une pile d'objets. Au-delà, l'objet est perdu.
 pub const MAX_STACK: u16 = 999;
+/// Messages en attente par joueur hors ligne ; au-delà, le plus ancien est retiré.
+pub const MAX_MAIL: usize = 20;
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
@@ -183,6 +185,9 @@ pub struct Game {
     animal_index: HashMap<Pos, EntityId>,
     /// Last known place, bag, home and departure time (Unix seconds) of players who are not connected, by name.
     pub offline: HashMap<String, (Pos, Dir, Inventory, Option<Pos>, u64)>,
+    /// Messages privés pour les joueurs hors ligne : clé = nom exact de `offline`, valeur = (expéditeur, texte)
+    /// dans l'ordre d'envoi, au plus [`MAX_MAIL`]. Non sauvegardé : perdu au redémarrage.
+    pub mail: HashMap<String, Vec<(String, String)>>,
     pub next_id: EntityId,
     pub rng: Rng,
     /// Repousses en attente : échéance et tuile (voir `TileDef::regrow`). Non sauvegardé :
@@ -212,6 +217,7 @@ impl Game {
             animals: HashMap::new(),
             animal_index: HashMap::new(),
             offline: HashMap::new(),
+            mail: HashMap::new(),
             next_id: 1,
             rng,
             regrow: Vec::new(),
@@ -365,6 +371,16 @@ impl Game {
         }
         self.broadcast_online();
         self.stream_chunks(conn, now);
+        // Courrier reçu hors ligne (même clé exacte que `offline`).
+        if let Some(mail) = self.mail.remove(&name) {
+            self.tell(conn, LogKind::Info, "While you were away:");
+            for (from, text) in &mail {
+                self.tell(conn, LogKind::Chat { from: format!("{from} -> {name}") }, text.as_str());
+            }
+            if let (Some((last, _)), Some(p)) = (mail.last(), self.players.get_mut(&conn)) {
+                p.last_msg_from = Some(last.clone());
+            }
+        }
     }
 
     /// `pos` si la tuile est praticable dans le monde courant, sinon la plus proche (anneaux carrés croissants).
