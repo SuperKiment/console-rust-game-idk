@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`).
 
@@ -6,7 +6,7 @@ use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
 use idk_shared::protocol::{LogKind, ServerMsg};
 
-use crate::game::{ConnId, Game, Inventory, MAX_STACK, clean_chat, remove_items};
+use crate::game::{ConnId, Game, Inventory, MAX_STACK, clean_chat, remove_items, unix_now};
 
 pub struct Command {
     pub name: &'static str,
@@ -20,6 +20,7 @@ pub struct Command {
 pub const COMMANDS: &[Command] = &[
     Command { name: "help", usage: "help", help: "list the commands", run: help },
     Command { name: "who", usage: "who", help: "players online, distance and direction", run: who },
+    Command { name: "seen", usage: "seen <name>", help: "when a player was last online", run: seen },
     Command { name: "me", usage: "me <action>", help: "describe an action to everyone", run: me },
     Command { name: "msg", usage: "msg <name> <text>", help: "private message", run: msg },
     Command { name: "r", usage: "r <text>", help: "reply to your last private message", run: reply },
@@ -145,6 +146,40 @@ fn who(game: &mut Game, conn: ConnId, _args: &str) {
     lines.sort();
     for (_, line) in lines {
         game.tell(conn, LogKind::Info, line);
+    }
+}
+
+fn seen(game: &mut Game, conn: ConnId, args: &str) {
+    if args.is_empty() {
+        return usage(game, conn, "seen");
+    }
+    // Tout l'argument est le nom (qui peut contenir des espaces), casse ASCII ignorée.
+    let text = if let Some(p) = game.players.values().find(|p| p.name.eq_ignore_ascii_case(args)) {
+        format!("{} is online.", p.name)
+    } else if let Some((name, left)) =
+        game.offline.iter().find(|(n, _)| n.eq_ignore_ascii_case(args)).map(|(n, v)| (n, v.4))
+    {
+        let secs = unix_now().saturating_sub(left);
+        if secs < 60 {
+            format!("{name} left just now.")
+        } else {
+            format!("{name} was last seen {} ago.", ago(secs))
+        }
+    } else {
+        format!("Nobody named {args} has played here.")
+    };
+    game.tell(conn, LogKind::Info, text);
+}
+
+/// Durée lisible (appelant : 60 s et plus) : minutes sous 1 h, heures sous 1 jour, sinon jours.
+fn ago(secs: u64) -> String {
+    match secs {
+        0..3600 => format!("{} min", secs / 60),
+        3600..86400 => format!("{} h", secs / 3600),
+        _ => match secs / 86400 {
+            1 => "1 day".to_string(),
+            d => format!("{d} days"),
+        },
     }
 }
 
@@ -856,6 +891,40 @@ mod tests {
         run(&mut g, 1, "release");
         assert_eq!(logs(&mut rxs[0])[0].text, "Face one of your animals.");
         assert_eq!(g.animals()[&dog].tamed_by.as_deref(), Some("carol"));
+    }
+
+    #[test]
+    fn ago_formats_units() {
+        for (secs, want) in [
+            (59, "0 min"),
+            (60, "1 min"),
+            (3599, "59 min"),
+            (3600, "1 h"),
+            (86399, "23 h"),
+            (86400, "1 day"),
+            (172800, "2 days"),
+        ] {
+            assert_eq!(ago(secs), want, "{secs}");
+        }
+    }
+
+    #[test]
+    fn seen_online_offline_unknown_and_usage() {
+        let (mut g, mut rxs) = setup();
+        let mut first = |g: &mut Game, line: &str| {
+            run(g, 1, line);
+            logs(&mut rxs[0])[0].text.clone()
+        };
+        assert_eq!(first(&mut g, "seen BOB smith"), "bob smith is online.");
+        let p = &g.players[&3];
+        let (pos, dir, inv, home) = (p.pos, p.facing, p.inventory.clone(), p.home);
+        g.offline.insert("dave".into(), (pos, dir, inv.clone(), home, unix_now() - 7200));
+        assert_eq!(first(&mut g, "seen dave"), "dave was last seen 2 h ago.");
+        assert_eq!(first(&mut g, "seen DAVE"), "dave was last seen 2 h ago.");
+        g.offline.insert("dave".into(), (pos, dir, inv, home, unix_now()));
+        assert_eq!(first(&mut g, "seen dave"), "dave left just now.");
+        assert_eq!(first(&mut g, "seen zed"), "Nobody named zed has played here.");
+        assert_eq!(first(&mut g, "seen"), "Usage: /seen <name>");
     }
 
     #[test]

@@ -109,6 +109,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 |---|---|
 | `/help` | liste les commandes |
 | `/who` | joueurs en ligne, distance et direction (N, NE, E…) |
+| `/seen <nom>` | en ligne, ou depuis combien de temps un joueur est parti |
 | `/me <action>` | action visible de tous : `* alice <action>` |
 | `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) |
 | `/r <texte>` | répond au dernier joueur qui t'a envoyé un `/msg` |
