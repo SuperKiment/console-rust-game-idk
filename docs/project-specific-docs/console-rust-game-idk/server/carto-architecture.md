@@ -8,13 +8,13 @@
 | 92-116 | — Commandes de chat |
 | 117-132 | — Console de l'hôte (stdin) |
 | 133-141 | — Animaux et index de tuiles |
-| 142-156 | — Sessions et déconnexions |
-| 157-185 | Monde par chunks |
-| 186-192 | — Streaming de chunks |
-| 193-210 | IA des animaux (paramétrique) |
-| 211-218 | — Nourrir et reproduction |
-| 219-250 | Sauvegarde |
-| 251-255 | Docs liées |
+| 142-157 | — Sessions et déconnexions |
+| 158-186 | Monde par chunks |
+| 187-193 | — Streaming de chunks |
+| 194-211 | IA des animaux (paramétrique) |
+| 212-219 | — Nourrir et reproduction |
+| 220-251 | Sauvegarde |
+| 252-256 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -99,8 +99,8 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/who` | une ligne `Info` par joueur en ligne, triée par nom : distance (`Pos::dist`) et secteur (`Pos::compass`, 8 directions, `here` sous 2 tuiles) |
 | `/seen <nom>` | nom exact (espaces permis, casse ASCII ignorée) : en ligne → « X is online. » ; dans `game.offline` → « X was last seen 2 h ago. » (`ago` : min, h, days ; moins de 60 s : « X left just now. ») ; inconnu → « Nobody named X has played here. » |
 | `/me <action>` | `Info` à tous : `* alice <action>` |
-| `/msg <nom> <texte>` | `Chat { from: "alice -> bob" }` à l'expéditeur et au destinataire (une copie si message à soi-même) ; le destinataire est le plus long nom en ligne suivi d'un espace, casse ASCII ignorée (les noms peuvent en contenir) ; mémorise l'expéditeur dans `Player::last_msg_from` du destinataire (non sauvegardé) |
-| `/r <texte>` | répond au dernier expéditeur de `/msg` (`last_msg_from`) en rappelant `msg` avec `"<nom> <texte>"` ; « Nobody sent you a private message. » si `None`, « No player named X online. » s'il est parti |
+| `/msg <nom> <texte>` | `Chat { from: "alice -> bob" }` à l'expéditeur et au destinataire (une copie si message à soi-même) ; le destinataire est le plus long nom en ligne suivi d'un espace, casse ASCII ignorée (les noms peuvent en contenir) ; mémorise l'expéditeur dans `Player::last_msg_from` du destinataire (non sauvegardé) ; si personne en ligne ne correspond, même recherche parmi les clés de `Game.offline` : le message est empilé dans `Game.mail` (au plus `MAX_MAIL` = 20 par joueur, le plus ancien est retiré, non sauvegardé) et l'expéditeur reçoit « <Nom> is offline, they will get your message when they join. » |
+| `/r <texte>` | répond au dernier expéditeur de `/msg` (`last_msg_from`) en rappelant `msg` avec `"<nom> <texte>"` ; « Nobody sent you a private message. » si `None`, « No player named X online. » si X est inconnu ; s'il est parti, le message passe par le courrier hors ligne de `msg` |
 | `/tp <nom>` | nom = tout l'argument (espaces permis), casse ASCII ignorée ; place le joueur sur la 1re tuile voisine libre de la cible (`Game::free_spot_near`, même règle que le retour des animaux apprivoisés), annule `pending_move`, effet `Dust`, log Info aux deux ; refus : « No player named X online. », « You are already here. », « No room next to X. ». Chunks et position suivent au tick suivant |
 | `/sethome` | `Player.home = Some(pos)` (un seul home, écrasé) ; « Home set at x, y. » (`Interact` face à un `Bed` fait de même) |
 | `/home` | déjà sur la tuile visée : « You are already home. » (sans home : « You are already at the spawn point. »), ni téléportation ni effet. Sinon destination = tuile du home si libre (`ai::free`), sinon 1re voisine libre (`Game::free_spot_near`) ; `teleport_player` + effet `Dust` ; « You go home. » ; aucune tuile : « Your home is blocked. ». Sans home : `world.spawn_point()` même règle, « No home set, back to spawn. » (« The spawn point is blocked. » si rien de libre) |
@@ -151,6 +151,7 @@ Côté `Game` :
 
 - Envoi par `Player::send` (`try_send`). File pleine : drapeau `overflow`, déconnexion au tick suivant. File fermée : rien, le `Leave` de la tâche réseau arrive de lui-même.
 - `join` avec un nom déjà connecté **remplace** la session : l'ancien joueur est retiré de `players` (son `tx` est lâché, ce qui ferme sa connexion), il reçoit `Rejected("name <nom> used by a new connection")` en dernier message, et la nouvelle connexion reprend `id`, position, orientation, inventaire et home (journal système « <nom> reconnected. » au lieu de « joined the world. »). Pas de passage par `offline`. Un nom qui ne diffère d'un joueur en ligne que par la casse ASCII (`Bob` vs `bob`) est refusé : la nouvelle connexion reçoit `Rejected("name <autre> is already online")` et n'est pas insérée. Les animaux apprivoisés sont liés au nom : rien à migrer.
+- Fin de `join` : si `Game.mail` contient des messages pour ce nom (clé exacte, la même que `offline`), ils sont remis (« While you were away: » puis un `Chat { from: "<exp> -> <nom>" }` par message), `last_msg_from` = dernier expéditeur (pour `/r`), et l'entrée est retirée.
 - Le `Leave` tardif de l'ancienne `ConnId` ne trouve plus de joueur : sans effet, il n'écrase ni le nouveau joueur ni `offline`.
 - Nom nettoyé par `clean_name` (shared) (contrôles et caractères de format Unicode invisibles filtrés via `is_hidden_char`, `trim`, 16 caractères) ; plus de suffixe numérique.
 
