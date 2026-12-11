@@ -103,7 +103,7 @@ Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 2
 
 ## Commandes de chat
 
-Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/me`, `/msg` et `/tp`) :
+Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/me`, `/msg`, `/r` et `/tp`, et `/give` qui prévient aussi le receveur) :
 
 | Commande | Effet |
 |---|---|
