@@ -1,6 +1,6 @@
 //! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
-//! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`).
+//! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`).
 
 use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
@@ -72,6 +72,7 @@ pub fn console(game: &mut Game, line: &str) -> bool {
         },
         "list" => console_list(game),
         "kick" => console_kick(game, args),
+        "give" => console_give(game, args),
         "weather" => {
             game.skip_weather();
             tracing::info!("weather will change on next tick");
@@ -87,7 +88,9 @@ pub fn console(game: &mut Game, line: &str) -> bool {
             }
             _ => tracing::warn!("usage: /time day|night"),
         },
-        _ => tracing::warn!("unknown console command /{name}, try /save /say /list /kick /weather /time"),
+        _ => {
+            tracing::warn!("unknown console command /{name}, try /save /say /list /kick /weather /time /give")
+        }
     }
     false
 }
@@ -114,6 +117,40 @@ fn console_kick(game: &mut Game, name: &str) {
     p.send(ServerMsg::Rejected("kicked by host".into()));
     // La chute du `tx` (retrait de `players`) ferme la connexion ; le `Leave` tardif de la tâche réseau est sans effet.
     game.leave(conn);
+}
+
+/// `/give <nom> <objet> [n]` : analyse depuis la droite (le nom peut contenir des espaces).
+fn console_give(game: &mut Game, args: &str) {
+    const USAGE: &str = "usage: /give <name> <item> [n]";
+    let (rest, last) = args.rsplit_once(char::is_whitespace).unwrap_or(("", args));
+    // `n` peut dépasser u16 : on le lit en u32 pour que « pile pleine » le refuse proprement.
+    let (rest, word, n) = match last.parse::<u32>() {
+        Ok(n) if n >= 1 => match rest.trim_end().rsplit_once(char::is_whitespace) {
+            Some((name, word)) => (name, word, n),
+            None => return tracing::warn!("{USAGE}"),
+        },
+        _ => (rest, last, 1),
+    };
+    let name = rest.trim();
+    if name.is_empty() || word.is_empty() {
+        return tracing::warn!("{USAGE}");
+    }
+    let Some(&item) = Item::ALL.iter().find(|i| i.def().name.eq_ignore_ascii_case(word)) else {
+        return tracing::warn!("unknown item {word}");
+    };
+    let Some((&conn, p)) = game.players.iter().find(|(_, p)| p.name.eq_ignore_ascii_case(name)) else {
+        return tracing::warn!("no player named {name} online");
+    };
+    let held = u32::from(count_of(&p.inventory, item));
+    if held.saturating_add(n) > u32::from(MAX_STACK) {
+        return tracing::warn!("{}'s bag is full", p.name);
+    }
+    let (player_name, item_name) = (p.name.clone(), item.def().name);
+    let n = n as u16; // <= MAX_STACK vérifié ci-dessus
+    add_items(&mut game.players.get_mut(&conn).expect("player found above").inventory, item, n);
+    game.send_inventory(conn);
+    game.tell(conn, LogKind::Info, format!("The host gives you {n} {item_name}."));
+    tracing::info!("gave {n} {item_name} to {player_name}");
 }
 
 fn usage(game: &Game, conn: ConnId, name: &str) {
@@ -528,6 +565,44 @@ mod tests {
         assert!(drain(&mut rxs[0]).iter().any(|m| matches!(m, ServerMsg::Time { .. })));
         assert!(!console(&mut g, "/time day"));
         assert!(!g.is_night(crate::game::unix_ms_now()));
+    }
+
+    #[test]
+    fn console_give_adds_items_and_notifies() {
+        let (mut g, mut rxs) = setup();
+        assert!(!console(&mut g, "/give alice wood 3"));
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 3)]);
+        let msgs = drain(&mut rxs[0]);
+        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Inventory(_))));
+        assert!(
+            msgs.iter().any(|m| matches!(m, ServerMsg::Log(l) if l.text == "The host gives you 3 wood."))
+        );
+        // Nom à espace, n par défaut = 1, casse ignorée.
+        console(&mut g, "give BOB smith STONE");
+        assert_eq!(g.players[&2].inventory, vec![(Item::Stone, 1)]);
+        assert_eq!(logs(&mut rxs[1])[0].text, "The host gives you 1 stone.");
+    }
+
+    #[test]
+    fn console_give_refuses_bad_input() {
+        let (mut g, mut rxs) = setup();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wood, MAX_STACK - 1)];
+        for line in [
+            "give alice nothing 2",
+            "give dave wood 1",
+            "give alice wood 2",
+            "give alice wood 99999999999",
+            "give alice",
+            "give wood 0",
+            "give",
+        ] {
+            console(&mut g, line);
+        }
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, MAX_STACK - 1)]);
+        assert!(g.players.values().filter(|p| p.name != "alice").all(|p| p.inventory.is_empty()));
+        for rx in &mut rxs {
+            assert!(drain(rx).is_empty());
+        }
     }
 
     #[test]
