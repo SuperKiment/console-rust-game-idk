@@ -8,10 +8,10 @@
 | 88-109 | Connexion et reconnexion |
 | 110-130 | GameState |
 | 131-149 | Layouts |
-| 150-174 | Chaîne glyphes et couleurs |
-| 175-196 | Assistant de configuration |
-| 197-202 | Table BINDINGS |
-| 203-207 | Docs liées |
+| 150-175 | Chaîne glyphes et couleurs |
+| 176-197 | Assistant de configuration |
+| 198-203 | Table BINDINGS |
+| 204-208 | Docs liées |
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `mapfile.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
 
@@ -163,6 +163,7 @@ flowchart LR
 - `GlyphSet` : `Ascii`, `Unicode` (défaut), `Wide` (deux cellules par tuile, `tile_width()` = 2).
 - `ColorDepth::Ansi256` approche chaque `Rgb` de la palette xterm (cube 6x6x6 ou rampe de gris).
 - Les murs (`def.connects`) choisissent un trait de boîte selon leurs voisins identiques (`wall_mask` : 1 nord, 2 est, 4 sud, 8 ouest) ; en `Wide`, une seconde cellule prolonge le trait vers l'est.
+- Les clôtures (`Tile::Fence`) se relient en traits fins (`GlyphSet::fence`, même masque ; ASCII : `|` si seulement N/S ou isolée, `-` si seulement E/O, sinon `+`) ; un voisin compte s'il est `Fence`, `Gate` ou `OpenGate` (`fence_mask`, via `neighbour_mask` partagé avec `wall_mask`). Les portails gardent leur glyphe.
 - Priorité d'affichage d'une cellule : effet, puis entité, puis tuile. La tuile visée est éclaircie (normal) ou soulignée (incognito).
 - Écran d'aide (`ui/help.rs`, `draw(f, app)`) : popup centré, marges de 2 (`Rect::inner` renvoie un rectangle vide si le terminal est trop petit, pas de panique), bordure `ui::bordered`, titre ` help — esc to close ` (`-` en ASCII). Contenu généré par `lines` : section `keys` (une ligne par `Binding` de `BINDINGS`, toutes les touches y compris les variantes sans `help`, via `key_name` ; libellé via `action_label`, `→` remplacé par `->` en ASCII ; ligne `ctrl-c` ajoutée à la main car absente de `BINDINGS`), section `tiles` (`Tile::ALL`), section `animals` (`Species::ALL` puis `PLAYER_GLYPH`), section `items` (`Item::ALL`) : glyphe du `GlyphSet` courant en couleur `fg`, colonne de 3 cellules, puis le `name`.
 - Écran de la carte du monde (`ui/worldmap.rs`, `draw(f, app)`, appelé par `ui::draw` en `Mode::Map` après `game::draw`, comme l'aide) : `Clear` plein écran, cadre `ui::bordered` titré ` world map — m/esc close, arrows move `, dernière ligne intérieure = `chunk (cx, cy)` (centre du mode), le reste est la grille. 1 chunk = 1 cellule (2 en `Wide`), vue centrée sur `(cx, cy)`. Chunk de `state.explored()` : fond `BiomeDef.bg` éclairci de 0,22 (`glyphs::lighten`), peint par `ColorDepth::paint` ; en `Ascii`, lettre du biome en plus (table `BIOME_LETTER`, une lettre par `Biome::ALL`, testé) ; chunk inconnu : espaces sans fond. Marques par-dessus (fond du chunk conservé) : `o` pour chaque `(nom, pos)` de `GameState.positions` (tous les joueurs, envoyé chaque seconde) autre que moi (`name != state.name`), couleur = entrée du nom dans `state.online` (`PLAYER_COLORS[c % len]`), sinon `accent` ; `positions` vide (hors ligne, avant le premier envoi) : repli sur les entités `Look::Player` visibles (`entity_look`) ; puis `@` sur le chunk de `state.map_center()` (dernière position connue hors ligne), dans la couleur du joueur (`map::entity_look`).

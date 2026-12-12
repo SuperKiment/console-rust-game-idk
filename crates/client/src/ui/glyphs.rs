@@ -40,6 +40,27 @@ impl GlyphSet {
             }
         }
     }
+
+    /// Fence symbol (thin lines) joined to neighbours. Same `mask` bits as `wall`.
+    pub fn fence(self, mask: u8, buf: &mut [u8; 8]) -> &str {
+        const LINES: [char; 16] =
+            ['┼', '│', '─', '└', '│', '│', '┌', '├', '─', '┘', '─', '┴', '┐', '┤', '┬', '┼'];
+        let c = LINES[(mask & 15) as usize];
+        match self {
+            GlyphSet::Ascii => match mask & 15 {
+                0 | 1 | 4 | 5 => '|'.encode_utf8(buf),
+                2 | 8 | 10 => '-'.encode_utf8(buf),
+                _ => '+'.encode_utf8(buf),
+            },
+            GlyphSet::Unicode => c.encode_utf8(buf),
+            GlyphSet::Wide => {
+                let n = c.encode_utf8(buf).len();
+                let tail = if mask & 2 != 0 { '─' } else { ' ' };
+                let m = tail.encode_utf8(&mut buf[n..]).len();
+                std::str::from_utf8(&buf[..n + m]).unwrap_or("||")
+            }
+        }
+    }
 }
 
 impl ColorDepth {
@@ -102,6 +123,20 @@ mod tests {
         assert_eq!(GlyphSet::Unicode.wall(2 | 4, &mut b), "╔");
         assert_eq!(GlyphSet::Wide.wall(2 | 4, &mut b), "╔═");
         assert_eq!(GlyphSet::Wide.wall(1, &mut b), "║ ");
+    }
+
+    #[test]
+    fn fences_join_neighbours() {
+        let mut b = [0; 8];
+        assert_eq!(GlyphSet::Unicode.fence(0, &mut b), "┼");
+        assert_eq!(GlyphSet::Unicode.fence(2 | 8, &mut b), "─");
+        assert_eq!(GlyphSet::Unicode.fence(2 | 4, &mut b), "┌");
+        assert_eq!(GlyphSet::Wide.fence(2 | 4, &mut b), "┌─");
+        assert_eq!(GlyphSet::Wide.fence(1, &mut b), "│ ");
+        assert_eq!(GlyphSet::Ascii.fence(0, &mut b), "|");
+        assert_eq!(GlyphSet::Ascii.fence(1 | 4, &mut b), "|");
+        assert_eq!(GlyphSet::Ascii.fence(2 | 8, &mut b), "-");
+        assert_eq!(GlyphSet::Ascii.fence(2 | 4, &mut b), "+");
     }
 
     #[test]
