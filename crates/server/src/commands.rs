@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`).
 
@@ -27,6 +27,12 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "tp", usage: "tp <name>", help: "teleport next to a player", run: tp },
     Command { name: "sethome", usage: "sethome", help: "remember this spot as your home", run: sethome },
     Command { name: "home", usage: "home", help: "teleport to your home (or spawn)", run: home },
+    Command {
+        name: "back",
+        usage: "back",
+        help: "return to where you were before your last teleport",
+        run: back,
+    },
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
     Command { name: "pets", usage: "pets", help: "your animals, distance and direction", run: pets },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
@@ -342,6 +348,20 @@ fn home(game: &mut Game, conn: ConnId, _args: &str) {
     game.effect(spot, Effect::Dust);
     let msg = if home.is_some() { "You go home." } else { "No home set, back to spawn." };
     game.tell(conn, LogKind::Info, msg);
+}
+
+fn back(game: &mut Game, conn: ConnId, _args: &str) {
+    let Some(p) = game.players.get(&conn) else { return };
+    let Some(target) = p.back else {
+        return game.tell(conn, LogKind::Info, "Nowhere to go back to.");
+    };
+    let spot = if crate::ai::free(game, target) { Some(target) } else { game.free_spot_near(target) };
+    let Some(spot) = spot else {
+        return game.tell(conn, LogKind::Info, "That spot is blocked.");
+    };
+    game.teleport_player(conn, spot);
+    game.effect(spot, Effect::Dust);
+    game.tell(conn, LogKind::Info, "You go back.");
 }
 
 fn release(game: &mut Game, conn: ConnId, _args: &str) {
@@ -788,6 +808,42 @@ mod tests {
         run(&mut g, 1, "home");
         assert_eq!(g.players[&1].pos, h);
         assert_eq!(logs(&mut rxs[0])[0].text, "You go home.");
+    }
+
+    #[test]
+    fn back_without_teleport_refuses() {
+        let (mut g, mut rxs) = setup();
+        let before = g.players[&1].pos;
+        run(&mut g, 1, "back");
+        assert_eq!(g.players[&1].pos, before);
+        assert_eq!(logs(&mut rxs[0])[0].text, "Nowhere to go back to.");
+    }
+
+    #[test]
+    fn back_after_home_returns_to_origin() {
+        let (mut g, mut rxs) = setup();
+        let spawn = g.world.spawn_point();
+        let origin = Pos::new(spawn.x + 200, spawn.y);
+        g.players.get_mut(&1).unwrap().pos = origin;
+        run(&mut g, 1, "home");
+        drain(&mut rxs[0]);
+        run(&mut g, 1, "back");
+        assert_eq!(g.players[&1].pos, origin);
+        assert_eq!(logs(&mut rxs[0])[0].text, "You go back.");
+    }
+
+    #[test]
+    fn back_twice_round_trips() {
+        let (mut g, _rxs) = setup();
+        let spawn = g.world.spawn_point();
+        let origin = Pos::new(spawn.x + 200, spawn.y);
+        g.players.get_mut(&1).unwrap().pos = origin;
+        run(&mut g, 1, "home");
+        let home_pos = g.players[&1].pos;
+        run(&mut g, 1, "back");
+        assert_eq!(g.players[&1].pos, origin);
+        run(&mut g, 1, "back");
+        assert_eq!(g.players[&1].pos, home_pos);
     }
 
     #[test]

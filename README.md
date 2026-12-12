@@ -117,6 +117,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/tp <nom>` | te téléporte à côté du joueur (nom entier, casse ignorée ; refusé si aucune tuile libre autour) |
 | `/sethome` | mémorise ta position actuelle comme home (un seul, écrasé à chaque appel ; conservé au redémarrage du serveur) ; `e` face à un lit fait de même |
 | `/home` | te téléporte à ton home (ou sur la tuile libre voisine si elle est occupée) ; sans home : point d'apparition |
+| `/back` | te ramène là où tu étais avant ton dernier téléport (`/tp`, `/home`, `/back` : deux `/back` font l'aller-retour) ; oublié à la déconnexion |
 | `/release` | libère l'animal apprivoisé que tu regardes (le tien uniquement) ; caresser son animal bascule suit / reste ; il perd son nom |
 | `/pets` | tes animaux apprivoisés : distance et direction (`here` si à côté), « stays » s'il reste sur place |
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |

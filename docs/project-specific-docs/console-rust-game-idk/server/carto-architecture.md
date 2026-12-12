@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
-| 92-116 | — Commandes de chat |
-| 117-132 | — Console de l'hôte (stdin) |
-| 133-141 | — Animaux et index de tuiles |
-| 142-157 | — Sessions et déconnexions |
-| 158-186 | Monde par chunks |
-| 187-193 | — Streaming de chunks |
-| 194-211 | IA des animaux (paramétrique) |
-| 212-219 | — Nourrir et reproduction |
-| 220-251 | Sauvegarde |
-| 252-256 | Docs liées |
+| 92-117 | — Commandes de chat |
+| 118-133 | — Console de l'hôte (stdin) |
+| 134-142 | — Animaux et index de tuiles |
+| 143-158 | — Sessions et déconnexions |
+| 159-187 | Monde par chunks |
+| 188-194 | — Streaming de chunks |
+| 195-212 | IA des animaux (paramétrique) |
+| 213-220 | — Nourrir et reproduction |
+| 221-252 | Sauvegarde |
+| 253-257 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -104,6 +104,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/tp <nom>` | nom = tout l'argument (espaces permis), casse ASCII ignorée ; place le joueur sur la 1re tuile voisine libre de la cible (`Game::free_spot_near`, même règle que le retour des animaux apprivoisés), annule `pending_move`, effet `Dust`, log Info aux deux ; refus : « No player named X online. », « You are already here. », « No room next to X. ». Chunks et position suivent au tick suivant |
 | `/sethome` | `Player.home = Some(pos)` (un seul home, écrasé) ; « Home set at x, y. » (`Interact` face à un `Bed` fait de même) |
 | `/home` | déjà sur la tuile visée : « You are already home. » (sans home : « You are already at the spawn point. »), ni téléportation ni effet. Sinon destination = tuile du home si libre (`ai::free`), sinon 1re voisine libre (`Game::free_spot_near`) ; `teleport_player` + effet `Dust` ; « You go home. » ; aucune tuile : « Your home is blocked. ». Sans home : `world.spawn_point()` même règle, « No home set, back to spawn. » (« The spawn point is blocked. » si rien de libre) |
+| `/back` | `Player.back` (`Option<Pos>`, non sauvegardé, `None` à la connexion) : position quittée au dernier téléport, posée par `Game::teleport_player` (`/tp`, `/home`, `/back`). `None` : « Nowhere to go back to. ». Sinon destination = cette tuile si libre (`ai::free`), sinon `free_spot_near` ; `teleport_player` + `Dust` ; « You go back. » ; aucune tuile : « That spot is blocked. » (`back` inchangé). Deux `/back` de suite font l'aller-retour |
 | `/release` | animal sur la tuile visée (`pos.step(facing)`, `animal_at`) apprivoisé par soi : `tamed_by = None`, `staying = false`, « The X is free now. » (nom si présent, puis `name = None`) ; sinon « Face one of your animals. » |
 | `/pets` | animaux de `game.animals()` avec `tamed_by` = nom du joueur ; une ligne Info par animal, triées : « The dog — here » (distance < 2) ou « The cat — 30 tiles E, stays » (distance et `compass` comme `/who`, « , stays » si `staying`) ; aucun : « You have no animals. » |
 | `/name <nom>` | même ciblage que `/release` ; sans argument : « Usage: /name <name> » ; `clean_name` (16 caractères max), `Animal.name = Some(nom)`, effet `Heart`, « The dog is now called Rex. » (ancien `Animal::label`) |
