@@ -70,7 +70,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `e`, espace | interagir : caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ou un portail ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; face à un lit : ta position devient ton home (comme `/sethome`) ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) |
+| `e`, espace | interagir : saluer un joueur (« You wave at … », il est prévenu) ; caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ou un portail ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; face à un lit : ta position devient ton home (comme `/sethome`) ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) |
 | `b` | construire la tuile choisie (mur, porte, portail (2 bois), lit (2 bois, 2 fibres)… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies ; pont (2 bois) : seulement face à l'eau peu profonde, on marche dessus ; dallage (1 pierre) : sol praticable |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`, coût en rouge si le sac ne suffit pas) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
@@ -112,7 +112,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/who` | joueurs en ligne, distance et direction (N, NE, E…) |
 | `/seen <nom>` | en ligne, ou depuis combien de temps un joueur est parti |
 | `/me <action>` | action visible de tous : `* alice <action>` |
-| `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) ; hors ligne : remis à sa prochaine connexion, perdu si le serveur redémarre |
+| `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) ; hors ligne : remis à sa prochaine connexion (au plus 20 messages en attente), perdu si le serveur redémarre |
 | `/r <texte>` | répond au dernier joueur qui t'a envoyé un `/msg` |
 | `/tp <nom>` | te téléporte à côté du joueur (nom entier, casse ignorée ; refusé si aucune tuile libre autour) |
 | `/sethome` | mémorise ta position actuelle comme home (un seul, écrasé à chaque appel ; conservé au redémarrage du serveur) ; `e` face à un lit fait de même |

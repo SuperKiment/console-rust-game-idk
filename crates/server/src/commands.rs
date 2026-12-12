@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`).
 
