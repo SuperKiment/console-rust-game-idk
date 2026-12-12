@@ -342,6 +342,11 @@ fn plural(name: &str, n: usize) -> String {
     }
 }
 
+/// Vrai si `text` contient `name` (insensible à la casse ASCII ; nom vide : jamais).
+fn mentions(text: &str, name: &str) -> bool {
+    !name.is_empty() && text.to_ascii_lowercase().contains(&name.to_ascii_lowercase())
+}
+
 fn draw_log(f: &mut Frame, app: &App, t: &Theme, area: Rect, block: Block) {
     let paint = |c: Rgb| app.config.colors.paint(c);
     let inner = block.inner(area);
@@ -359,9 +364,15 @@ fn draw_log(f: &mut Frame, app: &App, t: &Theme, area: Rect, block: Block) {
             let body = match &e.line.kind {
                 LogKind::Chat { from } => {
                     let color = PLAYER_COLORS[e.color as usize % PLAYER_COLORS.len()];
+                    let author = from.split(" -> ").next().unwrap_or(from);
+                    let text_style = if author != app.state.name && mentions(&e.line.text, &app.state.name) {
+                        Style::new().fg(paint(t.accent)).bold()
+                    } else {
+                        Style::new().fg(paint(t.text))
+                    };
                     vec![
                         Span::styled(format!("<{from}> "), Style::new().fg(paint(color)).bold()),
-                        Span::styled(e.line.text.clone(), Style::new().fg(paint(t.text))),
+                        Span::styled(e.line.text.clone(), text_style),
                     ]
                 }
                 LogKind::System => {
@@ -632,6 +643,50 @@ mod tests {
         let row = s.lines().find(|l| l.contains("<alice>")).expect(&s);
         assert!(row.contains("<alice> AAAA"), "{s}");
         assert!(s.contains("FINMSG"), "{s}");
+    }
+
+    #[test]
+    fn mentions_matches_name_case_insensitively() {
+        assert!(mentions("hi Alice", "alice"));
+        assert!(!mentions("hi bob", "alice"));
+        assert!(!mentions("hi bob", ""));
+    }
+
+    /// Style de la cellule où commence `needle` sur la ligne contenant `row_marker`.
+    fn style_of(app: &App, row_marker: &str, needle: &str) -> Style {
+        let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        term.draw(|f| draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        let width = buf.area.width as usize;
+        let rows: Vec<String> =
+            buf.content().chunks(width).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
+        let (y, row) = rows.iter().enumerate().find(|(_, r)| r.contains(row_marker)).expect("row");
+        let x = row[..row.find(needle).expect("needle")].chars().count();
+        buf[(x as u16, y as u16)].style()
+    }
+
+    #[test]
+    fn mention_is_highlighted_for_recipient_only() {
+        use idk_shared::protocol::LogLine;
+        let mut app = App::for_test(Status::Online);
+        app.state.name = "alice".into();
+        let kind = |from: &str| LogKind::Chat { from: from.into() };
+        let mut push = |from: &str, text: &str| {
+            app.state.log.push_back(crate::state::LogEntry {
+                time: 0,
+                line: LogLine { kind: kind(from), text: text.into() },
+                color: 0,
+            });
+        };
+        push("bob", "yo ALICE ping");
+        push("alice", "me alice talk");
+        let t = &NORMAL;
+        let accent = Style::new().fg(app.config.colors.paint(t.accent)).bold();
+        assert_eq!(style_of(&app, "<bob>", "yo ALICE").fg, accent.fg);
+        assert!(style_of(&app, "<bob>", "yo ALICE").add_modifier.contains(Modifier::BOLD));
+        let own = style_of(&app, "<alice>", "me alice");
+        assert_eq!(own.fg, Some(app.config.colors.paint(t.text)));
+        assert!(!own.add_modifier.contains(Modifier::BOLD));
     }
 
     #[test]
