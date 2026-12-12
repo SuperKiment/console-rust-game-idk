@@ -208,7 +208,7 @@ fn draw_bar(f: &mut Frame, app: &App, area: Rect) {
             None => app
                 .state
                 .my_pos()
-                .map(|p| format!(" Ln {}, Col {}{}", p.y, p.x, deps(app)))
+                .map(|p| format!(" Ln {}, Col {}{}", editor_coord(p.y), editor_coord(p.x), deps(app)))
                 .unwrap_or_default(),
         },
     };
@@ -216,6 +216,11 @@ fn draw_bar(f: &mut Frame, app: &App, area: Rect) {
         f.set_cursor_position(Position::new(mid.x + Line::from(middle.as_str()).width() as u16, mid.y));
     }
     f.render_widget(Paragraph::new(middle).style(bar), mid);
+}
+
+/// Coordonnée affichée comme un numéro de ligne/colonne d'éditeur : 1..=10000, jamais négative ni nulle.
+fn editor_coord(v: i32) -> i32 {
+    v.rem_euclid(10_000) + 1
 }
 
 /// Inventaire déguisé en dépendances : ` | deps: wood=12 stone=3` (vide si le sac l'est).
@@ -258,6 +263,13 @@ fn notice(app: &App) -> Option<String> {
 mod tests {
     use super::*;
     use crate::state::LogEntry;
+
+    #[test]
+    fn editor_coord_wraps_into_1_to_10000() {
+        assert_eq!(editor_coord(0), 1);
+        assert_eq!(editor_coord(-1), 10_000);
+        assert_eq!(editor_coord(3), 4);
+    }
 
     fn entry(time: u64, kind: LogKind, text: &str) -> LogEntry {
         LogEntry { time, line: LogLine::new(kind, text), color: 0 }
@@ -360,7 +372,7 @@ mod tests {
         assert!(!draw_screen(&app).contains("deps"));
         app.state.inventory = vec![(Item::Wood, 12), (Item::Stone, 3)];
         let screen = draw_screen(&app);
-        assert!(screen.contains("Ln 4, Col 3 | deps: wood=12 stone=3"), "{screen}");
+        assert!(screen.contains("Ln 5, Col 4 | deps: wood=12 stone=3"), "{screen}");
         assert!(screen.contains("users"), "{screen}");
     }
 }
