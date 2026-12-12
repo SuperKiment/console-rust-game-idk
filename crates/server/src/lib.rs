@@ -34,6 +34,8 @@ pub struct Options {
     pub backups: u32,
     /// Durée d'un jour du monde (voir `ServerMsg::Time`). Pas sauvegardée : l'heure vient de l'horloge Unix.
     pub day_length: Duration,
+    /// Message d'accueil montré à chaque connexion. Nettoyé une fois au chargement (`game::clean_chat`).
+    pub motd: Option<String>,
 }
 
 /// Runs the server until `shutdown` resolves, then saves the world.
@@ -88,6 +90,7 @@ fn load(opts: &Options) -> io::Result<Game> {
         tracing::info!(dir = %dir.display(), seed = data.seed, "world loaded");
         let mut game = Game::from_save(data, Instant::now());
         game.day_len = opts.day_length;
+        game.motd = opts.motd.as_deref().and_then(game::clean_chat);
         return Ok(game);
     }
     let seed = opts.seed.unwrap_or_else(|| {
@@ -96,6 +99,7 @@ fn load(opts: &Options) -> io::Result<Game> {
     tracing::info!(seed, "new world");
     let mut game = Game::new(World::new(seed));
     game.day_len = opts.day_length;
+    game.motd = opts.motd.as_deref().and_then(game::clean_chat);
     Ok(game)
 }
 

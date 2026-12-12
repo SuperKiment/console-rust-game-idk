@@ -19,6 +19,7 @@ async fn start(
         seed: Some(1234),
         backups: 0,
         day_length: idk_server::game::DAY_LEN,
+        motd: None,
     };
     let task = tokio::spawn(async move {
         idk_server::run(listener, opts, async {

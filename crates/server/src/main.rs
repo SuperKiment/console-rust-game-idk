@@ -29,6 +29,9 @@ struct Args {
     /// Length of a world day in seconds (60 to 86400). Drives the day/night cycle.
     #[arg(long, env = "IDK_DAY_LENGTH", default_value_t = 1200, value_parser = clap::value_parser!(u64).range(60..=86_400))]
     day_length: u64,
+    /// Message shown to every player who joins (cleaned like chat, truncated to the chat limit).
+    #[arg(long, env = "IDK_MOTD")]
+    motd: Option<String>,
 }
 
 #[tokio::main]
@@ -46,6 +49,7 @@ async fn main() -> std::io::Result<()> {
         seed: args.seed,
         backups: args.backups,
         day_length: std::time::Duration::from_secs(args.day_length),
+        motd: args.motd,
     };
     idk_server::run(listener, opts, shutdown_signal()).await
 }

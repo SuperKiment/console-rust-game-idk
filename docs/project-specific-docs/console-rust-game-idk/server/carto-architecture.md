@@ -8,13 +8,13 @@
 | 92-117 | — Commandes de chat |
 | 118-133 | — Console de l'hôte (stdin) |
 | 134-142 | — Animaux et index de tuiles |
-| 143-158 | — Sessions et déconnexions |
-| 159-187 | Monde par chunks |
-| 188-194 | — Streaming de chunks |
-| 195-212 | IA des animaux (paramétrique) |
-| 213-220 | — Nourrir et reproduction |
-| 221-253 | Sauvegarde |
-| 254-258 | Docs liées |
+| 143-159 | — Sessions et déconnexions |
+| 160-188 | Monde par chunks |
+| 189-195 | — Streaming de chunks |
+| 196-213 | IA des animaux (paramétrique) |
+| 214-221 | — Nourrir et reproduction |
+| 222-254 | Sauvegarde |
+| 255-259 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -152,6 +152,7 @@ Côté `Game` :
 
 - Envoi par `Player::send` (`try_send`). File pleine : drapeau `overflow`, déconnexion au tick suivant. File fermée : rien, le `Leave` de la tâche réseau arrive de lui-même.
 - `join` avec un nom déjà connecté **remplace** la session : l'ancien joueur est retiré de `players` (son `tx` est lâché, ce qui ferme sa connexion), il reçoit `Rejected("name <nom> used by a new connection")` en dernier message, et la nouvelle connexion reprend `id`, position, orientation, inventaire et home (journal système « <nom> reconnected. » au lieu de « joined the world. »). Pas de passage par `offline`. Un nom qui ne diffère d'un joueur en ligne que par la casse ASCII (`Bob` vs `bob`) est refusé : la nouvelle connexion reçoit `Rejected("name <autre> is already online")` et n'est pas insérée. Les animaux apprivoisés sont liés au nom : rien à migrer.
+- Message d'accueil : `Options.motd` (`--motd`, `IDK_MOTD`) est nettoyé une fois dans `load` (`game::clean_chat` : caractères cachés retirés, `MAX_CHAT`, vide → `None`) et rangé dans `Game.motd` (non sauvegardé) ; `join` l'envoie au joueur (`tell`, `LogKind::System`) juste après « joined the world. » / « reconnected. », remplacement de session compris, avant le courrier.
 - Fin de `join` : si `Game.mail` contient des messages pour ce nom (clé exacte, la même que `offline`), ils sont remis (« While you were away: » puis un `Chat { from: "<exp> -> <nom>" }` par message), `last_msg_from` = dernier expéditeur (pour `/r`), et l'entrée est retirée.
 - Le `Leave` tardif de l'ancienne `ConnId` ne trouve plus de joueur : sans effet, il n'écrase ni le nouveau joueur ni `offline`.
 - Nom nettoyé par `clean_name` (shared) (contrôles et caractères de format Unicode invisibles filtrés via `is_hidden_char`, `trim`, 16 caractères) ; plus de suffixe numérique.
