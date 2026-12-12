@@ -122,6 +122,9 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
             } else if def.connects {
                 style = style.fg(paint(def.fg));
                 s.glyphs.wall(wall_mask(state, p, tile), &mut sym)
+            } else if tile == Tile::Fence {
+                style = style.fg(paint(def.fg));
+                s.glyphs.fence(fence_mask(state, p), &mut sym)
             } else {
                 ground = def.walkable && def.bg.is_none();
                 style = style.fg(paint(def.fg));
@@ -198,9 +201,19 @@ pub(super) fn entity_look(e: &EntityView) -> (&'static idk_shared::content::Glyp
 }
 
 fn wall_mask(state: &GameState, p: Pos, tile: Tile) -> u8 {
+    neighbour_mask(state, p, &[tile])
+}
+
+/// Une clôture se relie aux autres clôtures et aux portillons (fermés ou ouverts).
+fn fence_mask(state: &GameState, p: Pos) -> u8 {
+    neighbour_mask(state, p, &[Tile::Fence, Tile::Gate, Tile::OpenGate])
+}
+
+/// Masque des voisins dont la tuile est dans `tiles` (1 = nord, 2 = est, 4 = sud, 8 = ouest).
+fn neighbour_mask(state: &GameState, p: Pos, tiles: &[Tile]) -> u8 {
     [(Dir::North, 1), (Dir::East, 2), (Dir::South, 4), (Dir::West, 8)]
         .into_iter()
-        .filter(|(d, _)| state.tile(p.step(*d)) == Some(tile))
+        .filter(|(d, _)| state.tile(p.step(*d)).is_some_and(|t| tiles.contains(&t)))
         .map(|(_, bit)| bit)
         .sum()
 }
