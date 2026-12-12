@@ -188,7 +188,7 @@ pub struct Game {
     /// Last known place, bag, home and departure time (Unix seconds) of players who are not connected, by name.
     pub offline: HashMap<String, (Pos, Dir, Inventory, Option<Pos>, u64)>,
     /// Messages privés pour les joueurs hors ligne : clé = nom exact de `offline`, valeur = (expéditeur, texte)
-    /// dans l'ordre d'envoi, au plus [`MAX_MAIL`]. Non sauvegardé : perdu au redémarrage.
+    /// dans l'ordre d'envoi, au plus [`MAX_MAIL`]. Sauvegardé depuis la v8 (`SaveData.mail`).
     pub mail: HashMap<String, Vec<(String, String)>>,
     pub next_id: EntityId,
     pub rng: Rng,
