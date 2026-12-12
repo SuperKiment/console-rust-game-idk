@@ -123,13 +123,14 @@ fn console_kick(game: &mut Game, name: &str) {
 fn console_give(game: &mut Game, args: &str) {
     const USAGE: &str = "usage: /give <name> <item> [n]";
     let (rest, last) = args.rsplit_once(char::is_whitespace).unwrap_or(("", args));
-    // `n` peut dépasser u16 : on le lit en u32 pour que « pile pleine » le refuse proprement.
-    let (rest, word, n) = match last.parse::<u32>() {
+    // `n` lu en i64 (0 et négatifs reconnus comme nombres) puis ramené à u32 : « pile pleine » refuse proprement un grand n.
+    let (rest, word, n) = match last.parse::<i64>() {
         Ok(n) if n >= 1 => match rest.trim_end().rsplit_once(char::is_whitespace) {
-            Some((name, word)) => (name, word, n),
+            Some((name, word)) => (name, word, u32::try_from(n).unwrap_or(u32::MAX)),
             None => return tracing::warn!("{USAGE}"),
         },
-        _ => (rest, last, 1),
+        Ok(_) => return tracing::warn!("n must be at least 1"),
+        Err(_) => (rest, last, 1),
     };
     let name = rest.trim();
     if name.is_empty() || word.is_empty() {
@@ -611,6 +612,8 @@ mod tests {
             "give dave wood 1",
             "give alice wood 2",
             "give alice wood 99999999999",
+            "give alice wood 0",
+            "give alice wood -5",
             "give alice",
             "give wood 0",
             "give",
