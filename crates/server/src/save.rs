@@ -9,7 +9,7 @@ use idk_shared::geo::{CHUNK_AREA, ChunkPos, Dir, Pos};
 use idk_shared::protocol::EntityId;
 use serde::{Deserialize, Serialize};
 
-use crate::game::{Game, Inventory, unix_now};
+use crate::game::{Game, Inventory, MAX_MAIL, unix_now};
 use crate::world::World;
 
 /// Version courante du format. Ajouter une version (3 étapes) :
@@ -18,7 +18,7 @@ use crate::world::World;
 /// 3. ajouter dans [`decode`] le bras `N => v<N>::SaveData décodé puis converti en SaveData`.
 ///
 /// `version` doit rester le premier champ de `SaveData` : [`decode`] le lit seul en tête.
-pub const SAVE_VERSION: u32 = 7;
+pub const SAVE_VERSION: u32 = 8;
 const FILE: &str = "world.bin";
 
 /// Format de la version 1, figé : ne plus le modifier (sert uniquement à décoder les vieilles saves).
@@ -165,6 +165,38 @@ mod v6 {
     }
 }
 
+/// Format de la version 7, figé : ne plus le modifier (sert uniquement à décoder les vieilles saves).
+/// Alias d'inventaire local et copie figée de `SavedPlayer` et d'`SavedAnimal` pour que le format ne bouge jamais.
+mod v7 {
+    use super::*;
+
+    type Inventory = Vec<(Item, u16)>;
+    type SavedAnimal = (Species, Pos, Option<String>, bool, Option<String>);
+
+    #[derive(Serialize, Deserialize)]
+    pub struct SavedPlayer {
+        pub name: String,
+        pub pos: Pos,
+        pub facing: Dir,
+        pub inventory: Inventory,
+        pub home: Option<Pos>,
+        pub last_seen: u64,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    pub struct SaveData {
+        pub version: u32,
+        pub seed: u64,
+        pub next_id: EntityId,
+        pub players: Vec<SavedPlayer>,
+        pub chunks: Vec<(ChunkPos, Vec<Tile>)>,
+        pub spawned: Vec<ChunkPos>,
+        pub animals: Vec<SavedAnimal>,
+        pub signs: Vec<(Pos, String)>,
+        pub chests: Vec<(Pos, Inventory)>,
+    }
+}
+
 /// Joueur d'une save antérieure : `last_seen` = heure du chargement.
 fn player_from_old(
     name: String,
@@ -179,6 +211,35 @@ fn player_from_old(
 /// Animaux d'une save antérieure à la v4 : ils suivent leur maître (`staying = false`), sans nom.
 fn animals_from_old(old: Vec<(Species, Pos, Option<String>)>) -> Vec<SavedAnimal> {
     old.into_iter().map(|(species, pos, owner)| (species, pos, owner, false, None)).collect()
+}
+
+impl From<v7::SaveData> for SaveData {
+    /// Les saves v7 ne gardaient pas le courrier hors ligne : aucun.
+    fn from(old: v7::SaveData) -> Self {
+        SaveData {
+            version: SAVE_VERSION,
+            seed: old.seed,
+            next_id: old.next_id,
+            players: old
+                .players
+                .into_iter()
+                .map(|p| SavedPlayer {
+                    name: p.name,
+                    pos: p.pos,
+                    facing: p.facing,
+                    inventory: p.inventory,
+                    home: p.home,
+                    last_seen: p.last_seen,
+                })
+                .collect(),
+            chunks: old.chunks,
+            spawned: old.spawned,
+            animals: old.animals,
+            signs: old.signs,
+            chests: old.chests,
+            mail: Vec::new(),
+        }
+    }
 }
 
 impl From<v6::SaveData> for SaveData {
@@ -205,6 +266,7 @@ impl From<v6::SaveData> for SaveData {
             animals: old.animals,
             signs: old.signs,
             chests: Vec::new(),
+            mail: Vec::new(),
         }
     }
 }
@@ -233,6 +295,7 @@ impl From<v5::SaveData> for SaveData {
             animals: old.animals,
             signs: Vec::new(),
             chests: Vec::new(),
+            mail: Vec::new(),
         }
     }
 }
@@ -261,6 +324,7 @@ impl From<v4::SaveData> for SaveData {
             animals: old.animals.into_iter().map(|(s, p, o, st)| (s, p, o, st, None)).collect(),
             signs: Vec::new(),
             chests: Vec::new(),
+            mail: Vec::new(),
         }
     }
 }
@@ -282,6 +346,7 @@ impl From<v3::SaveData> for SaveData {
             animals: animals_from_old(old.animals),
             signs: Vec::new(),
             chests: Vec::new(),
+            mail: Vec::new(),
         }
     }
 }
@@ -303,6 +368,7 @@ impl From<v2::SaveData> for SaveData {
             animals: animals_from_old(old.animals),
             signs: Vec::new(),
             chests: Vec::new(),
+            mail: Vec::new(),
         }
     }
 }
@@ -324,6 +390,7 @@ impl From<v1::SaveData> for SaveData {
             animals: animals_from_old(old.animals),
             signs: Vec::new(),
             chests: Vec::new(),
+            mail: Vec::new(),
         }
     }
 }
@@ -357,6 +424,9 @@ pub struct SaveData {
     pub signs: Vec<(Pos, String)>,
     /// `(position, contenu)` des coffres non vides (dernier champ, ajouté en v7).
     pub chests: Vec<(Pos, Inventory)>,
+    /// `(destinataire, [(expéditeur, texte)])` : messages en attente pour les joueurs hors ligne, dans l'ordre
+    /// d'envoi (dernier champ, ajouté en v8).
+    pub mail: Vec<(String, Vec<(String, String)>)>,
 }
 
 impl Game {
@@ -397,6 +467,12 @@ impl Game {
                 .filter(|(_, inv)| !inv.is_empty())
                 .map(|(p, inv)| (p, inv.clone()))
                 .collect(),
+            mail: {
+                // Trié par destinataire : fichier déterministe malgré le `HashMap`.
+                let mut mail: Vec<_> = self.mail.iter().map(|(to, q)| (to.clone(), q.clone())).collect();
+                mail.sort_by(|a, b| a.0.cmp(&b.0));
+                mail
+            },
         }
     }
 
@@ -420,6 +496,13 @@ impl Game {
             .into_iter()
             .map(|p| (p.name, (p.pos, p.facing, p.inventory, p.home, p.last_seen)))
             .collect();
+        for (to, mut queue) in s.mail {
+            // Destinataire inconnu de `offline` : boîte orpheline, ignorée. Trop longue : on garde les premiers.
+            if g.offline.contains_key(&to) {
+                queue.truncate(MAX_MAIL);
+                g.mail.insert(to, queue);
+            }
+        }
         for (species, pos, tamed_by, staying, name) in s.animals {
             // Deux animaux sur la même tuile (vieille save) : le second est ignoré.
             match g.insert_animal(species, pos, tamed_by, staying, now) {
@@ -462,6 +545,7 @@ fn decode(bytes: &[u8]) -> io::Result<SaveData> {
     let (version, _) = postcard::take_from_bytes::<u32>(bytes).map_err(io::Error::other)?;
     let data = match version {
         SAVE_VERSION => postcard::from_bytes::<SaveData>(bytes).map_err(io::Error::other)?,
+        7 => postcard::from_bytes::<v7::SaveData>(bytes).map_err(io::Error::other)?.into(),
         6 => postcard::from_bytes::<v6::SaveData>(bytes).map_err(io::Error::other)?.into(),
         5 => postcard::from_bytes::<v5::SaveData>(bytes).map_err(io::Error::other)?.into(),
         4 => postcard::from_bytes::<v4::SaveData>(bytes).map_err(io::Error::other)?.into(),
@@ -545,6 +629,7 @@ mod tests {
             animals: vec![],
             signs: vec![],
             chests: vec![],
+            mail: vec![],
         }
     }
 
@@ -731,6 +816,68 @@ mod tests {
     }
 
     #[test]
+    fn mail_roundtrips_through_game_and_file() {
+        let now = Instant::now();
+        let mut data = sample();
+        data.mail = vec![
+            ("bob".into(), vec![("ann".into(), "one".into()), ("cid".into(), "two".into())]),
+            ("ghost".into(), vec![("ann".into(), "lost".into())]),
+        ];
+        let g = Game::from_save(data, now);
+        assert!(!g.mail.contains_key("ghost"), "mailbox of an unknown player is ignored");
+        let saved = g.to_save();
+        assert_eq!(saved.mail.len(), 1);
+        let dir = temp_dir("mail");
+        write(&dir, &saved).unwrap();
+        let back = Game::from_save(read(&dir).unwrap().unwrap(), now);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            back.mail["bob"],
+            vec![("ann".to_string(), "one".to_string()), ("cid".into(), "two".into())]
+        );
+    }
+
+    #[test]
+    fn mail_over_the_cap_is_truncated_on_load() {
+        let mut data = sample();
+        let queue = (0..MAX_MAIL + 5).map(|i| ("ann".to_string(), format!("m{i}"))).collect();
+        data.mail = vec![("bob".into(), queue)];
+        let g = Game::from_save(data, Instant::now());
+        assert_eq!(g.mail["bob"].len(), MAX_MAIL);
+        assert_eq!(g.mail["bob"][0].1, "m0");
+        assert_eq!(g.mail["bob"][MAX_MAIL - 1].1, format!("m{}", MAX_MAIL - 1));
+    }
+
+    #[test]
+    fn v7_save_loads_without_mail() {
+        let old = v7::SaveData {
+            version: 7,
+            seed: 42,
+            next_id: 7,
+            players: vec![v7::SavedPlayer {
+                name: "bob".into(),
+                pos: Pos::new(1, 2),
+                facing: Dir::North,
+                inventory: vec![(Item::Wood, 3)],
+                home: None,
+                last_seen: 1_234,
+            }],
+            chunks: vec![(ChunkPos::new(0, 0), vec![Tile::Grass; CHUNK_AREA])],
+            spawned: vec![ChunkPos::new(0, 0)],
+            animals: vec![(Species::Dog, Pos::new(5, 5), Some("bob".into()), true, Some("Rex".into()))],
+            signs: vec![(Pos::new(2, 2), "hi".into())],
+            chests: vec![(Pos::new(3, 3), vec![(Item::Stone, 5)])],
+        };
+        let data = decode(&postcard::to_stdvec(&old).unwrap()).unwrap();
+        assert_eq!((data.version, data.seed, data.next_id), (SAVE_VERSION, 42, 7));
+        assert_eq!(data.players[0].last_seen, 1_234);
+        assert_eq!(data.animals.len(), 1);
+        assert_eq!(data.signs, vec![(Pos::new(2, 2), "hi".to_string())]);
+        assert_eq!(data.chests, vec![(Pos::new(3, 3), vec![(Item::Stone, 5)])]);
+        assert!(data.mail.is_empty());
+    }
+
+    #[test]
     fn v6_save_loads_without_chests() {
         let old = v6::SaveData {
             version: 6,
@@ -755,6 +902,7 @@ mod tests {
         assert_eq!(data.animals.len(), 1);
         assert_eq!(data.signs, vec![(Pos::new(2, 2), "hi".to_string())]);
         assert!(data.chests.is_empty());
+        assert!(data.mail.is_empty());
     }
 
     #[test]
@@ -880,11 +1028,11 @@ mod tests {
     }
 
     #[test]
-    fn version_8_is_rejected() {
-        let mut bytes = postcard::to_stdvec(&8u32).unwrap();
+    fn version_9_is_rejected() {
+        let mut bytes = postcard::to_stdvec(&9u32).unwrap();
         bytes.extend_from_slice(&[0, 0, 0]);
         let err = decode(&bytes).err().unwrap();
-        assert_eq!(err.to_string(), "unsupported save version 8");
+        assert_eq!(err.to_string(), "unsupported save version 9");
     }
 
     #[test]
