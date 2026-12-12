@@ -8,6 +8,7 @@ services:
     environment:
       - IDK_SEED # optionnel, repris de l'environnement de l'hôte
       - IDK_DAY_LENGTH # optionnel, repris de l'environnement de l'hôte
+      - IDK_MOTD # optionnel, repris de l'environnement de l'hôte
       - IDK_BACKUPS=${IDK_BACKUPS:-3} # copies tournantes de world.bin (0 = aucune)
     # Console d'administration de l'hôte : `docker attach` (voir README).
     stdin_open: true

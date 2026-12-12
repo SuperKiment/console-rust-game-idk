@@ -62,7 +62,7 @@ cargo run --release -p idk-server -- --port 7777 --world ./world
 cargo run --release -p idk-client -- --server 127.0.0.1:7777
 ```
 
-Options serveur : `--bind`, `--port`, `--world`, `--seed`, `--backups`, `--day-length` (env `IDK_BIND`, `IDK_PORT`, `IDK_WORLD`, `IDK_SEED`, `IDK_BACKUPS`, `IDK_DAY_LENGTH`). `--day-length` : durée d'un jour du monde en secondes, de 60 à 86400 (défaut 1200, soit 20 min). `--version` (serveur et client) affiche la version du paquet et celle du protocole.
+Options serveur : `--bind`, `--port`, `--world`, `--seed`, `--backups`, `--day-length`, `--motd` (env `IDK_BIND`, `IDK_PORT`, `IDK_WORLD`, `IDK_SEED`, `IDK_BACKUPS`, `IDK_DAY_LENGTH`, `IDK_MOTD`). `--day-length` : durée d'un jour du monde en secondes, de 60 à 86400 (défaut 1200, soit 20 min). `--motd "texte"` : message d'accueil affiché dans le journal de chaque joueur à sa connexion (nettoyé comme le chat, 240 caractères max ; en docker : `IDK_MOTD="..." docker compose up -d server`). `--version` (serveur et client) affiche la version du paquet et celle du protocole.
 Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SERVER`, `IDK_NAME`). Avec une config existante, les options de la ligne de commande ne valent que pour la session : elles ne sont pas écrites dans la config. Au premier lancement (ou avec `--configure`), `--server` et `--name` préremplissent l'assistant et sont donc sauvés si tu valides.
 
 ## Contrôles

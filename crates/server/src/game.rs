@@ -203,6 +203,8 @@ pub struct Game {
     next_weather: Instant,
     /// Durée d'un jour du monde. Non sauvegardé : option du serveur (`--day-length`).
     pub day_len: Duration,
+    /// Message d'accueil envoyé à chaque connexion, déjà nettoyé. Non sauvegardé : option du serveur (`--motd`).
+    pub motd: Option<String>,
     /// Décalage de l'horloge du monde en ms (`/time`). Non sauvegardé : 0 au démarrage.
     time_offset_ms: u64,
     /// Prochain renvoi de `ServerMsg::Time` à tous.
@@ -227,6 +229,7 @@ impl Game {
             raining: false,
             next_weather,
             day_len: DAY_LEN,
+            motd: None,
             time_offset_ms: 0,
             next_time: Instant::now() + TIME_EVERY,
         }
@@ -371,6 +374,9 @@ impl Game {
         } else {
             tracing::info!(%name, ?pos, "player joined");
             self.broadcast_log(LogKind::System, format!("{name} joined the world."));
+        }
+        if let Some(motd) = &self.motd {
+            self.tell(conn, LogKind::System, motd.as_str());
         }
         self.broadcast_online();
         self.stream_chunks(conn, now);
@@ -1480,6 +1486,22 @@ pub(crate) mod tests {
         let msgs = drain(&mut rx);
         assert!(matches!(msgs[0], ServerMsg::Welcome { .. }));
         assert_eq!(msgs[1], ServerMsg::Weather(true));
+    }
+
+    #[test]
+    fn join_shows_motd_only_when_set() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        g.motd = Some("hi all".into());
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        let msgs = drain(&mut rx);
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, ServerMsg::Log(l) if l.kind == LogKind::System && l.text == "hi all"))
+        );
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        assert!(!log_texts(&drain(&mut rx)).contains(&"hi all"));
     }
 
     #[test]
