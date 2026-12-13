@@ -3,15 +3,15 @@
 |---|---|
 | 18-21 | Framing |
 | 22-50 | Messages |
-| 51-86 | Séquence de connexion |
-| 87-95 | Règles du serveur à l'accueil |
-| 96-107 | Keepalive et timeouts |
-| 108-111 | Côté client |
-| 112-121 | Versionnement |
-| 122-124 | Points non vérifiés |
+| 51-93 | Séquence de connexion |
+| 94-102 | Règles du serveur à l'accueil |
+| 103-114 | Keepalive et timeouts |
+| 115-118 | Côté client |
+| 119-128 | Versionnement |
+| 129-131 | Points non vérifiés |
 # Protocole client-serveur
 
-> Vérifié le 2026-11-27 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
+> Vérifié le 2026-12-13 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
 
 Un seul socket TCP par client, messages typés dans les deux sens. Les types vivent dans [shared](shared/vue-ensemble.md) ; le serveur et le client ne partagent rien d'autre.
 
@@ -65,8 +65,15 @@ sequenceDiagram
         G-->>C: Weather(état courant)
         G-->>C: Time { day_ms, day_len_ms }
         G-->>C: Inventory
-        G-->>C: Log "joined" (ou "reconnected") puis Online
+        G-->>C: Log "joined" (ou "reconnected", diffusé à tous)
+        opt --motd défini
+            G-->>C: Log System (message d'accueil)
+        end
+        G-->>C: Online
         G-->>C: Chunk x N (rayon de 3 chunks)
+        opt courrier hors ligne en attente
+            G-->>C: Log "While you were away:" puis un Log Chat { from: "x -> nom" } par message
+        end
         loop chaque tick, 20 Hz
             G-->>C: Entities
         end
