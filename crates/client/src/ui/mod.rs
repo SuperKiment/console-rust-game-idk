@@ -1,6 +1,6 @@
 //! Screen layouts.
 
-mod game;
+pub(crate) mod game;
 pub mod glyphs;
 mod help;
 mod incognito;

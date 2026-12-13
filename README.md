@@ -104,7 +104,7 @@ Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 2
 
 ## Commandes de chat
 
-Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/me`, `/msg`, `/r` et `/tp`, et `/give` qui prévient aussi le receveur) :
+Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/me`, `/roll`, `/msg`, `/r` et `/tp`, et `/give` qui prévient aussi le receveur) :
 
 | Commande | Effet |
 |---|---|
@@ -112,6 +112,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/who` | joueurs en ligne, distance et direction (N, NE, E…) |
 | `/seen <nom>` | en ligne, ou depuis combien de temps un joueur est parti |
 | `/me <action>` | action visible de tous : `* alice <action>` |
+| `/roll [n]` | lance un dé de 1 à n (6 par défaut, 2 à 1000), résultat visible de tous : `* alice rolls 4 (1-6)` |
 | `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) ; hors ligne : remis à sa prochaine connexion (au plus 20 messages en attente, conservés au redémarrage du serveur) |
 | `/r <texte>` | répond au dernier joueur qui t'a envoyé un `/msg` |
 | `/tp <nom>` | te téléporte à côté du joueur (nom entier, casse ignorée ; refusé si aucune tuile libre autour) |
@@ -125,6 +126,8 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/take <objet> [n]` | reprend `n` objets (défaut 1) du coffre que tu regardes ; refusé s'il en manque ou si ta pile dépasserait 999 ; le contenu se lit avec `e` |
+
+Un message privé reçu ou une ligne de chat qui contient ton nom fait sonner le terminal (cloche), sauf en incognito.
 
 ## Config client
 
