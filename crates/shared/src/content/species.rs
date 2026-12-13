@@ -117,6 +117,13 @@ content_table! {
             pet: &["The fox sniffs your hand warily.", "The fox lets you touch it, then darts back."],
             food: Item::Berry,
         },
+        Lizard => SpeciesDef {
+            name: "lizard", glyph: glyph('l', 'l', "🦎"), fg: Rgb(170, 190, 90),
+            ai: Ai { step_ms: 250, idle: 0.7, flee_radius: 4, sound_chance: 0.005, ..AI },
+            sounds: &["Tss.", "Tsss-tsk!"],
+            pet: &["The lizard freezes, then lets you stroke its back.", "The lizard flicks its tongue at you."],
+            food: Item::Fiber,
+        },
     }
 }
 

@@ -90,7 +90,7 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 | fleur | vache, mouton, lapin |
 | baie | poule, canard, chien, renard |
 | poisson | chat |
-| fibre | chèvre |
+| fibre | chèvre, lézard |
 | champignon | cochon |
 
 Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
@@ -127,6 +127,8 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/take <objet> [n]` | reprend `n` objets (défaut 1) du coffre que tu regardes ; refusé s'il en manque ou si ta pile dépasserait 999 ; le contenu se lit avec `e` |
+
+Un message privé reçu ou une ligne de chat qui contient ton nom fait sonner le terminal (cloche), sauf en incognito.
 
 ## Config client
 

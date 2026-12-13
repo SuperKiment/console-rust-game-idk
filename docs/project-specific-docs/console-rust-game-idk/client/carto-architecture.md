@@ -62,8 +62,8 @@ Nom par défaut (`config::default_name`) : `$USER` s'il est non vide, sinon `pla
 |---|---|---|
 | terminal | `crossterm::EventStream` | `App::on_terminal` : touche vers `Action` vers `ClientMsg` |
 | signal | SIGTERM (`docker stop`), SIGHUP (fenêtre fermée) ; Unix seulement | `quit = true` : sortie normale, `main` restaure le terminal. Couvert aussi pendant l'assistant : `setup::run` lit les touches via `EventStream` dans un `tokio::select!` avec le même `terminate_signal` ; le signal vaut annulation (`Ok(None)`), `main` restaure alors le terminal et sort |
-| réseau | canal `NetEvent` | `App::on_net` : statut, `GameState::apply` ; sur `Welcome` d'une seed nouvelle, chargement de la carte explorée (voir « Carte explorée persistée ») |
-| frame | `interval` de 33 ms (environ 30 images/s) | `terminal.draw(ui::draw)` ; sauvegarde de la carte explorée toutes les 60 s |
+| réseau | canal `NetEvent` | `App::on_net` : statut, `GameState::apply` ; sur `Welcome` d'une seed nouvelle, chargement de la carte explorée (voir « Carte explorée persistée ») ; sur `Log`, `rings` (privé reçu ou chat public mentionnant mon nom, pas mes messages, jamais en incognito) pose `App.bell` |
+| frame | `interval` de 33 ms (environ 30 images/s) | `terminal.draw(ui::draw)`, puis `\x07` sur stdout si `bell` (une cloche par image au plus) ; sauvegarde de la carte explorée toutes les 60 s |
 
 ### Carte explorée persistée
 
