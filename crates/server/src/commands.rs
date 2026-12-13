@@ -82,6 +82,7 @@ pub fn console(game: &mut Game, line: &str) -> bool {
             Some(text) => game.broadcast_log(LogKind::System, format!("[host] {text}")),
             None => tracing::warn!("usage: /say <text>"),
         },
+        "msg" => console_msg(game, args),
         "list" => console_list(game),
         "kick" => console_kick(game, args),
         "give" => console_give(game, args),
@@ -101,7 +102,9 @@ pub fn console(game: &mut Game, line: &str) -> bool {
             _ => tracing::warn!("usage: /time day|night"),
         },
         _ => {
-            tracing::warn!("unknown console command /{name}, try /save /say /list /kick /weather /time /give")
+            tracing::warn!(
+                "unknown console command /{name}, try /save /say /msg /list /kick /weather /time /give"
+            )
         }
     }
     false
@@ -116,6 +119,25 @@ fn console_list(game: &Game) {
     for p in players {
         tracing::info!("{} {},{}", p.name, p.pos.x, p.pos.y);
     }
+}
+
+/// `/msg <nom> <texte>` : message privé de l'hôte à un joueur en ligne (nom à espaces possible, casse ASCII ignorée).
+fn console_msg(game: &mut Game, args: &str) {
+    const USAGE: &str = "usage: /msg <name> <text>";
+    let Some(name) =
+        longest_name_prefix(game.players.values().map(|p| p.name.as_str()), args).map(str::to_owned)
+    else {
+        // Pas d'espace : nom seul sans texte (ou rien du tout).
+        if !args.contains(' ') {
+            return tracing::warn!(USAGE);
+        }
+        let first = args.split(' ').next().unwrap_or(args);
+        return tracing::warn!("no player named {first} online");
+    };
+    let Some(text) = clean_chat(&args[name.len()..]) else { return tracing::warn!(USAGE) };
+    let Some((&conn, _)) = game.players.iter().find(|(_, p)| p.name == name) else { return };
+    game.tell(conn, LogKind::System, format!("[host] (private) {text}"));
+    tracing::info!("sent to {name}");
 }
 
 fn console_kick(game: &mut Game, name: &str) {
