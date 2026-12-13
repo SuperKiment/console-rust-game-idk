@@ -52,7 +52,7 @@ content_table! {
             spawns: &[(Species::Rabbit, 0.3)], precip: Precip::Snow },
         Desert => BiomeDef { name: "desert", bg: Rgb(58, 50, 28), elevation: LAND, climate: (0.95, 0.1),
             tiles: &[(Tile::Sand, 90), (Tile::Cactus, 2), (Tile::Gravel, 4), (Tile::Rock, 1)],
-            spawns: &[], precip: Precip::None },
+            spawns: &[(Species::Lizard, 0.4)], precip: Precip::None },
         Meadow => BiomeDef { name: "meadow", bg: Rgb(26, 42, 20), elevation: LAND, climate: (0.75, 0.6),
             tiles: &[(Tile::Grass, 55), (Tile::TallGrass, 25), (Tile::Flowers, 18), (Tile::Tree, 1), (Tile::BerryBush, 1)],
             spawns: &[(Species::Sheep, 1.0), (Species::Cow, 0.6), (Species::Rabbit, 0.6), (Species::Cat, 0.4), (Species::Duck, 0.2)], precip: Precip::Rain },
