@@ -1241,6 +1241,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn console_msg_reaches_only_target() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut alice = join_rx(&mut g, 1, "alice", now);
+        let mut bob = join_rx(&mut g, 2, "bob", now);
+        drain(&mut alice);
+        drain(&mut bob);
+        let texts = |rx: &mut _| -> Vec<String> {
+            drain(rx)
+                .into_iter()
+                .filter_map(|m| if let ServerMsg::Log(l) = m { Some(l.text) } else { None })
+                .collect()
+        };
+        g.event(Event::Console("/msg BOB hi there".into()), now);
+        assert_eq!(texts(&mut bob), vec!["[host] (private) hi there".to_string()]);
+        assert!(texts(&mut alice).is_empty());
+        for line in ["/msg nobody hi", "/msg bob", "/msg bob \x07", "/msg"] {
+            g.event(Event::Console(line.into()), now);
+            assert!(texts(&mut bob).is_empty(), "{line}");
+            assert!(texts(&mut alice).is_empty(), "{line}");
+        }
+    }
+
+    #[test]
     fn console_kick_rejects_and_moves_player_offline() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));

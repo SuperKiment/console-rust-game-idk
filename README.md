@@ -47,6 +47,7 @@ Le serveur lit des commandes sur son entrée standard. Avec docker : `docker att
 |---|---|
 | `/save` | écrit le monde tout de suite |
 | `/say <texte>` | message `[host] <texte>` à tous les joueurs |
+| `/msg <nom> <texte>` | message privé `[host] (private) <texte>` au joueur en ligne (le nom peut contenir des espaces) |
 | `/list` | joueurs en ligne et leur position |
 | `/kick <nom>` | déconnecte le joueur (il voit « kicked by host ») |
 | `/weather` | bascule la météo tout de suite (pluie ↔ temps clair), annoncée aux joueurs |

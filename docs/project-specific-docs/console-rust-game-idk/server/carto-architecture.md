@@ -6,15 +6,15 @@
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
 | 92-118 | — Commandes de chat |
-| 119-134 | — Console de l'hôte (stdin) |
-| 135-143 | — Animaux et index de tuiles |
-| 144-160 | — Sessions et déconnexions |
-| 161-189 | Monde par chunks |
-| 190-196 | — Streaming de chunks |
-| 197-214 | IA des animaux (paramétrique) |
-| 215-222 | — Nourrir et reproduction |
-| 223-255 | Sauvegarde |
-| 256-260 | Docs liées |
+| 119-135 | — Console de l'hôte (stdin) |
+| 136-144 | — Animaux et index de tuiles |
+| 145-161 | — Sessions et déconnexions |
+| 162-190 | Monde par chunks |
+| 191-197 | — Streaming de chunks |
+| 198-215 | IA des animaux (paramétrique) |
+| 216-223 | — Nourrir et reproduction |
+| 224-256 | Sauvegarde |
+| 257-261 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -120,12 +120,13 @@ Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Us
 
 `run` lance `read_console` : un thread `std` détaché lit `std::io::stdin()` ligne par ligne et pousse `Event::Console(ligne)` dans le même canal d'événements que les connexions. Fin de l'entrée ou erreur (docker sans tty) : le thread s'arrête sans log. Pas `tokio::io::stdin()` : sa lecture bloquante ne s'annule pas et ferait attendre l'arrêt du runtime (Ctrl-C, fin des tests) jusqu'au prochain Entrée ; le thread détaché meurt avec le processus. Dans docker, `stdin_open` et `tty` du service `server` permettent `docker attach` (détacher : Ctrl-P Ctrl-Q).
 
-`run` intercepte `Event::Console` : `commands::console(game, ligne)` traite la ligne et renvoie `true` pour `/save`, auquel cas `run` appelle `save_in_background(.., manual = true)` (même écriture asynchrone que l'autosave, mais sans toucher au compteur ni à la rotation des backups ; journal « world saved »). Passer par `Game::event` ignore `/save` (pas d'accès disque dans `Game`). Table à part de `COMMANDS` : jamais accessible aux joueurs. Le `/` initial est optionnel, le nom de commande insensible à la casse, la ligne vide ignorée ; commande inconnue : `warn` « unknown console command /x, try /save /say /list /kick /weather /time /give ». Les réponses vont dans le journal du serveur (`tracing`), pas aux joueurs.
+`run` intercepte `Event::Console` : `commands::console(game, ligne)` traite la ligne et renvoie `true` pour `/save`, auquel cas `run` appelle `save_in_background(.., manual = true)` (même écriture asynchrone que l'autosave, mais sans toucher au compteur ni à la rotation des backups ; journal « world saved »). Passer par `Game::event` ignore `/save` (pas d'accès disque dans `Game`). Table à part de `COMMANDS` : jamais accessible aux joueurs. Le `/` initial est optionnel, le nom de commande insensible à la casse, la ligne vide ignorée ; commande inconnue : `warn` « unknown console command /x, try /save /say /msg /list /kick /weather /time /give ». Les réponses vont dans le journal du serveur (`tracing`), pas aux joueurs.
 
 | Commande | Effet |
 |---|---|
 | `/save` | sauvegarde immédiate (sans rotation) ; « world is not persisted » si pas de dossier de monde ; ignorée (warn « previous save still writing, skipped ») si une écriture est en cours |
 | `/say <texte>` | `LogKind::System` à tous : `[host] <texte>` ; texte nettoyé comme le chat (`clean_chat`) |
+| `/msg <nom> <texte>` | `LogKind::System` au seul joueur : `[host] (private) <texte>` ; nom en ligne par `longest_name_prefix` (espaces possibles, casse ASCII ignorée), texte `clean_chat` ; nom introuvable : `warn` « no player named … online », texte vide : `warn` usage ; succès : `info` « sent to <nom> » |
 | `/list` | une ligne `info` par joueur en ligne, triée : `nom x,y` ; « no player online » |
 | `/kick <nom>` | nom = tout l'argument, casse ASCII ignorée (comme `/tp`) ; `Rejected("kicked by host")` puis `Game::leave` (la chute du `tx` ferme la connexion, le joueur passe dans `offline`) ; inconnu : `warn` « no player named X online » |
 | `/weather` | `Game::skip_weather` met `next_weather` à maintenant : le prochain `tick` bascule `raining`, diffuse `ServerMsg::Weather` et annonce « It starts raining. » / « The rain stops. », puis tire la durée de l'épisode suivant ; `info` « weather will change on next tick » |
