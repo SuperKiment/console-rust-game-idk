@@ -126,6 +126,8 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/take <objet> [n]` | reprend `n` objets (défaut 1) du coffre que tu regardes ; refusé s'il en manque ou si ta pile dépasserait 999 ; le contenu se lit avec `e` |
 
+Un message privé reçu ou une ligne de chat qui contient ton nom fait sonner le terminal (cloche), sauf en incognito.
+
 ## Config client
 
 Au premier lancement, un assistant pose quelques questions (symboles Unicode et emoji, couleurs, nom, serveur, incognito) et écrit le fichier de config. `--configure` le relance à tout moment (`docker compose run --rm client --configure` en docker) ; Échap quitte sans rien sauvegarder.

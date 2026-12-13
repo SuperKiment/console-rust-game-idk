@@ -343,7 +343,7 @@ fn plural(name: &str, n: usize) -> String {
 }
 
 /// Vrai si `text` contient `name` (insensible à la casse ASCII ; nom vide : jamais).
-fn mentions(text: &str, name: &str) -> bool {
+pub(crate) fn mentions(text: &str, name: &str) -> bool {
     !name.is_empty() && text.to_ascii_lowercase().contains(&name.to_ascii_lowercase())
 }
 
