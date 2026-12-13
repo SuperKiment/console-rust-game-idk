@@ -22,6 +22,12 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "who", usage: "who", help: "players online, distance and direction", run: who },
     Command { name: "seen", usage: "seen <name>", help: "when a player was last online", run: seen },
     Command { name: "me", usage: "me <action>", help: "describe an action to everyone", run: me },
+    Command {
+        name: "roll",
+        usage: "roll [n]",
+        help: "roll a die (1-n, default 6), seen by everyone",
+        run: roll,
+    },
     Command { name: "msg", usage: "msg <name> <text>", help: "private message", run: msg },
     Command { name: "r", usage: "r <text>", help: "reply to your last private message", run: reply },
     Command { name: "tp", usage: "tp <name>", help: "teleport next to a player", run: tp },
@@ -233,6 +239,19 @@ fn me(game: &mut Game, conn: ConnId, args: &str) {
     }
     let Some(name) = game.players.get(&conn).map(|p| p.name.clone()) else { return };
     game.broadcast_log(LogKind::Info, format!("* {name} {args}"));
+}
+
+/// `/roll [n]` : dé de 1 à n (6 par défaut, n de 2 à 1000), résultat diffusé à tous.
+fn roll(game: &mut Game, conn: ConnId, args: &str) {
+    let n = if args.is_empty() {
+        Some(6)
+    } else {
+        args.trim().parse::<u32>().ok().filter(|n| (2..=1000).contains(n))
+    };
+    let Some(n) = n else { return usage(game, conn, "roll") };
+    let Some(name) = game.players.get(&conn).map(|p| p.name.clone()) else { return };
+    let v = 1 + game.rng.below(n as usize);
+    game.broadcast_log(LogKind::Info, format!("* {name} rolls {v} (1-{n})"));
 }
 
 /// Les noms peuvent contenir des espaces : le plus long nom (casse ASCII ignorée) suivi d'un espace dans `args`.
@@ -678,6 +697,27 @@ mod tests {
         run(&mut g, 1, "me");
         assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /me <action>");
         assert!(logs(&mut rxs[1]).is_empty());
+    }
+
+    #[test]
+    fn roll_broadcasts_and_checks_args() {
+        let (mut g, mut rxs) = setup();
+        let value = |text: &str, n: u32| -> u32 {
+            let v = text.strip_prefix("* alice rolls ").and_then(|t| t.strip_suffix(&format!(" (1-{n})")));
+            v.expect(text).parse().unwrap()
+        };
+        for (cmd, n) in [("roll", 6), ("roll 20", 20), ("roll 2", 2), ("roll 1000", 1000)] {
+            run(&mut g, 1, cmd);
+            for rx in &mut rxs {
+                let v = value(&logs(rx)[0].text, n);
+                assert!((1..=n).contains(&v), "{cmd}: {v}");
+            }
+        }
+        for cmd in ["roll 1", "roll 0", "roll x", "roll 1001", "roll -3"] {
+            run(&mut g, 1, cmd);
+            assert_eq!(logs(&mut rxs[0])[0].text, "Usage: /roll [n]", "{cmd}");
+            assert!(logs(&mut rxs[1]).is_empty(), "{cmd}");
+        }
     }
 
     #[test]
