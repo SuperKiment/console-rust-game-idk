@@ -89,7 +89,7 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 | fleur | vache, mouton, lapin |
 | baie | poule, canard, chien, renard |
 | poisson | chat |
-| fibre | chèvre |
+| fibre | chèvre, lézard |
 | champignon | cochon |
 
 Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
