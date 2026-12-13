@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
-| 92-117 | — Commandes de chat |
-| 118-133 | — Console de l'hôte (stdin) |
-| 134-142 | — Animaux et index de tuiles |
-| 143-159 | — Sessions et déconnexions |
-| 160-188 | Monde par chunks |
-| 189-195 | — Streaming de chunks |
-| 196-213 | IA des animaux (paramétrique) |
-| 214-221 | — Nourrir et reproduction |
-| 222-254 | Sauvegarde |
-| 255-259 | Docs liées |
+| 92-118 | — Commandes de chat |
+| 119-134 | — Console de l'hôte (stdin) |
+| 135-143 | — Animaux et index de tuiles |
+| 144-160 | — Sessions et déconnexions |
+| 161-189 | Monde par chunks |
+| 190-196 | — Streaming de chunks |
+| 197-214 | IA des animaux (paramétrique) |
+| 215-222 | — Nourrir et reproduction |
+| 223-255 | Sauvegarde |
+| 256-260 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -99,6 +99,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/who` | une ligne `Info` par joueur en ligne, triée par nom : distance (`Pos::dist`) et secteur (`Pos::compass`, 8 directions, `here` sous 2 tuiles) |
 | `/seen <nom>` | nom exact (espaces permis, casse ASCII ignorée) : en ligne → « X is online. » ; dans `game.offline` → « X was last seen 2 h ago. » (`ago` : min, h, days ; moins de 60 s : « X left just now. ») ; inconnu → « Nobody named X has played here. » |
 | `/me <action>` | `Info` à tous : `* alice <action>` |
+| `/roll [n]` | `Info` à tous : `* alice rolls 4 (1-6)` (n de 2 à 1000, 6 par défaut) |
 | `/msg <nom> <texte>` | `Chat { from: "alice -> bob" }` à l'expéditeur et au destinataire (une copie si message à soi-même) ; le destinataire est le plus long nom en ligne suivi d'un espace, casse ASCII ignorée (les noms peuvent en contenir) ; mémorise l'expéditeur dans `Player::last_msg_from` du destinataire (non sauvegardé) ; si personne en ligne ne correspond, même recherche parmi les clés de `Game.offline` : le message est empilé dans `Game.mail` (au plus `MAX_MAIL` = 20 par joueur, le plus ancien est retiré ; sauvegardé depuis la v8, champ `mail`) et l'expéditeur reçoit « <Nom> is offline, they will get your message when they join. » |
 | `/r <texte>` | répond au dernier expéditeur de `/msg` (`last_msg_from`) en rappelant `msg` avec `"<nom> <texte>"` ; « Nobody sent you a private message. » si `None`, « No player named X online. » si X est inconnu ; s'il est parti, le message passe par le courrier hors ligne de `msg` |
 | `/tp <nom>` | nom = tout l'argument (espaces permis), casse ASCII ignorée ; place le joueur sur la 1re tuile voisine libre de la cible (`Game::free_spot_near`, même règle que le retour des animaux apprivoisés), annule `pending_move`, effet `Dust`, log Info aux deux ; refus : « No player named X online. », « You are already here. », « No room next to X. ». Chunks et position suivent au tick suivant |
