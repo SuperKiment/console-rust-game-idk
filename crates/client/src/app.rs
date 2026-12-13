@@ -1,6 +1,7 @@
 //! Client main loop: terminal input, network events and rendering.
 
 use std::cell::Cell;
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind};
@@ -96,6 +97,8 @@ pub struct App {
     chat_draft: String,
     /// Défilement max de l'aide, écrit par `ui::help::draw` (la hauteur visible n'est connue qu'au rendu).
     pub help_max_scroll: Cell<u16>,
+    /// Cloche du terminal à émettre après le prochain rendu (une seule par image).
+    bell: bool,
 }
 
 impl App {
@@ -122,6 +125,7 @@ impl App {
             history_pos: None,
             chat_draft: String::new(),
             help_max_scroll: Cell::new(0),
+            bell: false,
         }
     }
 }
@@ -150,6 +154,7 @@ pub async fn run(terminal: &mut DefaultTerminal, config: Config) -> std::io::Res
         history_pos: None,
         chat_draft: String::new(),
         help_max_scroll: Cell::new(0),
+        bell: false,
     };
     let mut input = EventStream::new();
     let mut frame = tokio::time::interval(FRAME);
@@ -162,6 +167,11 @@ pub async fn run(terminal: &mut DefaultTerminal, config: Config) -> std::io::Res
             Some(ev) = net_events.recv() => app.on_net(ev),
             _ = frame.tick() => {
                 terminal.draw(|f| crate::ui::draw(f, &app))?;
+                if std::mem::take(&mut app.bell) {
+                    let mut out = std::io::stdout();
+                    out.write_all(b"\x07")?;
+                    out.flush()?;
+                }
                 let now = Instant::now();
                 if now >= app.next_map_save {
                     app.save_map();
@@ -190,6 +200,21 @@ pub(crate) async fn terminate_signal() {
     std::future::pending::<()>().await
 }
 
+/// Vrai si la ligne doit faire sonner le terminal : message privé reçu ou chat public qui
+/// mentionne `me`, jamais en incognito ni pour ses propres messages. `from` d'un privé vaut
+/// « auteur -> destinataire » (serveur : `commands.rs`, `game.rs`).
+fn rings(line: &LogLine, me: &str, incognito: bool) -> bool {
+    let LogKind::Chat { from } = &line.kind else { return false };
+    if incognito {
+        return false;
+    }
+    let (author, to) = match from.split_once(" -> ") {
+        Some((a, t)) => (a, Some(t)),
+        None => (from.as_str(), None),
+    };
+    author != me && (to == Some(me) || crate::ui::game::mentions(&line.text, me))
+}
+
 impl App {
     fn on_net(&mut self, ev: NetEvent) {
         match ev {
@@ -205,6 +230,11 @@ impl App {
                 // Autre monde : la carte du précédent est écrite avant que le Welcome ne la vide.
                 if welcome_seed.is_some_and(|s| self.map_seed.is_some_and(|m| m != s)) {
                     self.save_map();
+                }
+                if let ServerMsg::Log(line) = &msg
+                    && rings(line, &self.state.name, self.incognito)
+                {
+                    self.bell = true;
                 }
                 self.state.apply(msg, Instant::now());
                 if let Some(seed) = welcome_seed.filter(|s| self.map_seed != Some(*s)) {
@@ -452,6 +482,50 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyEvent, KeyModifiers};
     use idk_shared::geo::Dir;
+
+    fn chat(from: &str, text: &str) -> LogLine {
+        LogLine::new(LogKind::Chat { from: from.into() }, text)
+    }
+
+    #[test]
+    fn rings_on_private_received() {
+        assert!(rings(&chat("bob -> alice", "psst"), "alice", false));
+    }
+
+    #[test]
+    fn rings_not_on_private_sent() {
+        assert!(!rings(&chat("alice -> bob", "psst"), "alice", false));
+    }
+
+    #[test]
+    fn rings_on_public_mention() {
+        assert!(rings(&chat("bob", "hey Alice !"), "alice", false));
+        assert!(!rings(&chat("bob", "hey"), "alice", false));
+    }
+
+    #[test]
+    fn rings_not_on_own_message_with_own_name() {
+        assert!(!rings(&chat("alice", "I am alice"), "alice", false));
+    }
+
+    #[test]
+    fn rings_not_on_info_with_name() {
+        assert!(!rings(&LogLine::new(LogKind::Info, "alice found wood"), "alice", false));
+    }
+
+    #[test]
+    fn rings_not_in_incognito() {
+        assert!(!rings(&chat("bob -> alice", "psst"), "alice", true));
+        assert!(!rings(&chat("bob", "alice ?"), "alice", true));
+    }
+
+    #[test]
+    fn on_net_log_sets_bell() {
+        let mut app = App::for_test(Status::Online);
+        app.state.name = "alice".into();
+        app.on_net(NetEvent::Msg(ServerMsg::Log(chat("bob -> alice", "psst"))));
+        assert!(app.bell);
+    }
 
     #[test]
     fn rejected_leaves_chat_mode() {
