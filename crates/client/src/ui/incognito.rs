@@ -70,15 +70,16 @@ fn draw_editor(f: &mut Frame, app: &App, area: Rect) {
     map::render(f.buffer_mut(), text, &app.state, &style, Instant::now());
 }
 
-/// Total gutter width (digits and a trailing space) for lines `first..=last`.
+/// Total gutter width (digits and a trailing space) for lines `first..=last`, numérotées par `editor_coord`
+/// (le bouclage 10000 -> 1 dans la vue garde la largeur du plus grand nombre affiché).
 fn gutter_width(first: i32, last: i32) -> u16 {
-    let digits = first.to_string().len().max(last.to_string().len());
+    let digits = (first..=last).map(|y| editor_coord(y).to_string().len()).max().unwrap_or(0);
     digits.max(MIN_GUTTER) as u16 + 1
 }
 
-/// Line number right-aligned in a gutter of total width `width`.
+/// Numéro de ligne (`editor_coord(y)`, comme `Ln` de la barre d'état) aligné à droite dans une gouttière de largeur `width`.
 fn gutter_line(y: i32, width: u16) -> String {
-    format!("{y:>w$} ", w = width as usize - 1)
+    format!("{:>w$} ", editor_coord(y), w = width as usize - 1)
 }
 
 fn draw_log(f: &mut Frame, app: &App, area: Rect) {
@@ -308,13 +309,22 @@ mod tests {
     }
 
     #[test]
-    fn gutter_aligns_right_and_handles_negatives() {
+    fn gutter_aligns_right_and_wraps_like_ln() {
         assert_eq!(gutter_width(5, 30), 4);
-        assert_eq!(gutter_width(-12, 8), 4);
-        assert_eq!(gutter_width(-1200, -1180), 6);
-        assert_eq!(gutter_line(7, 4), "  7 ");
-        assert_eq!(gutter_line(-12, 5), " -12 ");
-        assert_eq!(gutter_line(1000, 5), "1000 ");
+        assert_eq!(gutter_width(-3, 3), 6);
+        assert_eq!(gutter_width(-1200, -1180), 5);
+        assert_eq!(gutter_line(6, 4), "  7 ");
+        assert_eq!(gutter_line(-1, 6), "10000 ");
+        assert_eq!(gutter_line(0, 6), "    1 ");
+        assert_eq!(gutter_line(1000, 5), "1001 ");
+    }
+
+    #[test]
+    fn gutter_matches_status_bar_ln() {
+        for y in [-25_000, -1, 0, 41, 9_999, 10_000] {
+            let width = gutter_width(y - 5, y + 5);
+            assert_eq!(gutter_line(y, width).trim(), editor_coord(y).to_string());
+        }
     }
 
     #[test]
