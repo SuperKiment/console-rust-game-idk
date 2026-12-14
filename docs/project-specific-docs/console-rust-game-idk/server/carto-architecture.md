@@ -205,7 +205,7 @@ flowchart TD
 |---|---|
 | `step_ms` | délai entre deux pas (jitter de plus ou moins 25 %) |
 | `idle` | probabilité de rester immobile (animal sauvage : au moins 0,95 la nuit) |
-| `flee_radius` | fuit les joueurs plus proches que cette distance (0 = ne fuit jamais, même avec un joueur sur sa tuile) |
+| `flee_radius` | fuit les joueurs plus proches que cette distance (0 = ne fuit jamais, même avec un joueur sur sa tuile) ; ignore les joueurs qui ont `food` de l'espèce dans leur inventaire (`threat` dans `act` : sinon impossible à nourrir) |
 | `curious_radius` | s'approche des joueurs plus proches, une fois sur deux (arrêt à `FOLLOW_DIST` = 2 ; 0 = indifférent) |
 | `tameable` | une caresse le fait suivre le joueur ; une nouvelle caresse du maître bascule suit / reste (`Animal.staying`, sauvegardé) ; `/release` le libère ; caressé par un autre joueur, il change de maître (et suit) si le maître est hors ligne depuis `TAME_EXPIRY_SECS` (7 jours réels) ou inconnu, sinon « loyal to » |
 | `sound_chance` | probabilité par pas d'émettre un son |
