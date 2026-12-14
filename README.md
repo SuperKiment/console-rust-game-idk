@@ -94,6 +94,8 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 | fibre | chèvre, lézard |
 | champignon | cochon |
 
+Un animal craintif ne fuit pas un joueur qui a son aliment dans le sac.
+
 Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
 ## Météo

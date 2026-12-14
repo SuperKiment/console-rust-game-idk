@@ -99,6 +99,12 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     // Maître déconnecté : l'animal reste à lui, il ne retombe pas dans les comportements sauvages.
     let owner_offline = a.tamed_by.is_some() && owner.is_none();
     let nearest = players.iter().map(|(_, p)| *p).min_by_key(|p| p.dist(pos));
+    let threat = game
+        .players
+        .values()
+        .filter(|p| !p.inventory.iter().any(|&(i, c)| i == def.food && c > 0))
+        .map(|p| p.pos)
+        .min_by_key(|p| p.dist(pos));
     let mut delay = ai.step_ms;
 
     let intent = match (owner, nearest) {
@@ -115,9 +121,10 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         (Some(_), _) => wander(game, 0.85),
         (None, _) if owner_offline => wander(game, 0.85),
         // rayon 0 = jamais, même joueur sur la tuile de l'animal (les joueurs le traversent)
-        (None, Some(n)) if ai.flee_radius > 0 && n.dist(pos) <= ai.flee_radius => {
+        // ne fuit pas un joueur qui porte son aliment (sinon impossible à nourrir)
+        _ if threat.is_some_and(|t| ai.flee_radius > 0 && t.dist(pos) <= ai.flee_radius) => {
             delay = ai.step_ms / 2;
-            n.dir_to(pos).or_else(|| wander(game, 0.0))
+            threat.and_then(|t| t.dir_to(pos)).or_else(|| wander(game, 0.0))
         }
         (None, Some(n))
             if ai.curious_radius > 0
@@ -523,6 +530,22 @@ mod tests {
     #[test]
     fn rabbits_flee() {
         let (mut g, rabbit, _rx, now) = setup(Species::Rabbit, (2, 0));
+        run(&mut g, now, 3);
+        assert!(g.animals()[&rabbit].pos().dist(g.players[&1].pos) > 2);
+    }
+
+    #[test]
+    fn rabbit_does_not_flee_player_carrying_its_food() {
+        let (mut g, rabbit, _rx, now) = setup(Species::Rabbit, (2, 0));
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Flower, 1)];
+        run(&mut g, now, 3);
+        assert!(g.animals()[&rabbit].pos().dist(g.players[&1].pos) <= 2);
+    }
+
+    #[test]
+    fn rabbit_flees_player_carrying_other_item() {
+        let (mut g, rabbit, _rx, now) = setup(Species::Rabbit, (2, 0));
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wood, 1)];
         run(&mut g, now, 3);
         assert!(g.animals()[&rabbit].pos().dist(g.players[&1].pos) > 2);
     }
