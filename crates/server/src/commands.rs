@@ -33,6 +33,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "tp", usage: "tp <name>", help: "teleport next to a player", run: tp },
     Command { name: "sethome", usage: "sethome", help: "remember this spot as your home", run: sethome },
     Command { name: "home", usage: "home", help: "teleport to your home (or spawn)", run: home },
+    Command { name: "spawn", usage: "spawn", help: "teleport to the spawn point", run: spawn },
     Command {
         name: "back",
         usage: "back",
@@ -369,13 +370,38 @@ fn sethome(game: &mut Game, conn: ConnId, _args: &str) {
 }
 
 fn home(game: &mut Game, conn: ConnId, _args: &str) {
-    let Some((home, pos)) = game.players.get(&conn).map(|p| (p.home, p.pos)) else { return };
-    let (target, blocked, already) = match home {
-        Some(h) => (h, "Your home is blocked.", "You are already home."),
+    let Some(home) = game.players.get(&conn).map(|p| p.home) else { return };
+    match home {
+        Some(h) => go_to(game, conn, h, "Your home is blocked.", "You are already home.", "You go home."),
         None => {
-            (game.world.spawn_point(), "The spawn point is blocked.", "You are already at the spawn point.")
+            let spawn = game.world.spawn_point();
+            go_to(
+                game,
+                conn,
+                spawn,
+                "The spawn point is blocked.",
+                "You are already at the spawn point.",
+                "No home set, back to spawn.",
+            );
         }
-    };
+    }
+}
+
+fn spawn(game: &mut Game, conn: ConnId, _args: &str) {
+    let target = game.world.spawn_point();
+    go_to(
+        game,
+        conn,
+        target,
+        "The spawn point is blocked.",
+        "You are already at the spawn point.",
+        "You go to the spawn point.",
+    );
+}
+
+/// Téléporte le joueur sur `target` (ou la voisine libre la plus proche), avec les messages donnés.
+fn go_to(game: &mut Game, conn: ConnId, target: Pos, blocked: &str, already: &str, done: &str) {
+    let Some(pos) = game.players.get(&conn).map(|p| p.pos) else { return };
     // Déjà sur place : la tuile n'est pas `free` (on l'occupe), on ne bouge pas.
     if pos == target {
         return game.tell(conn, LogKind::Info, already);
@@ -387,8 +413,7 @@ fn home(game: &mut Game, conn: ConnId, _args: &str) {
     };
     game.teleport_player(conn, spot);
     game.effect(spot, Effect::Dust);
-    let msg = if home.is_some() { "You go home." } else { "No home set, back to spawn." };
-    game.tell(conn, LogKind::Info, msg);
+    game.tell(conn, LogKind::Info, done);
 }
 
 fn back(game: &mut Game, conn: ConnId, _args: &str) {
@@ -953,6 +978,31 @@ mod tests {
             msgs.iter()
                 .any(|m| matches!(m, ServerMsg::Log(l) if l.text == "You are already at the spawn point."))
         );
+    }
+
+    #[test]
+    fn spawn_goes_to_spawn_and_back_returns() {
+        let (mut g, mut rxs) = setup();
+        let spawn = g.world.spawn_point();
+        let h = Pos::new(spawn.x + 200, spawn.y);
+        g.players.get_mut(&1).unwrap().pos = h;
+        run(&mut g, 1, "sethome");
+        drain(&mut rxs[0]);
+        run(&mut g, 1, "spawn");
+        assert!(g.players[&1].pos.dist(spawn) <= 1);
+        assert_eq!(logs(&mut rxs[0])[0].text, "You go to the spawn point.");
+        run(&mut g, 1, "back");
+        assert_eq!(g.players[&1].pos, h);
+    }
+
+    #[test]
+    fn spawn_at_spawn_stays_put() {
+        let (mut g, mut rxs) = setup();
+        let spawn = g.world.spawn_point();
+        g.players.get_mut(&1).unwrap().pos = spawn;
+        run(&mut g, 1, "spawn");
+        assert_eq!(g.players[&1].pos, spawn);
+        assert_eq!(logs(&mut rxs[0])[0].text, "You are already at the spawn point.");
     }
 
     #[test]
