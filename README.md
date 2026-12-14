@@ -53,6 +53,7 @@ Le serveur lit des commandes sur son entrée standard. Avec docker : `docker att
 | `/weather` | bascule la météo tout de suite (pluie ↔ temps clair), annoncée aux joueurs |
 | `/time day\|night` | règle l'heure du monde sur 07:00 ou 21:00, envoyée aux joueurs (non sauvegardé) |
 | `/give <nom> <objet> [n]` | ajoute `n` (1 par défaut) `objet` au sac du joueur (refusé si la pile dépasse le maximum) ; le joueur est prévenu |
+| `/tp <nom> <x> <y>` | téléporte le joueur en (x, y) ou sur une tuile libre voisine (le nom peut contenir des espaces) ; il est prévenu, `/back` le ramène |
 
 Le `/` initial est optionnel. Sans terminal (entrée standard fermée), la console s'éteint et le serveur tourne normalement.
 

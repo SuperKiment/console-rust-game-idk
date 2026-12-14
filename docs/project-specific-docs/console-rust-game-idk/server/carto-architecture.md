@@ -6,15 +6,15 @@
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
 | 92-119 | — Commandes de chat |
-| 120-136 | — Console de l'hôte (stdin) |
-| 137-145 | — Animaux et index de tuiles |
-| 146-162 | — Sessions et déconnexions |
-| 163-191 | Monde par chunks |
-| 192-198 | — Streaming de chunks |
-| 199-216 | IA des animaux (paramétrique) |
-| 217-224 | — Nourrir et reproduction |
-| 225-257 | Sauvegarde |
-| 258-262 | Docs liées |
+| 120-137 | — Console de l'hôte (stdin) |
+| 138-146 | — Animaux et index de tuiles |
+| 147-163 | — Sessions et déconnexions |
+| 164-192 | Monde par chunks |
+| 193-199 | — Streaming de chunks |
+| 200-217 | IA des animaux (paramétrique) |
+| 218-225 | — Nourrir et reproduction |
+| 226-258 | Sauvegarde |
+| 259-263 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -121,7 +121,7 @@ Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Us
 
 `run` lance `read_console` : un thread `std` détaché lit `std::io::stdin()` ligne par ligne et pousse `Event::Console(ligne)` dans le même canal d'événements que les connexions. Fin de l'entrée ou erreur (docker sans tty) : le thread s'arrête sans log. Pas `tokio::io::stdin()` : sa lecture bloquante ne s'annule pas et ferait attendre l'arrêt du runtime (Ctrl-C, fin des tests) jusqu'au prochain Entrée ; le thread détaché meurt avec le processus. Dans docker, `stdin_open` et `tty` du service `server` permettent `docker attach` (détacher : Ctrl-P Ctrl-Q).
 
-`run` intercepte `Event::Console` : `commands::console(game, ligne)` traite la ligne et renvoie `true` pour `/save`, auquel cas `run` appelle `save_in_background(.., manual = true)` (même écriture asynchrone que l'autosave, mais sans toucher au compteur ni à la rotation des backups ; journal « world saved »). Passer par `Game::event` ignore `/save` (pas d'accès disque dans `Game`). Table à part de `COMMANDS` : jamais accessible aux joueurs. Le `/` initial est optionnel, le nom de commande insensible à la casse, la ligne vide ignorée ; commande inconnue : `warn` « unknown console command /x, try /save /say /msg /list /kick /weather /time /give ». Les réponses vont dans le journal du serveur (`tracing`), pas aux joueurs.
+`run` intercepte `Event::Console` : `commands::console(game, ligne)` traite la ligne et renvoie `true` pour `/save`, auquel cas `run` appelle `save_in_background(.., manual = true)` (même écriture asynchrone que l'autosave, mais sans toucher au compteur ni à la rotation des backups ; journal « world saved »). Passer par `Game::event` ignore `/save` (pas d'accès disque dans `Game`). Table à part de `COMMANDS` : jamais accessible aux joueurs. Le `/` initial est optionnel, le nom de commande insensible à la casse, la ligne vide ignorée ; commande inconnue : `warn` « unknown console command /x, try /save /say /msg /list /kick /weather /time /give /tp ». Les réponses vont dans le journal du serveur (`tracing`), pas aux joueurs.
 
 | Commande | Effet |
 |---|---|
@@ -130,6 +130,7 @@ Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Us
 | `/msg <nom> <texte>` | `LogKind::System` au seul joueur : `[host] (private) <texte>` ; nom en ligne par `longest_name_prefix` (espaces possibles, casse ASCII ignorée), texte `clean_chat` ; nom introuvable : `warn` « no player named … online », texte vide : `warn` usage ; succès : `info` « sent to <nom> » |
 | `/list` | une ligne `info` par joueur en ligne, triée : `nom x,y` ; « no player online » |
 | `/kick <nom>` | nom = tout l'argument, casse ASCII ignorée (comme `/tp`) ; `Rejected("kicked by host")` puis `Game::leave` (la chute du `tx` ferme la connexion, le joueur passe dans `offline`) ; inconnu : `warn` « no player named X online » |
+| `/tp <nom> <x> <y>` | analyse depuis la droite (`y`, puis `x`, en `i32`), reste = nom (espaces permis, casse ASCII ignorée) ; cible si `ai::free`, sinon `free_spot_near`, sinon `warn` « spot x,y is blocked » ; `teleport_player` (alimente `/back`) + `Dust`, le joueur reçoit (System) « [host] teleported you to x, y. » ; erreurs : `warn` « usage: /tp <name> <x> <y> », « no player named X online » |
 | `/weather` | `Game::skip_weather` met `next_weather` à maintenant : le prochain `tick` bascule `raining`, diffuse `ServerMsg::Weather` et annonce « It starts raining. » / « The rain stops. », puis tire la durée de l'épisode suivant ; `info` « weather will change on next tick » |
 | `/time day\|night` | `Game::set_hour(7)` ou `set_hour(21)` : règle `Game.time_offset_ms` (non sauvegardé, 0 au démarrage) pour que `day_ms(maintenant)` vaille `heure * day_len / 24`, puis diffuse `ServerMsg::Time` tout de suite ; `info` « time set to 07:00 » / « time set to 21:00 », autre argument : `warn` « usage: /time day\|night » |
 | `/give <nom> <objet> [n]` | analyse depuis la droite (nom avec espaces possible) : dernier mot lu en `i64` : entier ≥ 1 = `n` (ramené à `u32`, saturé), entier ≤ 0 = `warn` « n must be at least 1 » sans rien donner, pas un entier = fait partie du nom d'objet et `n` = 1 ; objet par `def().name`, casse ignorée, joueur par nom (casse ASCII ignorée) ; si `count_of + n > MAX_STACK` : `warn` « X's bag is full », rien donné ; sinon `add_items`, `send_inventory`, log « The host gives you n objet. » au joueur et `info` « gave n objet to X » ; erreurs : `warn` « usage: /give <name> <item> [n] », « unknown item X », « no player named X online » |
