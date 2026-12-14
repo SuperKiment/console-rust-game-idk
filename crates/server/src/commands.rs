@@ -87,6 +87,7 @@ pub fn console(game: &mut Game, line: &str) -> bool {
         "list" => console_list(game),
         "kick" => console_kick(game, args),
         "give" => console_give(game, args),
+        "tp" => console_tp(game, args),
         "weather" => {
             game.skip_weather();
             tracing::info!("weather will change on next tick");
@@ -104,7 +105,7 @@ pub fn console(game: &mut Game, line: &str) -> bool {
         },
         _ => {
             tracing::warn!(
-                "unknown console command /{name}, try /save /say /msg /list /kick /weather /time /give"
+                "unknown console command /{name}, try /save /say /msg /list /kick /weather /time /give /tp"
             )
         }
     }
@@ -187,6 +188,31 @@ fn console_give(game: &mut Game, args: &str) {
     game.send_inventory(conn);
     game.tell(conn, LogKind::Info, format!("The host gives you {n} {item_name}."));
     tracing::info!("gave {n} {item_name} to {player_name}");
+}
+
+/// `/tp <nom> <x> <y>` : téléporte un joueur en ligne (analyse depuis la droite, le nom peut contenir des espaces).
+fn console_tp(game: &mut Game, args: &str) {
+    const USAGE: &str = "usage: /tp <name> <x> <y>";
+    let Some((rest, y)) = args.rsplit_once(char::is_whitespace) else { return tracing::warn!("{USAGE}") };
+    let Some((name, x)) = rest.trim_end().rsplit_once(char::is_whitespace) else {
+        return tracing::warn!("{USAGE}");
+    };
+    let (Ok(x), Ok(y)) = (x.parse::<i32>(), y.parse::<i32>()) else { return tracing::warn!("{USAGE}") };
+    let name = name.trim();
+    if name.is_empty() {
+        return tracing::warn!("{USAGE}");
+    }
+    let Some((&conn, p)) = game.players.iter().find(|(_, p)| p.name.eq_ignore_ascii_case(name)) else {
+        return tracing::warn!("no player named {name} online");
+    };
+    let name = p.name.clone();
+    let target = Pos::new(x, y);
+    let spot = if crate::ai::free(game, target) { Some(target) } else { game.free_spot_near(target) };
+    let Some(spot) = spot else { return tracing::warn!("spot {x},{y} is blocked") };
+    game.teleport_player(conn, spot);
+    game.effect(spot, Effect::Dust);
+    game.tell(conn, LogKind::System, format!("[host] teleported you to {}, {}.", spot.x, spot.y));
+    tracing::info!("{name} teleported to {},{}", spot.x, spot.y);
 }
 
 fn usage(game: &Game, conn: ConnId, name: &str) {
@@ -708,6 +734,35 @@ mod tests {
         }
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, MAX_STACK - 1)]);
         assert!(g.players.values().filter(|p| p.name != "alice").all(|p| p.inventory.is_empty()));
+        for rx in &mut rxs {
+            assert!(drain(rx).is_empty());
+        }
+    }
+
+    #[test]
+    fn console_tp_moves_player_and_notifies() {
+        let (mut g, mut rxs) = setup();
+        let target = Pos::new(500, -300);
+        g.world.set_tile(target, Tile::Grass);
+        console(&mut g, "/tp alice 500 -300");
+        let p = g.players[&1].pos;
+        assert!((p.x - 500).abs() <= 1 && (p.y + 300).abs() <= 1);
+        let texts: Vec<_> = logs(&mut rxs[0]).into_iter().map(|l| l.text).collect();
+        assert!(texts.iter().any(|t| t.starts_with("[host] teleported you to ")));
+        // Nom à espace, casse ignorée.
+        console(&mut g, "tp BOB smith 10 10");
+        let p = g.players[&2].pos;
+        assert!((p.x - 10).abs() <= 1 && (p.y - 10).abs() <= 1);
+    }
+
+    #[test]
+    fn console_tp_refuses_bad_input() {
+        let (mut g, mut rxs) = setup();
+        let before = g.players[&1].pos;
+        for line in ["tp alice 5", "tp alice x 3", "tp zed 1 2", "tp 1 2", "tp"] {
+            console(&mut g, line);
+        }
+        assert_eq!(g.players[&1].pos, before);
         for rx in &mut rxs {
             assert!(drain(rx).is_empty());
         }
