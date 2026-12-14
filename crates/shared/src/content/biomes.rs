@@ -49,7 +49,7 @@ content_table! {
             spawns: &[(Species::Rabbit, 0.6), (Species::Sheep, 0.3), (Species::Fox, 0.4)], precip: Precip::Snow },
         Tundra => BiomeDef { name: "tundra", bg: Rgb(44, 48, 56), elevation: LAND, climate: (0.05, 0.3),
             tiles: &[(Tile::Snow, 85), (Tile::Gravel, 10), (Tile::Rock, 2), (Tile::Pine, 1)],
-            spawns: &[(Species::Rabbit, 0.3)], precip: Precip::Snow },
+            spawns: &[(Species::Rabbit, 0.3), (Species::Fox, 0.3)], precip: Precip::Snow },
         Desert => BiomeDef { name: "desert", bg: Rgb(58, 50, 28), elevation: LAND, climate: (0.95, 0.1),
             tiles: &[(Tile::Sand, 90), (Tile::Cactus, 2), (Tile::Gravel, 4), (Tile::Rock, 1)],
             spawns: &[(Species::Lizard, 0.4)], precip: Precip::None },
@@ -62,7 +62,7 @@ content_table! {
         Mountain => BiomeDef { name: "mountain", bg: Rgb(38, 36, 34), elevation: (0.42, 0.54), climate: (0.5, 0.5),
             tiles: &[(Tile::Rock, 70), (Tile::Gravel, 30)], spawns: &[(Species::Goat, 0.4)], precip: Precip::Snow },
         Peak => BiomeDef { name: "peak", bg: Rgb(50, 52, 58), elevation: (0.54, 9.0), climate: (0.5, 0.5),
-            tiles: &[(Tile::Rock, 55), (Tile::Snow, 45)], spawns: &[], precip: Precip::Snow },
+            tiles: &[(Tile::Rock, 55), (Tile::Snow, 45)], spawns: &[(Species::Goat, 0.3)], precip: Precip::Snow },
     }
 }
 
