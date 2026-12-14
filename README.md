@@ -105,6 +105,8 @@ Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 2
 
 ## Commandes de chat
 
+Tab complète le dernier mot de la saisie avec le nom d'un joueur en ligne.
+
 Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/me`, `/roll`, `/msg`, `/r` et `/tp`, et `/give` qui prévient aussi le receveur) :
 
 | Commande | Effet |
