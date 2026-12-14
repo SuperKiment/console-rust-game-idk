@@ -369,6 +369,12 @@ impl App {
                         None => std::mem::take(&mut self.chat_draft),
                     };
                 }
+                KeyCode::Tab => {
+                    let names: Vec<&str> = self.state.online.iter().map(|(n, _)| n.as_str()).collect();
+                    if let Some(new) = complete_name(text, &names).filter(|n| n.chars().count() <= MAX_CHAT) {
+                        *text = new;
+                    }
+                }
                 KeyCode::Backspace => {
                     crate::input::pop_grapheme(text);
                 }
@@ -477,11 +483,57 @@ impl App {
     }
 }
 
+/// Complète le dernier mot de `text` avec un nom parmi `names` (préfixe, casse ASCII ignorée).
+/// Un seul candidat : nom complet + espace ; plusieurs : plus long préfixe commun ; sinon `None`.
+fn complete_name(text: &str, names: &[&str]) -> Option<String> {
+    let word = text.rsplit(' ').next().unwrap_or(text);
+    if word.is_empty() {
+        return None;
+    }
+    let wlen = word.chars().count();
+    let cands: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| {
+            n.chars().count() >= wlen && n.chars().zip(word.chars()).all(|(a, b)| a.eq_ignore_ascii_case(&b))
+        })
+        .collect();
+    let head = &text[..text.len() - word.len()];
+    match cands.as_slice() {
+        [] => None,
+        [one] => Some(format!("{head}{one} ")),
+        [first, rest @ ..] => {
+            let mut common: Vec<char> = first.chars().collect();
+            for n in rest {
+                let k = common.iter().zip(n.chars()).take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count();
+                common.truncate(k);
+            }
+            if common.len() <= wlen {
+                return None;
+            }
+            Some(format!("{head}{}", common.into_iter().collect::<String>()))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crossterm::event::{KeyEvent, KeyModifiers};
     use idk_shared::geo::Dir;
+
+    #[test]
+    fn complete_name_cases() {
+        let ab = ["alice", "bob"];
+        assert_eq!(complete_name("hi bo", &ab).as_deref(), Some("hi bob "));
+        assert_eq!(complete_name("/msg AL", &["alice"]).as_deref(), Some("/msg alice "));
+        assert_eq!(complete_name("x", &["alice"]), None);
+        assert_eq!(complete_name("hi ", &ab), None);
+        let bb = ["bob", "bobby"];
+        assert_eq!(complete_name("b", &bb).as_deref(), Some("bob"));
+        assert_eq!(complete_name("bob", &bb), None);
+        assert_eq!(complete_name("/tp ja", &["jane doe"]).as_deref(), Some("/tp jane doe "));
+    }
 
     fn chat(from: &str, text: &str) -> LogLine {
         LogLine::new(LogKind::Chat { from: from.into() }, text)
