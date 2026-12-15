@@ -54,6 +54,9 @@ pub enum Status {
     Rejected(String),
 }
 
+/// Tuile à construire au démarrage (le mur, pas la 1re de `buildable()` qui dépend de l'ordre de `Tile::ALL`).
+pub const DEFAULT_BUILD: Tile = Tile::Wall;
+
 /// Tuiles constructibles : celles qui ont un coût de construction.
 pub fn buildable() -> impl Iterator<Item = Tile> {
     Tile::ALL.iter().copied().filter(|t| !t.def().cost.is_empty())
@@ -108,7 +111,7 @@ impl App {
         Self {
             config: Config::default(),
             incognito: false,
-            build: buildable().next().expect("no buildable tile"),
+            build: DEFAULT_BUILD,
             state: GameState::default(),
             mode: Mode::Play,
             status,
@@ -135,7 +138,7 @@ pub async fn run(terminal: &mut DefaultTerminal, config: Config) -> std::io::Res
     let net = net::spawn(config.server.clone(), config.name.clone(), events_tx);
     let mut app = App {
         incognito: config.incognito,
-        build: buildable().next().expect("no buildable tile"),
+        build: DEFAULT_BUILD,
         config,
         state: GameState::default(),
         mode: Mode::Play,
@@ -435,12 +438,13 @@ impl App {
             Action::NextBuild => self.build = cycle(self.build, 1),
             Action::Break => self.send(ClientMsg::Break(facing)),
             Action::Mark => self.send(ClientMsg::Mark),
-            Action::Chat if !matches!(self.status, Status::Online) => {
+            Action::Chat | Action::Command if !matches!(self.status, Status::Online) => {
                 self.state.push_log(LogLine::new(LogKind::System, NOT_CONNECTED));
             }
-            Action::Chat => {
+            Action::Chat | Action::Command => {
                 self.history_pos = None;
-                self.mode = Mode::Chat(String::new());
+                let text = if action == Action::Command { "/" } else { "" };
+                self.mode = Mode::Chat(text.to_string());
             }
             Action::ToggleIncognito => self.incognito = !self.incognito,
             // Incognito : aucun popup de jeu dans le faux éditeur.
@@ -833,6 +837,23 @@ mod tests {
     }
 
     #[test]
+    fn command_opens_chat_with_slash_when_online() {
+        let mut app = App::for_test(Status::Online);
+        app.act(Action::Command);
+        assert!(matches!(&app.mode, Mode::Chat(text) if text == "/"));
+    }
+
+    #[test]
+    fn command_offline_stays_in_play_and_logs() {
+        let mut app = App::for_test(Status::Offline("gone".into()));
+        app.act(Action::Command);
+        assert!(matches!(app.mode, Mode::Play));
+        assert!(
+            matches!(&app.state.log.back().unwrap().line, LogLine { text, .. } if text == "Not connected.")
+        );
+    }
+
+    #[test]
     fn chat_offline_stays_in_play_and_logs() {
         let mut app = App::for_test(Status::Offline("gone".into()));
         app.act(Action::Chat);
@@ -840,6 +861,11 @@ mod tests {
         assert!(
             matches!(&app.state.log.back().unwrap().line, LogLine { text, .. } if text == "Not connected.")
         );
+    }
+
+    #[test]
+    fn default_build_is_buildable() {
+        assert!(buildable().any(|t| t == DEFAULT_BUILD));
     }
 
     #[test]
@@ -864,8 +890,8 @@ mod tests {
     #[test]
     fn next_build_changes_tile_sent_by_build() {
         let mut app = App::for_test(Status::Online);
-        let first = buildable().next().unwrap();
-        let second = buildable().nth(1).unwrap_or(first);
+        let first = DEFAULT_BUILD;
+        let second = cycle(first, 1);
         let facing = app.state.facing();
         app.act(Action::NextBuild);
         assert_eq!(app.build, second);
@@ -885,7 +911,7 @@ mod tests {
         app.act(Action::Build);
         assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Move(Dir::East));
         assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Move(Dir::North));
-        assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Build(Dir::North, buildable().next().unwrap()));
+        assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Build(Dir::North, DEFAULT_BUILD));
     }
 
     #[test]
