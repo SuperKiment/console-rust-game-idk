@@ -78,6 +78,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
 | `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), portail (ouvert ou fermé), lit, planches, clôture, panneau, torche, feu de camp, coffre (vide seulement), fleurs, hautes herbes, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau), dallage (redevient du gravier) : rapporte bois, pierre, fibre, fleur, baie ou champignon) |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
+| `/` | chat prérempli avec `/` (commande) |
 | `PgUp`, `PgDn`, `fin` | remonter, redescendre le journal, revenir en bas |
 | `m` | carte du monde plein écran, centrée sur toi (`←↑↓→`, `wasd`, `hjkl`, `zqsd` déplacent la vue d'un chunk, `m` ou `esc` referme ; sans effet en incognito) |
 | `F1` | aide : toutes les touches et la légende des glyphes (`F1` ou `esc` referme, `↑`/`↓`/`PgUp`/`PgDn` défilent ; sans effet en incognito) |
