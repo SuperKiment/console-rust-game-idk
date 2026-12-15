@@ -42,6 +42,8 @@ pub struct SpeciesDef {
     pub pet: &'static [&'static str],
     /// Objet qui le nourrit (interact avec l'objet dans le sac).
     pub food: Item,
+    /// Objet donné quand on le tond (`x` face à lui, délai côté serveur). `None` : rien à tondre.
+    pub shear: Option<Item>,
 }
 
 content_table! {
@@ -53,6 +55,7 @@ content_table! {
             sounds: &["Moo.", "Mooo!"],
             pet: &["The cow looks at you, chewing slowly.", "The cow lets out a happy moo."],
             food: Item::Flower,
+            shear: None,
         },
         Dog => SpeciesDef {
             name: "dog", glyph: glyph('d', 'd', "🐕"), fg: Rgb(205, 150, 90),
@@ -60,6 +63,7 @@ content_table! {
             sounds: &["Woof!", "Arf arf!"],
             pet: &["The dog wags its tail.", "The dog licks your hand."],
             food: Item::Berry,
+            shear: None,
         },
         Sheep => SpeciesDef {
             name: "sheep", glyph: glyph('s', 's', "🐑"), fg: Rgb(240, 240, 240),
@@ -67,6 +71,7 @@ content_table! {
             sounds: &["Baa.", "Baaa!"],
             pet: &["The sheep's wool is soft and warm.", "The sheep bleats contentedly."],
             food: Item::Flower,
+            shear: Some(Item::Fiber),
         },
         Chicken => SpeciesDef {
             name: "chicken", glyph: glyph('c', 'c', "🐔"), fg: Rgb(250, 230, 160),
@@ -74,6 +79,7 @@ content_table! {
             sounds: &["Cluck.", "Bok bok!"],
             pet: &["The chicken pecks at your fingers.", "The chicken flaps away indignantly."],
             food: Item::Berry,
+            shear: None,
         },
         Rabbit => SpeciesDef {
             name: "rabbit", glyph: glyph('r', 'r', "🐇"), fg: Rgb(200, 180, 160),
@@ -81,6 +87,7 @@ content_table! {
             sounds: &[],
             pet: &["The rabbit twitches its nose.", "The rabbit freezes, then relaxes."],
             food: Item::Flower,
+            shear: None,
         },
         Cat => SpeciesDef {
             name: "cat", glyph: glyph('f', 'f', "🐈"), fg: Rgb(220, 170, 110),
@@ -88,6 +95,7 @@ content_table! {
             sounds: &["Meow.", "Mrrp?"],
             pet: &["The cat purrs.", "The cat rubs against your leg."],
             food: Item::Fish,
+            shear: None,
         },
         Pig => SpeciesDef {
             name: "pig", glyph: glyph('p', 'p', "🐖"), fg: Rgb(240, 160, 170),
@@ -95,6 +103,7 @@ content_table! {
             sounds: &["Oink.", "Snort!"],
             pet: &["The pig snuffles happily.", "The pig rolls over for a belly rub."],
             food: Item::Mushroom,
+            shear: None,
         },
         Duck => SpeciesDef {
             name: "duck", glyph: glyph('u', 'u', "🦆"), fg: Rgb(120, 180, 90),
@@ -102,6 +111,7 @@ content_table! {
             sounds: &["Quack.", "Quack quack!"],
             pet: &["The duck waddles around you.", "The duck quacks and shakes its feathers."],
             food: Item::Berry,
+            shear: None,
         },
         Goat => SpeciesDef {
             name: "goat", glyph: glyph('g', 'g', "🐐"), fg: Rgb(190, 180, 165),
@@ -109,6 +119,7 @@ content_table! {
             sounds: &["Maaa.", "Meh-eh-eh!"],
             pet: &["The goat nibbles at your sleeve.", "The goat butts your hand gently."],
             food: Item::Fiber,
+            shear: None,
         },
         Fox => SpeciesDef {
             name: "fox", glyph: glyph('v', 'v', "🦊"), fg: Rgb(225, 120, 50),
@@ -116,6 +127,7 @@ content_table! {
             sounds: &["Yip!", "Ack-ack-ack!"],
             pet: &["The fox sniffs your hand warily.", "The fox lets you touch it, then darts back."],
             food: Item::Berry,
+            shear: None,
         },
         Lizard => SpeciesDef {
             name: "lizard", glyph: glyph('l', 'l', "🦎"), fg: Rgb(170, 190, 90),
@@ -123,6 +135,7 @@ content_table! {
             sounds: &["Tss.", "Tsss-tsk!"],
             pet: &["The lizard freezes, then lets you stroke its back.", "The lizard flicks its tongue at you."],
             food: Item::Fiber,
+            shear: None,
         },
     }
 }
@@ -153,6 +166,19 @@ mod tests {
                 s.name,
                 s.food
             );
+        }
+    }
+
+    #[test]
+    fn only_sheep_can_be_sheared_and_its_item_exists() {
+        for (species, def) in Species::ALL.iter().map(|s| (*s, s.def())) {
+            assert_eq!(def.shear.is_some(), species == Species::Sheep, "{}", def.name);
+            if let Some(item) = def.shear {
+                assert!(
+                    crate::content::ITEMS.iter().any(|i| i.name == item.def().name),
+                    "objet inconnu : {item:?}"
+                );
+            }
         }
     }
 
