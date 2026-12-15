@@ -54,6 +54,9 @@ pub enum Status {
     Rejected(String),
 }
 
+/// Tuile à construire au démarrage (le mur, pas la 1re de `buildable()` qui dépend de l'ordre de `Tile::ALL`).
+pub const DEFAULT_BUILD: Tile = Tile::Wall;
+
 /// Tuiles constructibles : celles qui ont un coût de construction.
 pub fn buildable() -> impl Iterator<Item = Tile> {
     Tile::ALL.iter().copied().filter(|t| !t.def().cost.is_empty())
@@ -108,7 +111,7 @@ impl App {
         Self {
             config: Config::default(),
             incognito: false,
-            build: buildable().next().expect("no buildable tile"),
+            build: DEFAULT_BUILD,
             state: GameState::default(),
             mode: Mode::Play,
             status,
@@ -135,7 +138,7 @@ pub async fn run(terminal: &mut DefaultTerminal, config: Config) -> std::io::Res
     let net = net::spawn(config.server.clone(), config.name.clone(), events_tx);
     let mut app = App {
         incognito: config.incognito,
-        build: buildable().next().expect("no buildable tile"),
+        build: DEFAULT_BUILD,
         config,
         state: GameState::default(),
         mode: Mode::Play,
@@ -843,6 +846,11 @@ mod tests {
     }
 
     #[test]
+    fn default_build_is_buildable() {
+        assert!(buildable().any(|t| t == DEFAULT_BUILD));
+    }
+
+    #[test]
     fn cycle_wraps_both_ways() {
         let list: Vec<Tile> = buildable().collect();
         let n = list.len() as i32;
@@ -864,8 +872,8 @@ mod tests {
     #[test]
     fn next_build_changes_tile_sent_by_build() {
         let mut app = App::for_test(Status::Online);
-        let first = buildable().next().unwrap();
-        let second = buildable().nth(1).unwrap_or(first);
+        let first = DEFAULT_BUILD;
+        let second = cycle(first, 1);
         let facing = app.state.facing();
         app.act(Action::NextBuild);
         assert_eq!(app.build, second);
@@ -885,7 +893,7 @@ mod tests {
         app.act(Action::Build);
         assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Move(Dir::East));
         assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Move(Dir::North));
-        assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Build(Dir::North, buildable().next().unwrap()));
+        assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Build(Dir::North, DEFAULT_BUILD));
     }
 
     #[test]
