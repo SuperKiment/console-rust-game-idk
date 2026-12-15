@@ -1,6 +1,6 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
-//! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`).
+//! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
 use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
@@ -131,12 +131,12 @@ fn console_msg(game: &mut Game, args: &str) {
     else {
         // Pas d'espace : nom seul sans texte (ou rien du tout).
         if !args.contains(' ') {
-            return tracing::warn!(USAGE);
+            return tracing::warn!("{USAGE}");
         }
         let first = args.split(' ').next().unwrap_or(args);
         return tracing::warn!("no player named {first} online");
     };
-    let Some(text) = clean_chat(&args[name.len()..]) else { return tracing::warn!(USAGE) };
+    let Some(text) = clean_chat(&args[name.len()..]) else { return tracing::warn!("{USAGE}") };
     let Some((&conn, _)) = game.players.iter().find(|(_, p)| p.name == name) else { return };
     game.tell(conn, LogKind::System, format!("[host] (private) {text}"));
     tracing::info!("sent to {name}");
