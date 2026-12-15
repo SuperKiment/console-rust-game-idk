@@ -62,6 +62,7 @@ mod tests {
     fn flowers_drop_flower() {
         let def = crate::content::Tile::Flowers.def();
         assert_eq!(def.drops, Some(Item::Flower));
+        assert_eq!(def.cost, &[(Item::Flower, 1)], "une fleur se replante");
         assert!(def.walkable, "les fleurs restent marchables");
     }
 
@@ -78,6 +79,7 @@ mod tests {
     fn mushroom_drops_mushroom_and_is_walkable() {
         let def = crate::content::Tile::Mushroom.def();
         assert_eq!(def.drops, Some(Item::Mushroom));
+        assert_eq!(def.cost, &[(Item::Mushroom, 1)], "un champignon se replante");
         assert!(def.walkable, "les champignons restent marchables");
     }
 

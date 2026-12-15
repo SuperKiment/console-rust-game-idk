@@ -49,7 +49,7 @@ content_table! {
     Tile: TileDef => TILES {
         Grass => TileDef { name: "grass", glyph: glyph('.', '·', "· "), fg: Rgb(98, 160, 72), ..GROUND },
         TallGrass => TileDef { name: "tall grass", glyph: glyph('"', '"', "\" "), fg: Rgb(120, 190, 80), breaks_into: Some(Tile::Grass), drops: Some(Item::Fiber), ..GROUND },
-        Flowers => TileDef { name: "flowers", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90), breaks_into: Some(Tile::Grass), drops: Some(Item::Flower), ..GROUND },
+        Flowers => TileDef { name: "flowers", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90), breaks_into: Some(Tile::Grass), drops: Some(Item::Flower), cost: &[(Item::Flower, 1)], ..GROUND },
         Dirt => TileDef { name: "dirt", glyph: glyph('.', '·', "· "), fg: Rgb(150, 110, 70), ..GROUND },
         Sand => TileDef { name: "sand", glyph: glyph('.', '∙', "∙ "), fg: Rgb(220, 200, 130), ..GROUND },
         Snow => TileDef { name: "snow", glyph: glyph('.', '·', "· "), fg: Rgb(230, 235, 245), ..GROUND },
@@ -67,7 +67,7 @@ content_table! {
         Fence => TileDef { name: "fence", glyph: glyph('|', '┼', "┼─"), fg: Rgb(170, 120, 70), drops: Some(Item::Wood), cost: &[(Item::Wood, 1)], ..OBSTACLE },
         BerryBush => TileDef { name: "berry bush", glyph: glyph('&', '♧', "🫐"), fg: Rgb(200, 60, 90), breaks_into: Some(Tile::BushEmpty), drops: Some(Item::Berry), ..OBSTACLE },
         BushEmpty => TileDef { name: "bare bush", glyph: glyph('{', '♤', "🌿"), fg: Rgb(70, 110, 60), breaks_into: Some(Tile::Grass), regrow: Some((Tile::BerryBush, 300)), cost: &[(Item::Berry, 1)], ..GROUND },
-        Mushroom => TileDef { name: "mushroom", glyph: glyph(';', 'τ', "🍄"), fg: Rgb(200, 160, 120), breaks_into: Some(Tile::Grass), drops: Some(Item::Mushroom), ..GROUND },
+        Mushroom => TileDef { name: "mushroom", glyph: glyph(';', 'τ', "🍄"), fg: Rgb(200, 160, 120), breaks_into: Some(Tile::Grass), drops: Some(Item::Mushroom), cost: &[(Item::Mushroom, 1)], ..GROUND },
         Sign => TileDef { name: "sign", glyph: glyph('?', '¶', "🪧"), fg: Rgb(190, 150, 100), drops: Some(Item::Wood), cost: &[(Item::Wood, 1)], ..OBSTACLE },
         Torch => TileDef { name: "torch", glyph: glyph('i', '¡', "🔥"), fg: Rgb(255, 190, 80), drops: Some(Item::Wood), cost: &[(Item::Wood, 1), (Item::Fiber, 1)], light: 5, ..OBSTACLE },
         Chest => TileDef { name: "chest", glyph: glyph('$', '⊟', "📦"), fg: Rgb(170, 120, 60), drops: Some(Item::Wood), cost: &[(Item::Wood, 4)], ..OBSTACLE },
