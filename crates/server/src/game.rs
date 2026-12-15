@@ -44,6 +44,8 @@ const MAX_SPAWN_SEARCH: i32 = 32;
 const SPAWN_SLIDE: i32 = 2;
 /// Délai avant de réessayer une repousse bloquée par un joueur ou un animal sur la tuile.
 const REGROW_RETRY: Duration = Duration::from_secs(10);
+/// Délai avant de pouvoir tondre à nouveau le même animal.
+const SHEAR_COOLDOWN: Duration = Duration::from_secs(300);
 
 /// Durée tirée du prochain épisode météo (précipitations si `raining`, sinon temps clair).
 fn weather_duration(rng: &mut Rng, raining: bool) -> Duration {
@@ -164,6 +166,8 @@ pub struct Animal {
     pub fed_until: Option<Instant>,
     /// Pas de nouveau repas ni de reproduction avant cet instant (délai après une naissance). Non sauvegardé.
     pub next_breed: Instant,
+    /// Pas de nouvelle tonte avant cet instant. Non sauvegardé.
+    pub next_shear: Instant,
 }
 
 impl Animal {
@@ -622,6 +626,13 @@ impl Game {
     }
 
     fn break_tile(&mut self, conn: ConnId, target: Pos, now: Instant) {
+        if let Some(id) = self.animal_at(target) {
+            let species = self.animals[&id].species;
+            if let Some(item) = species.def().shear {
+                self.shear(conn, id, item, now);
+                return;
+            }
+        }
         let def = self.world.tile(target).def();
         if self.world.tile(target) == Tile::Chest
             && self.world.chest(target).is_some_and(|inv| !inv.is_empty())
@@ -648,6 +659,23 @@ impl Game {
                 }
             }
             None => self.tell(conn, LogKind::Info, format!("Nothing to break here ({}).", def.name)),
+        }
+    }
+
+    /// Tond l'animal `id` (`x` face à lui) : donne `item` au joueur, puis `SHEAR_COOLDOWN` avant la suivante.
+    fn shear(&mut self, conn: ConnId, id: EntityId, item: Item, now: Instant) {
+        let name = self.animals[&id].species.def().name;
+        if now < self.animals[&id].next_shear {
+            self.tell(conn, LogKind::Info, format!("The {name}'s wool has not grown back yet."));
+            return;
+        }
+        let Some(player) = self.players.get_mut(&conn) else { return };
+        if add_item(&mut player.inventory, item) {
+            self.animal_mut(id).next_shear = now + SHEAR_COOLDOWN;
+            self.send_inventory(conn);
+            self.tell(conn, LogKind::Info, format!("You shear the {name} and get 1 {}.", item.def().name));
+        } else {
+            self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
         }
     }
 
@@ -730,6 +758,7 @@ impl Game {
                 next_step: now,
                 fed_until: None,
                 next_breed: now,
+                next_shear: now,
             },
         );
         self.animal_index.insert(pos, id);
@@ -1632,6 +1661,70 @@ pub(crate) mod tests {
         g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 3)];
         let mut new_rx = join_rx(&mut g, 2, "alice", now);
         assert!(drain(&mut new_rx).contains(&ServerMsg::Inventory(vec![(Item::Stone, 3)])));
+    }
+
+    /// Alice sur une prairie, un `species` posé à l'est ; renvoie son id et la tuile sous lui.
+    fn animal_east(g: &mut Game, species: Species, now: Instant) -> (EntityId, Pos) {
+        let o = grass_field(g);
+        let pos = Pos::new(o.x + 1, o.y);
+        g.world.set_tile(pos, Tile::Tree);
+        (g.insert_animal(species, pos, None, false, now).unwrap(), pos)
+    }
+
+    fn break_logs(g: &mut Game, rx: &mut Receiver<ServerMsg>, now: Instant) -> Vec<String> {
+        drain(rx);
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+        drain(rx)
+            .into_iter()
+            .filter_map(|m| match m {
+                ServerMsg::Log(l) => Some(l.text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shearing_a_sheep_gives_fiber_then_waits() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let (id, pos) = animal_east(&mut g, Species::Sheep, now);
+        let logs = break_logs(&mut g, &mut rx, now);
+        assert_eq!(logs, vec!["You shear the sheep and get 1 fiber.".to_string()]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Fiber, 1)]);
+        assert_eq!(g.animals()[&id].next_shear, now + SHEAR_COOLDOWN);
+        let logs = break_logs(&mut g, &mut rx, now);
+        assert_eq!(logs, vec!["The sheep's wool has not grown back yet.".to_string()]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Fiber, 1)]);
+        assert_eq!(g.world.tile(pos), Tile::Tree);
+        break_logs(&mut g, &mut rx, now + SHEAR_COOLDOWN);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Fiber, 2)]);
+    }
+
+    #[test]
+    fn shearing_with_full_bag_sets_no_cooldown() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fiber, MAX_STACK)];
+        let (id, _) = animal_east(&mut g, Species::Sheep, now);
+        let logs = break_logs(&mut g, &mut rx, now);
+        assert_eq!(logs, vec!["Your bag is full of fiber.".to_string()]);
+        assert_eq!(g.animals()[&id].next_shear, now);
+    }
+
+    #[test]
+    fn breaking_under_a_cow_still_breaks_the_tile() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let (_, pos) = animal_east(&mut g, Species::Cow, now);
+        break_logs(&mut g, &mut rx, now);
+        assert_eq!(g.world.tile(pos), Tile::Stump);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
     }
 
     #[test]
