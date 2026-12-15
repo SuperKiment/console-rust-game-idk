@@ -435,12 +435,13 @@ impl App {
             Action::NextBuild => self.build = cycle(self.build, 1),
             Action::Break => self.send(ClientMsg::Break(facing)),
             Action::Mark => self.send(ClientMsg::Mark),
-            Action::Chat if !matches!(self.status, Status::Online) => {
+            Action::Chat | Action::Command if !matches!(self.status, Status::Online) => {
                 self.state.push_log(LogLine::new(LogKind::System, NOT_CONNECTED));
             }
-            Action::Chat => {
+            Action::Chat | Action::Command => {
                 self.history_pos = None;
-                self.mode = Mode::Chat(String::new());
+                let text = if action == Action::Command { "/" } else { "" };
+                self.mode = Mode::Chat(text.to_string());
             }
             Action::ToggleIncognito => self.incognito = !self.incognito,
             // Incognito : aucun popup de jeu dans le faux éditeur.
@@ -830,6 +831,23 @@ mod tests {
         assert_eq!(app.state.map_center(), Some(pos));
         assert_eq!(app.state.tile(pos), Some(Tile::Wall));
         assert!(app.state.entities.is_empty());
+    }
+
+    #[test]
+    fn command_opens_chat_with_slash_when_online() {
+        let mut app = App::for_test(Status::Online);
+        app.act(Action::Command);
+        assert!(matches!(&app.mode, Mode::Chat(text) if text == "/"));
+    }
+
+    #[test]
+    fn command_offline_stays_in_play_and_logs() {
+        let mut app = App::for_test(Status::Offline("gone".into()));
+        app.act(Action::Command);
+        assert!(matches!(app.mode, Mode::Play));
+        assert!(
+            matches!(&app.state.log.back().unwrap().line, LogLine { text, .. } if text == "Not connected.")
+        );
     }
 
     #[test]
