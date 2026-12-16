@@ -21,6 +21,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "help", usage: "help", help: "list the commands", run: help },
     Command { name: "who", usage: "who", help: "players online, distance and direction", run: who },
     Command { name: "seen", usage: "seen <name>", help: "when a player was last online", run: seen },
+    Command { name: "afk", usage: "afk", help: "tell everyone you are away", run: afk },
     Command { name: "me", usage: "me <action>", help: "describe an action to everyone", run: me },
     Command {
         name: "roll",
@@ -233,7 +234,10 @@ fn who(game: &mut Game, conn: ConnId, _args: &str) {
         .players
         .iter()
         .map(|(c, p)| {
-            let label = if *c == conn { format!("{} (you)", p.name) } else { p.name.clone() };
+            let mut label = if *c == conn { format!("{} (you)", p.name) } else { p.name.clone() };
+            if p.away {
+                label.push_str(" (away)");
+            }
             let place = if p.pos.dist(me) < 2 {
                 "here".to_string()
             } else {
@@ -280,6 +284,17 @@ fn ago(secs: u64) -> String {
             d => format!("{d} days"),
         },
     }
+}
+
+/// `/afk` : bascule absent/présent, annoncé à tous.
+fn afk(game: &mut Game, conn: ConnId, _args: &str) {
+    let Some(p) = game.players.get_mut(&conn) else { return };
+    if p.away {
+        return game.back_from_away(conn);
+    }
+    p.away = true;
+    let name = p.name.clone();
+    game.broadcast_log(LogKind::Info, format!("* {name} is away."));
 }
 
 fn me(game: &mut Game, conn: ConnId, args: &str) {
@@ -1308,6 +1323,44 @@ mod tests {
         g.event(crate::game::Event::Msg(1, idk_shared::protocol::ClientMsg::Chat("/who".into())), now);
         assert!(logs(&mut rxs[2]).is_empty());
         assert_eq!(logs(&mut rxs[0]).len(), 4, "message public + 3 lignes /who");
+    }
+
+    #[test]
+    fn afk_toggles_and_shows_in_who() {
+        let (mut g, mut rxs) = setup();
+        run(&mut g, 1, "afk");
+        assert!(g.players[&1].away);
+        assert_eq!(logs(&mut rxs[1])[0].text, "* alice is away.");
+        run(&mut g, 2, "who");
+        let texts: Vec<String> = logs(&mut rxs[1]).into_iter().map(|l| l.text).collect();
+        assert!(texts.iter().any(|t| t.starts_with("alice (away)")), "{texts:?}");
+        run(&mut g, 1, "afk");
+        assert!(!g.players[&1].away);
+        assert_eq!(logs(&mut rxs[1])[0].text, "* alice is back.");
+    }
+
+    #[test]
+    fn afk_cleared_by_move_and_public_chat_not_by_command() {
+        use idk_shared::protocol::ClientMsg;
+        let (mut g, mut rxs) = setup();
+        let now = Instant::now();
+        run(&mut g, 1, "afk");
+        logs(&mut rxs[1]);
+        g.event(crate::game::Event::Msg(1, ClientMsg::Chat("/who".into())), now);
+        assert!(g.players[&1].away);
+        // Un déplacement vers une tuile libre : on essaie chaque direction.
+        for dir in Dir::ALL {
+            g.event(crate::game::Event::Msg(1, ClientMsg::Move(dir)), now);
+            if !g.players[&1].away {
+                break;
+            }
+        }
+        assert!(!g.players[&1].away);
+        assert!(logs(&mut rxs[1]).iter().any(|l| l.text == "* alice is back."));
+        run(&mut g, 1, "afk");
+        g.event(crate::game::Event::Msg(1, ClientMsg::Chat("hello".into())), now);
+        assert!(!g.players[&1].away);
+        assert!(logs(&mut rxs[1]).iter().any(|l| l.text == "* alice is back."));
     }
 
     /// Place bob sur la tuile regardée par alice et donne `inv` à alice.

@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-75 | — Tick (20 Hz) |
 | 76-91 | — Actions des joueurs |
-| 92-119 | — Commandes de chat |
-| 120-137 | — Console de l'hôte (stdin) |
-| 138-146 | — Animaux et index de tuiles |
-| 147-163 | — Sessions et déconnexions |
-| 164-192 | Monde par chunks |
-| 193-199 | — Streaming de chunks |
-| 200-217 | IA des animaux (paramétrique) |
-| 218-225 | — Nourrir et reproduction |
-| 226-258 | Sauvegarde |
-| 259-263 | Docs liées |
+| 92-120 | — Commandes de chat |
+| 121-138 | — Console de l'hôte (stdin) |
+| 139-147 | — Animaux et index de tuiles |
+| 148-164 | — Sessions et déconnexions |
+| 165-193 | Monde par chunks |
+| 194-200 | — Streaming de chunks |
+| 201-218 | IA des animaux (paramétrique) |
+| 219-226 | — Nourrir et reproduction |
+| 227-259 | Sauvegarde |
+| 260-264 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -96,7 +96,8 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | Commande | Effet |
 |---|---|
 | `/help` | une ligne `Info` par entrée de `COMMANDS` : `/<usage> — <help>` |
-| `/who` | une ligne `Info` par joueur en ligne, triée par nom : distance (`Pos::dist`) et secteur (`Pos::compass`, 8 directions, `here` sous 2 tuiles) |
+| `/who` | une ligne `Info` par joueur en ligne, triée par nom : distance (`Pos::dist`) et secteur (`Pos::compass`, 8 directions, `here` sous 2 tuiles), suffixe ` (away)` après le nom si `Player.away` |
+| `/afk` | bascule `Player.away` (non sauvegardé) : `Info` à tous `* alice is away.` ; si déjà absent, `Game::back_from_away` → `* alice is back.` ; `back_from_away` est aussi appelé par `try_move` (déplacement réel) et par un `Chat` public (pas une commande `/`) |
 | `/seen <nom>` | nom exact (espaces permis, casse ASCII ignorée) : en ligne → « X is online. » ; dans `game.offline` → « X was last seen 2 h ago. » (`ago` : min, h, days ; moins de 60 s : « X left just now. ») ; inconnu → « Nobody named X has played here. » |
 | `/me <action>` | `Info` à tous : `* alice <action>` |
 | `/roll [n]` | `Info` à tous : `* alice rolls 4 (1-6)` (n de 2 à 1000, 6 par défaut) |
