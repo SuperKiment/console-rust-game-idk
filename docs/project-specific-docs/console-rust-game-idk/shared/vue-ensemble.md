@@ -1,6 +1,6 @@
 # shared
 
-> Dépôt `console-rust-game-idk`, chemin `crates/shared/` (paquet `idk-shared`). Vérifié le 2026-11-26 depuis `crates/shared/Cargo.toml` et `crates/shared/src/`.
+> Dépôt `console-rust-game-idk`, chemin `crates/shared/` (paquet `idk-shared`). Vérifié le 2026-12-16 depuis `crates/shared/Cargo.toml` et `crates/shared/src/`.
 
 ## À quoi ça sert
 
@@ -20,11 +20,11 @@ Ne dépend d'aucun autre crate du workspace. Utilisé par `idk-server` et `idk-c
 
 ## Place dans l'ensemble
 
-Source de vérité du contenu (une ligne de table = variante + définition) et du format réseau. Le serveur lit les champs de gameplay (`walkable`, `breaks_into`, `drops`, `cost`, `toggles_to`, `regrow`, `Ai`, `spawns`), le client les champs d'affichage (`glyph`, `fg`, `bg`, `light`, `connects`, `BiomeDef.precip`) et `cost` (panneau `you`).
+Source de vérité du contenu (une ligne de table = variante + définition) et du format réseau. Le serveur lit les champs de gameplay (`walkable`, `breaks_into`, `drops`, `cost`, `toggles_to`, `regrow`, `Ai`, `spawns`, `SpeciesDef.shear`), le client les champs d'affichage (`glyph`, `fg`, `bg`, `light`, `connects`, `BiomeDef.precip`) et `cost` (panneau `you`).
 
 ## Tests
 
-Tests unitaires dans `src/net.rs` (aller-retour TCP), `src/content/mod.rs` (glyphes larges, `stumps_have_distinct_glyphs`, `tall_grass_breaks_into_grass_and_drops_fiber`, biomes valides, invariants des espèces : `step_ms` > 0, phrases de caresse non vides, sons ; durée des effets ; tuiles cassées praticables ; `light_tiles_are_buildable` : toute tuile avec `light` > 0 est constructible), `src/content/species.rs` (`species_ascii_glyphs_are_unique`, `every_species_food_is_obtainable`, `species_sounds_are_short_cries`), `src/content/biomes.rs` (`elevation_bands_cover_range`, `climate_picks_nearest`, `cold_biomes_snow_desert_dry`), `src/content/items.rs` (`dropping_tiles_are_breakable`, `buildable_tiles_are_breakable`, `planks_are_walkable_and_buildable`, `fence_blocks_and_is_buildable`, `flowers_drop_flower`, `berry_bush_drops_berry_and_empties`, `mushroom_drops_mushroom_and_is_walkable`, `item_names_are_unique`), `src/geo.rs` (géométrie), `src/protocol.rs` (`clean_name`, `is_hidden_char`, `strip_hidden`, `has_visible_char`, emoji `❤️` et ZWJ conservés). `cargo test -p idk-shared`.
+Tests unitaires dans `src/net.rs` (aller-retour TCP), `src/content/mod.rs` (glyphes larges, `stumps_have_distinct_glyphs`, `tall_grass_breaks_into_grass_and_drops_fiber`, biomes valides, invariants des espèces : `step_ms` > 0, phrases de caresse non vides, sons ; durée des effets ; tuiles cassées praticables ; `light_tiles_are_buildable` : toute tuile avec `light` > 0 est constructible), `src/content/species.rs` (`species_ascii_glyphs_are_unique`, `every_species_food_is_obtainable`, `species_sounds_are_short_cries`, `only_sheep_can_be_sheared_and_its_item_exists`), `src/content/biomes.rs` (`elevation_bands_cover_range`, `climate_picks_nearest`, `cold_biomes_snow_desert_dry`), `src/content/items.rs` (`dropping_tiles_are_breakable`, `buildable_tiles_are_breakable`, `planks_are_walkable_and_buildable`, `fence_blocks_and_is_buildable`, `flowers_drop_flower`, `berry_bush_drops_berry_and_empties`, `mushroom_drops_mushroom_and_is_walkable`, `item_names_are_unique`), `src/geo.rs` (géométrie), `src/protocol.rs` (`clean_name`, `is_hidden_char`, `strip_hidden`, `has_visible_char`, emoji `❤️` et ZWJ conservés). `cargo test -p idk-shared`.
 
 ## Docs liées
 
