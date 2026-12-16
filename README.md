@@ -95,7 +95,7 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 | fibre | chèvre, lézard |
 | champignon | cochon |
 
-Un animal craintif ne fuit pas un joueur qui a son aliment dans le sac.
+Un animal craintif ne fuit pas un joueur qui a son aliment dans le sac. Tout animal sauvage s'approche (jusqu'à 2 tuiles) du joueur le plus proche, à 6 tuiles ou moins, qui a son aliment dans le sac, de jour comme de nuit : pratique pour mener vaches et moutons dans un enclos.
 
 Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
