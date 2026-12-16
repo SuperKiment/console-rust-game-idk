@@ -18,6 +18,8 @@ const ACTIVE_RADIUS: i32 = VIEW_TILES;
 const TELEPORT_DIST: i32 = 40;
 /// A follower stops when this close to its owner.
 const FOLLOW_DIST: i32 = 2;
+/// Un animal sauvage s'approche d'un joueur qui porte son aliment à cette distance ou moins.
+const LURE_RADIUS: i32 = 6;
 /// Radius within which animal sounds appear in the log (they are always shown as effects).
 const HEAR_RADIUS: i32 = 10;
 /// Une bête dont le maître est hors ligne depuis au moins ce délai (secondes réelles, 7 jours) peut être apprivoisée par un autre.
@@ -105,6 +107,12 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         .filter(|p| !p.inventory.iter().any(|&(i, c)| i == def.food && c > 0))
         .map(|p| p.pos)
         .min_by_key(|p| p.dist(pos));
+    let lure = game
+        .players
+        .values()
+        .filter(|p| p.inventory.iter().any(|&(i, c)| i == def.food && c > 0))
+        .map(|p| p.pos)
+        .min_by_key(|p| p.dist(pos));
     let mut delay = ai.step_ms;
 
     let intent = match (owner, nearest) {
@@ -125,6 +133,10 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         _ if threat.is_some_and(|t| ai.flee_radius > 0 && t.dist(pos) <= ai.flee_radius) => {
             delay = ai.step_ms / 2;
             threat.and_then(|t| t.dir_to(pos)).or_else(|| wander(game, 0.0))
+        }
+        // attiré par un joueur qui porte son aliment (de jour comme de nuit), sans tirage aléatoire
+        (None, _) if lure.is_some_and(|l| l.dist(pos) <= LURE_RADIUS && l.dist(pos) > FOLLOW_DIST) => {
+            lure.and_then(|l| pos.dir_to(l))
         }
         (None, Some(n))
             if ai.curious_radius > 0
@@ -548,6 +560,25 @@ mod tests {
         g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wood, 1)];
         run(&mut g, now, 3);
         assert!(g.animals()[&rabbit].pos().dist(g.players[&1].pos) > 2);
+    }
+
+    #[test]
+    fn cow_approaches_player_carrying_its_food() {
+        let (mut g, cow, _rx, now) = setup(Species::Cow, (5, 0));
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Flower, 1)];
+        run(&mut g, now, 20);
+        assert!(g.animals()[&cow].pos().dist(g.players[&1].pos) <= FOLLOW_DIST);
+    }
+
+    #[test]
+    fn tamed_dog_is_not_lured() {
+        let (mut g, dog, _rx, now) = setup(Species::Dog, (4, 0));
+        g.animal_mut(dog).tamed_by = Some("bob".into());
+        g.animal_mut(dog).staying = true;
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Berry, 1)];
+        let before = g.animals()[&dog].pos();
+        run(&mut g, now, 10);
+        assert_eq!(g.animals()[&dog].pos(), before);
     }
 
     #[test]
