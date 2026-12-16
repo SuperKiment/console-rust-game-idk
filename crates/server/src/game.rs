@@ -136,6 +136,8 @@ pub struct Player {
     next_mark: Instant,
     /// Prochaine tentative de pêche autorisée (non sauvegardé).
     next_fish: Instant,
+    /// Couché dans un lit (non sauvegardé) : la nuit passe quand tous les joueurs en ligne le sont.
+    pub asleep: bool,
     pending_move: Option<Dir>,
 }
 
@@ -368,6 +370,7 @@ impl Game {
             next_move: now,
             next_mark: now,
             next_fish: now,
+            asleep: false,
             pending_move: None,
         };
         self.players.insert(conn, player);
@@ -420,7 +423,23 @@ impl Game {
             self.broadcast_log(LogKind::System, format!("{} left the world.", p.name));
             self.offline.insert(p.name, (p.pos, p.facing, p.inventory, p.home, unix_now()));
             self.broadcast_online();
+            // Les restants dorment tous : le départ de celui qui veillait fait lever le matin.
+            self.try_sleep();
         }
+    }
+
+    /// Si au moins un joueur est en ligne et que tous sont couchés : matin (7h), tous se lèvent.
+    fn try_sleep(&mut self) -> bool {
+        let total = self.players.len();
+        if total == 0 || self.players.values().any(|p| !p.asleep) {
+            return false;
+        }
+        self.set_hour(7);
+        for p in self.players.values_mut() {
+            p.asleep = false;
+        }
+        self.broadcast_log(LogKind::System, "Everyone sleeps. Morning comes.");
+        true
     }
 
     /// Console `/weather` : le prochain `tick` bascule la météo (pluie ↔ temps clair) et l'annonce.
@@ -517,6 +536,7 @@ impl Game {
         p.pending_move = None;
         if free {
             p.pos = target;
+            p.asleep = false;
             p.next_move = now + MOVE_COOLDOWN;
         }
     }
@@ -567,6 +587,18 @@ impl Game {
             player.home = Some(player.pos);
             let text = format!("Home set by the bed at {}, {}.", player.pos.x, player.pos.y);
             self.tell(conn, LogKind::Info, text);
+            // La nuit, le joueur se couche ; si tous dorment, le matin se lève.
+            if self.is_night(unix_ms_now()) {
+                if let Some(p) = self.players.get_mut(&conn) {
+                    p.asleep = true;
+                }
+                if !self.try_sleep() {
+                    let total = self.players.len();
+                    let n = self.players.values().filter(|p| p.asleep).count();
+                    let name = self.players[&conn].name.clone();
+                    self.broadcast_log(LogKind::System, format!("{name} goes to bed ({n}/{total} asleep)."));
+                }
+            }
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
             // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
@@ -804,6 +836,7 @@ impl Game {
         if let Some(p) = self.players.get_mut(&conn) {
             p.back = Some(p.pos);
             p.pos = pos;
+            p.asleep = false;
             p.pending_move = None;
         }
     }
@@ -1115,6 +1148,90 @@ pub(crate) mod tests {
         let logs = drain(&mut rx);
         let expected = format!("Home set by the bed at {}, {}.", o.x, o.y);
         assert!(logs.iter().any(|m| format!("{m:?}").contains(&expected)), "{logs:?}");
+    }
+
+    /// Deux joueurs au même endroit, lit à l'est, nuit (21h) ; renvoie la position de départ.
+    fn bed_setup(g: &mut Game, now: Instant) -> (Pos, Receiver<ServerMsg>) {
+        let rx = join_rx(g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Bed);
+        g.set_hour(21);
+        (o, rx)
+    }
+
+    fn has_log(logs: &[ServerMsg], text: &str) -> bool {
+        logs.iter().any(|m| format!("{m:?}").contains(text))
+    }
+
+    #[test]
+    fn sleeping_alone_at_night_brings_morning() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut rx) = bed_setup(&mut g, now);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(!g.is_night(unix_ms_now()));
+        assert!(!g.players[&1].asleep);
+        assert!(has_log(&drain(&mut rx), "Everyone sleeps. Morning comes."));
+    }
+
+    #[test]
+    fn sleeping_with_others_awake_keeps_night() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.is_night(unix_ms_now()));
+        assert!(g.players[&1].asleep);
+        assert!(has_log(&drain(&mut rx), "alice goes to bed (1/2 asleep)."));
+    }
+
+    #[test]
+    fn moving_wakes_sleeper() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, _rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        g.players.get_mut(&2).unwrap().pos = o;
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.players[&1].asleep);
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::North)), now);
+        assert!(!g.players[&1].asleep);
+        g.event(Event::Msg(2, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.is_night(unix_ms_now()), "alice got up, not everyone sleeps");
+        assert!(g.players[&2].asleep);
+    }
+
+    #[test]
+    fn last_awake_player_leaving_brings_morning() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.is_night(unix_ms_now()));
+        drain(&mut rx);
+        g.event(Event::Leave(2), now);
+        assert!(!g.is_night(unix_ms_now()));
+        assert!(!g.players[&1].asleep);
+        assert!(has_log(&drain(&mut rx), "Everyone sleeps. Morning comes."));
+    }
+
+    #[test]
+    fn bed_by_day_only_sets_home() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, _rx) = bed_setup(&mut g, now);
+        g.set_hour(12);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(g.players[&1].home, Some(o));
+        assert!(!g.players[&1].asleep);
+        assert!(!g.is_night(unix_ms_now()));
+        let h = g.day_ms(unix_ms_now()) as u64 * 24 / DAY_LEN.as_millis() as u64;
+        assert_eq!(h, 12);
     }
 
     #[test]
