@@ -138,6 +138,8 @@ pub struct Player {
     next_fish: Instant,
     /// Couché dans un lit (non sauvegardé) : la nuit passe quand tous les joueurs en ligne le sont.
     pub asleep: bool,
+    /// Absent (posé par `/afk`, non sauvegardé) : annoncé à tous, levé au premier déplacement ou message public.
+    pub away: bool,
     pending_move: Option<Dir>,
 }
 
@@ -371,6 +373,7 @@ impl Game {
             next_mark: now,
             next_fish: now,
             asleep: false,
+            away: false,
             pending_move: None,
         };
         self.players.insert(conn, player);
@@ -425,6 +428,16 @@ impl Game {
             self.broadcast_online();
             // Les restants dorment tous : le départ de celui qui veillait fait lever le matin.
             self.try_sleep();
+        }
+    }
+
+    /// Remet `conn` présent s'il était `/afk` et l'annonce à tous.
+    pub fn back_from_away(&mut self, conn: ConnId) {
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        if p.away {
+            p.away = false;
+            let name = p.name.clone();
+            self.broadcast_log(LogKind::Info, format!("* {name} is back."));
         }
     }
 
@@ -503,6 +516,7 @@ impl Game {
                     if let Some(line) = text.strip_prefix('/') {
                         commands::run(self, conn, line);
                     } else {
+                        self.back_from_away(conn);
                         self.broadcast(ServerMsg::Log(LogLine::new(LogKind::Chat { from }, text)));
                     }
                 }
@@ -538,6 +552,7 @@ impl Game {
             p.pos = target;
             p.asleep = false;
             p.next_move = now + MOVE_COOLDOWN;
+            self.back_from_away(conn);
         }
     }
 
