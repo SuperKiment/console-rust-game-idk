@@ -72,7 +72,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `e`, espace | interagir : saluer un joueur (« You wave at … », il est prévenu) ; caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ou un portail ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; face à un lit : ta position devient ton home (comme `/sethome`) ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) |
+| `e`, espace | interagir : saluer un joueur (« You wave at … », il est prévenu) ; caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ou un portail ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; face à un lit : ta position devient ton home (comme `/sethome`), et la nuit tu te couches (voir « Jour et nuit ») ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) |
 | `b` | construire la tuile choisie (mur, porte, portail (2 bois), lit (2 bois, 2 fibres)… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies ; pont (2 bois) : seulement face à l'eau peu profonde, on marche dessus ; dallage (1 pierre) : sol praticable ; fleurs (1 fleur), champignon (1 champignon) : replantés |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`, coût en rouge si le sac ne suffit pas) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
@@ -106,6 +106,8 @@ Le serveur alterne temps clair (5 à 15 min) et précipitations (3 à 10 min), a
 ## Jour et nuit
 
 Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 20 min par défaut), affichée `HH:MM` dans le titre du panneau `you`. La carte s'assombrit de 19:00 à 05:00 (transitions de 2 h), sauf dans un rayon de 6 tuiles autour du joueur et de 5 tuiles autour de chaque torche (`b`, 1 bois + 1 fibre) et de 8 tuiles autour de chaque feu de camp (3 bois + 2 pierres). Pas d'assombrissement en incognito ni sans couleurs de carte. La nuit, les animaux sauvages dorment : ils errent beaucoup moins, mais fuient ou s'approchent toujours si on vient près d'eux.
+
+La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand tous les joueurs en ligne sont couchés, l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer ou être téléporté relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
 
 ## Commandes de chat
 
