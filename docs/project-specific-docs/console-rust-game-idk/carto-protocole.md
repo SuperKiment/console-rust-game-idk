@@ -27,8 +27,8 @@ Définis dans `crates/shared/src/protocol.rs`.
 |---|---|
 | `Hello { version, name }` | premier message obligatoire |
 | `Move(Dir)` | avance d'une tuile, ou tourne seulement si bloqué |
-| `Interact(Dir)` | salue un joueur, nourrit ou caresse un animal, ouvre ou ferme une porte (`toggles_to`), lit un panneau, affiche le contenu d'un coffre, fixe le home face à un lit (`Bed`, home = position du joueur), pêche face à l'eau (`Water`, `DeepWater`), ou décrit la tuile visée |
-| `Build(Dir, Tile)` / `Break(Dir)` | pose la tuile donnée (refusée si son `cost` est vide ; le client envoie la tuile choisie avec `[` / `]` parmi celles qui ont un `cost`) / casse la tuile adjacente |
+| `Interact(Dir)` | salue un joueur, nourrit ou caresse un animal, ouvre ou ferme une porte (`toggles_to`), lit un panneau, affiche le contenu d'un coffre, fixe le home face à un lit (`Bed`, home = position du joueur ; la nuit couche aussi le joueur, matin à 07:00 quand tous les joueurs en ligne sont couchés : voir [carto serveur](server/carto-architecture.md), section « Actions des joueurs »), pêche face à l'eau (`Water`, `DeepWater`), ou décrit la tuile visée |
+| `Build(Dir, Tile)` / `Break(Dir)` | pose la tuile donnée (refusée si son `cost` est vide ; le client envoie la tuile choisie avec `[` / `]` parmi celles qui ont un `cost`) / casse la tuile adjacente, ou tond le mouton adjacent (1 fibre, une fois par 5 min et par mouton) |
 | `Chat(String)` | message public, ou commande si le texte commence par `/` (jamais diffusée, voir [carto serveur](server/carto-architecture.md), section « Commandes de chat ») ; nettoyé côté serveur : caractères cachés supprimés (`strip_hidden`, ZWJ conservé), espaces des bords retirés, 240 caractères max, ignoré s'il n'a aucun caractère visible : ni blanc, ni caché, ni marque combinante (`has_visible_char`) |
 | `Ping` | keepalive toutes les 5 s ; ignoré par `Game`, il sert à réarmer le délai de lecture du serveur |
 | `Mark` | signale sa position à tous : effet `Marker` sur sa tuile, et un log `System` par joueur en ligne (distance et direction calculées pour lui) ; cooldown serveur de 2 s, ignoré sans réponse dans le cooldown |
