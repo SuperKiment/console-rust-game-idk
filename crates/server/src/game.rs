@@ -46,6 +46,8 @@ const SPAWN_SLIDE: i32 = 2;
 const REGROW_RETRY: Duration = Duration::from_secs(10);
 /// Délai avant de pouvoir tondre à nouveau le même animal.
 const SHEAR_COOLDOWN: Duration = Duration::from_secs(300);
+/// Sans action pendant cette durée, le joueur passe absent tout seul (comme `/afk`).
+pub(crate) const AFK_AFTER: Duration = Duration::from_secs(5 * 60);
 
 /// Durée tirée du prochain épisode météo (précipitations si `raining`, sinon temps clair).
 fn weather_duration(rng: &mut Rng, raining: bool) -> Duration {
@@ -138,9 +140,11 @@ pub struct Player {
     next_fish: Instant,
     /// Couché dans un lit (non sauvegardé) : la nuit passe quand tous les joueurs en ligne le sont.
     pub asleep: bool,
-    /// Absent (posé par `/afk`, non sauvegardé) : annoncé à tous, levé au premier déplacement ou message public.
+    /// Absent (posé par `/afk` ou par `AFK_AFTER`, non sauvegardé) : annoncé à tous, levé au premier déplacement ou message public.
     pub away: bool,
     pending_move: Option<Dir>,
+    /// Dernière action reçue (hors `Hello` et `Ping`), non sauvegardé : sert à l'AFK automatique.
+    last_active: Instant,
 }
 
 impl Player {
@@ -292,6 +296,16 @@ impl Game {
             self.try_move(conn, dir, now);
         }
         self.grow_back(now);
+        // AFK automatique : sans action depuis `AFK_AFTER`.
+        let idle: Vec<ConnId> = self
+            .players
+            .iter()
+            .filter(|(_, p)| !p.away && now.saturating_duration_since(p.last_active) >= AFK_AFTER)
+            .map(|(c, _)| *c)
+            .collect();
+        for conn in idle {
+            self.set_away(conn);
+        }
         crate::ai::step(self, now);
         let conns: Vec<ConnId> = self.players.keys().copied().collect();
         for conn in conns {
@@ -375,6 +389,7 @@ impl Game {
             asleep: false,
             away: false,
             pending_move: None,
+            last_active: now,
         };
         self.players.insert(conn, player);
         self.send_inventory(conn);
@@ -431,6 +446,15 @@ impl Game {
         }
     }
 
+    /// Passe `conn` absent, l'annonce à tous. Un joueur absent compte comme couché : il peut faire passer la nuit.
+    pub fn set_away(&mut self, conn: ConnId) {
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        p.away = true;
+        let name = p.name.clone();
+        self.broadcast_log(LogKind::Info, format!("* {name} is away."));
+        self.try_sleep();
+    }
+
     /// Remet `conn` présent s'il était `/afk` et l'annonce à tous.
     pub fn back_from_away(&mut self, conn: ConnId) {
         let Some(p) = self.players.get_mut(&conn) else { return };
@@ -482,6 +506,9 @@ impl Game {
             self.try_move(conn, dir, now);
         }
         let Some(p) = self.players.get_mut(&conn) else { return };
+        if !matches!(msg, ClientMsg::Hello { .. } | ClientMsg::Ping) {
+            p.last_active = now;
+        }
         match msg {
             // Ping : sert seulement à réarmer le délai de lecture côté réseau.
             ClientMsg::Hello { .. } | ClientMsg::Ping => {}
@@ -1996,6 +2023,41 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(bush), Tile::BushEmpty);
         assert_eq!(g.regrow.len(), 1);
         bush
+    }
+
+    #[test]
+    fn idle_player_goes_away() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        drain(&mut rx);
+        g.tick(now + AFK_AFTER - Duration::from_secs(1));
+        assert!(!g.players[&1].away);
+        g.tick(now + AFK_AFTER);
+        assert!(g.players[&1].away);
+        assert!(log_texts(&drain(&mut rx)).contains(&"* alice is away."));
+        g.tick(now + AFK_AFTER + Duration::from_secs(1));
+        assert!(!log_texts(&drain(&mut rx)).iter().any(|t| t.contains("is away")), "pas de second message");
+    }
+
+    #[test]
+    fn activity_resets_idle_timer() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + Duration::from_secs(4 * 60));
+        g.tick(now + AFK_AFTER);
+        assert!(!g.players[&1].away);
+    }
+
+    #[test]
+    fn ping_does_not_count_as_activity() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.event(Event::Msg(1, ClientMsg::Ping), now + Duration::from_secs(4 * 60));
+        g.tick(now + AFK_AFTER);
+        assert!(g.players[&1].away);
     }
 
     #[test]
