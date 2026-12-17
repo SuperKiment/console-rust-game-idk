@@ -441,10 +441,11 @@ impl Game {
         }
     }
 
-    /// Si au moins un joueur est en ligne et que tous sont couchés : matin (7h), tous se lèvent.
+    /// La nuit, si au moins un joueur est en ligne et que tous sont couchés : matin (7h), tous se
+    /// lèvent. De jour, rien (un joueur resté au lit depuis la nuit garde `asleep`).
     fn try_sleep(&mut self) -> bool {
         let total = self.players.len();
-        if total == 0 || self.players.values().any(|p| !p.asleep) {
+        if total == 0 || !self.is_night(unix_ms_now()) || self.players.values().any(|p| !p.asleep) {
             return false;
         }
         self.set_hour(7);
@@ -1233,6 +1234,23 @@ pub(crate) mod tests {
         assert!(!g.is_night(unix_ms_now()));
         assert!(!g.players[&1].asleep);
         assert!(has_log(&drain(&mut rx), "Everyone sleeps. Morning comes."));
+    }
+
+    #[test]
+    fn leave_by_day_does_not_rewind_clock() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.players[&1].asleep);
+        g.set_hour(12);
+        drain(&mut rx);
+        g.event(Event::Leave(2), now);
+        assert!(!g.is_night(unix_ms_now()));
+        let h = g.day_ms(unix_ms_now()) as u64 * 24 / DAY_LEN.as_millis() as u64;
+        assert_eq!(h, 12);
+        assert!(!has_log(&drain(&mut rx), "Everyone sleeps. Morning comes."));
     }
 
     #[test]
