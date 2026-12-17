@@ -238,6 +238,9 @@ fn who(game: &mut Game, conn: ConnId, _args: &str) {
             if p.away {
                 label.push_str(" (away)");
             }
+            if p.asleep {
+                label.push_str(" (asleep)");
+            }
             let place = if p.pos.dist(me) < 2 {
                 "here".to_string()
             } else {
@@ -295,6 +298,8 @@ fn afk(game: &mut Game, conn: ConnId, _args: &str) {
     p.away = true;
     let name = p.name.clone();
     game.broadcast_log(LogKind::Info, format!("* {name} is away."));
+    // Un joueur absent compte comme couché : il peut faire passer la nuit.
+    game.try_sleep();
 }
 
 fn me(game: &mut Game, conn: ConnId, args: &str) {
