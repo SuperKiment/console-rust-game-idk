@@ -441,11 +441,16 @@ impl Game {
         }
     }
 
-    /// La nuit, si au moins un joueur est en ligne et que tous sont couchés : matin (7h), tous se
-    /// lèvent. De jour, rien (un joueur resté au lit depuis la nuit garde `asleep`).
-    fn try_sleep(&mut self) -> bool {
+    /// La nuit, si au moins un joueur est couché et que tous sont couchés ou absents (`/afk`) :
+    /// matin (7h), tous se lèvent. De jour, rien (un joueur resté au lit depuis la nuit garde
+    /// `asleep`).
+    pub(crate) fn try_sleep(&mut self) -> bool {
         let total = self.players.len();
-        if total == 0 || !self.is_night(unix_ms_now()) || self.players.values().any(|p| !p.asleep) {
+        if total == 0
+            || !self.is_night(unix_ms_now())
+            || !self.players.values().any(|p| p.asleep)
+            || self.players.values().any(|p| !p.asleep && !p.away)
+        {
             return false;
         }
         self.set_hour(7);
@@ -610,7 +615,7 @@ impl Game {
                 }
                 if !self.try_sleep() {
                     let total = self.players.len();
-                    let n = self.players.values().filter(|p| p.asleep).count();
+                    let n = self.players.values().filter(|p| p.asleep || p.away).count();
                     let name = self.players[&conn].name.clone();
                     self.broadcast_log(LogKind::System, format!("{name} goes to bed ({n}/{total} asleep)."));
                 }
@@ -1203,6 +1208,60 @@ pub(crate) mod tests {
         assert!(g.is_night(unix_ms_now()));
         assert!(g.players[&1].asleep);
         assert!(has_log(&drain(&mut rx), "alice goes to bed (1/2 asleep)."));
+    }
+
+    #[test]
+    fn afk_player_counts_as_asleep_when_other_goes_to_bed() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        g.players.get_mut(&2).unwrap().pos = o;
+        crate::commands::run(&mut g, 2, "afk");
+        assert!(g.is_night(unix_ms_now()), "personne n'est couché : toujours la nuit");
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(!g.is_night(unix_ms_now()));
+        assert!(has_log(&drain(&mut rx), "Everyone sleeps. Morning comes."));
+    }
+
+    #[test]
+    fn going_afk_completes_sleep() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        g.players.get_mut(&2).unwrap().pos = o;
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.is_night(unix_ms_now()));
+        drain(&mut rx);
+        crate::commands::run(&mut g, 2, "afk");
+        assert!(!g.is_night(unix_ms_now()));
+        assert!(has_log(&drain(&mut rx), "Everyone sleeps. Morning comes."));
+    }
+
+    #[test]
+    fn everyone_afk_without_bed_keeps_night() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, _rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        crate::commands::run(&mut g, 1, "afk");
+        crate::commands::run(&mut g, 2, "afk");
+        assert!(g.is_night(unix_ms_now()));
+    }
+
+    #[test]
+    fn who_shows_asleep() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, _rx) = bed_setup(&mut g, now);
+        let mut rx2 = join_rx(&mut g, 2, "bob", now);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.players[&1].asleep);
+        drain(&mut rx2);
+        crate::commands::run(&mut g, 2, "who");
+        assert!(has_log(&drain(&mut rx2), "alice (asleep)"));
     }
 
     #[test]

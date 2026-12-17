@@ -107,7 +107,7 @@ Le serveur alterne temps clair (5 à 15 min) et précipitations (3 à 10 min), a
 
 Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 20 min par défaut), affichée `HH:MM` dans le titre du panneau `you`. La carte s'assombrit de 19:00 à 05:00 (transitions de 2 h), sauf dans un rayon de 6 tuiles autour du joueur et de 5 tuiles autour de chaque torche (`b`, 1 bois + 1 fibre) et de 8 tuiles autour de chaque feu de camp (3 bois + 2 pierres). Pas d'assombrissement en incognito ni sans couleurs de carte. La nuit, les animaux sauvages dorment : ils errent beaucoup moins, mais fuient ou s'approchent toujours si on vient près d'eux.
 
-La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand tous les joueurs en ligne sont couchés, l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer ou être téléporté relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
+La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand au moins un joueur est couché et que tous les autres en ligne sont couchés ou absents (`/afk` compte comme couché, y compris au moment où on passe `/afk`), l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer ou être téléporté relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
 
 ## Commandes de chat
 
@@ -118,7 +118,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | Commande | Effet |
 |---|---|
 | `/help` | liste les commandes |
-| `/who` | joueurs en ligne, distance et direction (N, NE, E…) |
+| `/who` | joueurs en ligne, distance et direction (N, NE, E…) ; `(away)` si absent, `(asleep)` si couché |
 | `/seen <nom>` | en ligne, ou depuis combien de temps un joueur est parti |
 | `/afk` | te marque absent pour tous (`* alice is away.`, `(away)` dans `/who`) ; bouger ou écrire un message public te remet présent (`* alice is back.`), `/afk` de nouveau aussi |
 | `/me <action>` | action visible de tous : `* alice <action>` |
