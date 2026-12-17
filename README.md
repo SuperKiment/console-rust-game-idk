@@ -120,7 +120,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/help` | liste les commandes |
 | `/who` | joueurs en ligne, distance et direction (N, NE, E…) ; `(away)` si absent, `(asleep)` si couché |
 | `/seen <nom>` | en ligne, ou depuis combien de temps un joueur est parti |
-| `/afk` | te marque absent pour tous (`* alice is away.`, `(away)` dans `/who`) ; bouger ou écrire un message public te remet présent (`* alice is back.`), `/afk` de nouveau aussi |
+| `/afk` | te marque absent pour tous (`* alice is away.`, `(away)` dans `/who`), aussi automatique après 5 min sans action ; bouger ou écrire un message public te remet présent (`* alice is back.`), `/afk` de nouveau aussi |
 | `/me <action>` | action visible de tous : `* alice <action>` |
 | `/roll [n]` | lance un dé de 1 à n (6 par défaut, 2 à 1000), résultat visible de tous : `* alice rolls 4 (1-6)` |
 | `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) ; hors ligne : remis à sa prochaine connexion (au plus 20 messages en attente, conservés au redémarrage du serveur) |

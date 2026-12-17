@@ -3,18 +3,18 @@
 |---|---|
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
-| 60-75 | — Tick (20 Hz) |
-| 76-91 | — Actions des joueurs |
-| 92-120 | — Commandes de chat |
-| 121-138 | — Console de l'hôte (stdin) |
-| 139-147 | — Animaux et index de tuiles |
-| 148-164 | — Sessions et déconnexions |
-| 165-193 | Monde par chunks |
-| 194-200 | — Streaming de chunks |
-| 201-218 | IA des animaux (paramétrique) |
-| 219-226 | — Nourrir et reproduction |
-| 227-259 | Sauvegarde |
-| 260-264 | Docs liées |
+| 60-76 | — Tick (20 Hz) |
+| 77-92 | — Actions des joueurs |
+| 93-121 | — Commandes de chat |
+| 122-139 | — Console de l'hôte (stdin) |
+| 140-148 | — Animaux et index de tuiles |
+| 149-165 | — Sessions et déconnexions |
+| 166-194 | Monde par chunks |
+| 195-201 | — Streaming de chunks |
+| 202-219 | IA des animaux (paramétrique) |
+| 220-227 | — Nourrir et reproduction |
+| 228-260 | Sauvegarde |
+| 261-265 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -63,13 +63,14 @@ flowchart LR
 
 1. **Mouvements** : exécute le `pending_move` des joueurs dont `next_move` est échu.
 2. **Repousse** : `grow_back` traite les entrées échues de `Game.regrow` (`Vec<(Instant, Pos)>`, non sauvegardé). Si la tuile a toujours un `TileDef::regrow`, `set_tile` la remplace par la tuile cible (`TileChanged` aux joueurs qui ont le chunk). Si un joueur ou un animal l'occupe et que la cible n'est pas praticable (`BerryBush`), l'entrée est reportée de `REGROW_RETRY` (10 s). Une tuile changée entre-temps : entrée oubliée. Les entrées naissent dans `break_tile` (`schedule_regrow`) et au chargement (`from_save`, délai complet).
-3. **IA** : `ai::step`.
-4. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
-5. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
-6. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
-7. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
-8. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
-9. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
+3. **AFK automatique** : tout joueur non absent dont `Player.last_active` (dernière action reçue par `handle`, hors `Hello` et `Ping` ; non sauvegardé) date de `AFK_AFTER` (5 min) ou plus passe absent via `Game::set_away` (même effet que `/afk`).
+4. **IA** : `ai::step`.
+5. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
+6. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
+7. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
+8. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
+9. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
+10. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
 Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
 
@@ -97,7 +98,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 |---|---|
 | `/help` | une ligne `Info` par entrée de `COMMANDS` : `/<usage> — <help>` |
 | `/who` | une ligne `Info` par joueur en ligne, triée par nom : distance (`Pos::dist`) et secteur (`Pos::compass`, 8 directions, `here` sous 2 tuiles), suffixe ` (away)` après le nom si `Player.away`, puis ` (asleep)` si `Player.asleep` |
-| `/afk` | bascule `Player.away` (non sauvegardé) : `Info` à tous `* alice is away.` ; si déjà absent, `Game::back_from_away` → `* alice is back.` ; après `away = true`, appelle `try_sleep` (un joueur absent compte comme couché : la nuit, ça peut amener le matin) ; `back_from_away` est aussi appelé par `try_move` (déplacement réel) et par un `Chat` public (pas une commande `/`) |
+| `/afk` | bascule `Player.away` (non sauvegardé) : `Game::set_away` (`Info` à tous `* alice is away.`, puis `try_sleep`, aussi appelé par le tick après `AFK_AFTER` sans action) ; si déjà absent, `Game::back_from_away` → `* alice is back.` ; après `away = true`, `try_sleep` (un joueur absent compte comme couché : la nuit, ça peut amener le matin) ; `back_from_away` est aussi appelé par `try_move` (déplacement réel) et par un `Chat` public (pas une commande `/`) |
 | `/seen <nom>` | nom exact (espaces permis, casse ASCII ignorée) : en ligne → « X is online. » ; dans `game.offline` → « X was last seen 2 h ago. » (`ago` : min, h, days ; moins de 60 s : « X left just now. ») ; inconnu → « Nobody named X has played here. » |
 | `/me <action>` | `Info` à tous : `* alice <action>` |
 | `/roll [n]` | `Info` à tous : `* alice rolls 4 (1-6)` (n de 2 à 1000, 6 par défaut) |

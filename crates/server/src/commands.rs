@@ -291,15 +291,11 @@ fn ago(secs: u64) -> String {
 
 /// `/afk` : bascule absent/présent, annoncé à tous.
 fn afk(game: &mut Game, conn: ConnId, _args: &str) {
-    let Some(p) = game.players.get_mut(&conn) else { return };
+    let Some(p) = game.players.get(&conn) else { return };
     if p.away {
         return game.back_from_away(conn);
     }
-    p.away = true;
-    let name = p.name.clone();
-    game.broadcast_log(LogKind::Info, format!("* {name} is away."));
-    // Un joueur absent compte comme couché : il peut faire passer la nuit.
-    game.try_sleep();
+    game.set_away(conn);
 }
 
 fn me(game: &mut Game, conn: ConnId, args: &str) {
