@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::{Biome, Effect, Item, Species, Tile};
 use crate::geo::{CHUNK_AREA, ChunkPos, Dir, Pos};
 
-pub const PROTOCOL_VERSION: u32 = 22;
+pub const PROTOCOL_VERSION: u32 = 23;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Radius (in chunks) of the area the server streams around each player.
 pub const VIEW_CHUNKS: i32 = 3;
@@ -19,6 +19,8 @@ pub const KEEP_CHUNKS: i32 = VIEW_CHUNKS + 1;
 pub const MAX_NAME: usize = 16;
 /// Longueur max d'un message de chat : le serveur tronque au-delà, le client bride la saisie.
 pub const MAX_CHAT: usize = 240;
+/// Points de vie d'un joueur en pleine forme.
+pub const MAX_HP: u8 = 10;
 
 /// Caractère à ne jamais afficher dans un nom ou un chat, sans contexte : contrôle, séparateurs de
 /// ligne/paragraphe (2028-2029), U+2800, FFF9-FFFB, ou toute la propriété Unicode
@@ -146,6 +148,8 @@ pub enum ServerMsg {
         day_ms: u32,
         day_len_ms: u32,
     },
+    /// Points de vie du joueur, envoyés au Welcome et à chaque changement.
+    Health(u8),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

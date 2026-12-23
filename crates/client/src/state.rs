@@ -67,6 +67,8 @@ pub struct GameState {
     pub positions: Vec<(String, Pos)>,
     /// Sac du joueur, vide jusqu'au premier `Inventory` après le Welcome.
     pub inventory: Vec<(Item, u16)>,
+    /// Points de vie (`ServerMsg::Health`) ; `None` avant réception et remis à `None` par le Welcome.
+    pub hp: Option<u8>,
     pub log: VecDeque<LogEntry>,
     /// Entrées du journal cachées sous la vue (0 = collé en bas).
     pub log_scroll: usize,
@@ -119,6 +121,7 @@ impl GameState {
             }
             ServerMsg::Online(list) => self.online = list,
             ServerMsg::Inventory(inv) => self.inventory = inv,
+            ServerMsg::Health(hp) => self.hp = Some(hp),
             // Inatteignable : `net::session` intercepte `Rejected` avant l'état.
             ServerMsg::Rejected(_) => {}
             ServerMsg::Positions(list) => self.positions = list,
@@ -261,6 +264,17 @@ mod tests {
         assert_eq!(s.inventory, vec![(Item::Wood, 2)]);
         s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 0 }, now);
         assert!(s.inventory.is_empty(), "reset au Welcome");
+    }
+
+    #[test]
+    fn health_message_fills_state() {
+        let now = Instant::now();
+        let mut s = GameState::default();
+        assert_eq!(s.hp, None);
+        s.apply(ServerMsg::Health(7), now);
+        assert_eq!(s.hp, Some(7));
+        s.apply(ServerMsg::Welcome { id: 1, name: "a".into(), seed: 0 }, now);
+        assert_eq!(s.hp, None, "reset au Welcome");
     }
 
     #[test]

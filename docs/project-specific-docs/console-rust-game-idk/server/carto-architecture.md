@@ -3,18 +3,18 @@
 |---|---|
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
-| 60-77 | — Tick (20 Hz) |
-| 78-93 | — Actions des joueurs |
-| 94-122 | — Commandes de chat |
-| 123-140 | — Console de l'hôte (stdin) |
-| 141-149 | — Animaux et index de tuiles |
-| 150-166 | — Sessions et déconnexions |
-| 167-195 | Monde par chunks |
-| 196-202 | — Streaming de chunks |
-| 203-220 | IA des animaux (paramétrique) |
-| 221-228 | — Nourrir et reproduction |
-| 229-261 | Sauvegarde |
-| 262-266 | Docs liées |
+| 60-78 | — Tick (20 Hz) |
+| 79-96 | — Actions des joueurs |
+| 97-125 | — Commandes de chat |
+| 126-143 | — Console de l'hôte (stdin) |
+| 144-152 | — Animaux et index de tuiles |
+| 153-169 | — Sessions et déconnexions |
+| 170-198 | Monde par chunks |
+| 199-205 | — Streaming de chunks |
+| 206-223 | IA des animaux (paramétrique) |
+| 224-231 | — Nourrir et reproduction |
+| 232-264 | Sauvegarde |
+| 265-269 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -64,14 +64,15 @@ flowchart LR
 1. **Lever du jour** : s'il fait jour (`!is_night`), `asleep = false` pour tous les joueurs.
 2. **Mouvements** : exécute le `pending_move` des joueurs dont `next_move` est échu.
 3. **Repousse** : `grow_back` traite les entrées échues de `Game.regrow` (`Vec<(Instant, Pos)>`, non sauvegardé). Si la tuile a toujours un `TileDef::regrow`, `set_tile` la remplace par la tuile cible (`TileChanged` aux joueurs qui ont le chunk). Si un joueur ou un animal l'occupe et que la cible n'est pas praticable (`BerryBush`), l'entrée est reportée de `REGROW_RETRY` (10 s). Une tuile changée entre-temps : entrée oubliée. Les entrées naissent dans `break_tile` et `build` (`schedule_regrow`) et au chargement (`from_save`, délai complet).
-4. **AFK automatique** : tout joueur non absent dont `Player.last_active` (dernière action reçue par `handle`, hors `Hello` et `Ping` ; non sauvegardé) date de `AFK_AFTER` (5 min) ou plus passe absent via `Game::set_away` (même effet que `/afk`).
-5. **IA** : `ai::step`.
-6. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
-7. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
-8. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
-9. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
-10. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
-11. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
+4. **Régénération** : tout joueur avec `hp < MAX_HP` et `now >= Player.next_heal` regagne 1 PV, `next_heal = now + HEAL_EVERY` (10 s), puis `send_health`.
+5. **AFK automatique** : tout joueur non absent dont `Player.last_active` (dernière action reçue par `handle`, hors `Hello` et `Ping` ; non sauvegardé) date de `AFK_AFTER` (5 min) ou plus passe absent via `Game::set_away` (même effet que `/afk`).
+6. **IA** : `ai::step`.
+7. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
+8. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
+9. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
+10. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
+11. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
+12. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
 Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
 
@@ -88,6 +89,8 @@ Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué 
 **Météo au join** : `join` envoie `ServerMsg::Weather(raining)` juste après `Welcome`, puis `ServerMsg::Time`.
 
 **Inventaire** : `Player.inventory` est un `Inventory` (`Vec<(Item, u16)>`, une pile par objet, ordre d'obtention). Il suit le joueur dans `offline` (`leave` le sauve, `join` le restaure) et dans le remplacement de session ; `Player.home` (`Option<Pos>`, `/sethome`) suit exactement le même chemin. Envoyé au client par `send_inventory` (`ServerMsg::Inventory`) au `Welcome` et à chaque changement.
+
+**Points de vie** : `Player.hp` (`MAX_HP` = 10 à la connexion, non sauvegardé, repris au remplacement de session ; un départ puis un retour les remet au maximum), envoyé par `send_health` (`ServerMsg::Health`) au join et à chaque changement. Toute source de dégâts passe par `Game::hurt(conn, damage, now) -> bool` : `false` sans effet si le joueur est inconnu ou si le dernier coup (`last_hurt`) date de moins de `HURT_COOLDOWN` (1 s) ; sinon `hp` diminue (saturé à 0), `next_heal = now + HEAL_EVERY`, `asleep = false`, effet `Dust` sur sa tuile, `send_health`, `true`. À 0 PV, évanouissement (`pass_out`) : `teleport_player` (donc `/back` alimenté) vers `nearest_walkable(home, sinon spawn_point())`, `hp = MAX_HP`, `send_health`, log `System` à tous « alice passes out and wakes up at home. » ; sac intact. Seule source actuelle : `try_move` contre un `Tile::Cactus` retire 1 PV, avec « Ouch! The cactus stings. » si le coup porte (`x` sur un cactus ne blesse pas).
 
 Les animaux ne bloquent jamais un joueur (commentaire de `try_move`), mais un joueur bloque les animaux.
 
@@ -158,7 +161,7 @@ Aucun code ne retire d'animal aujourd'hui ; en ajouter un (mort, despawn) doit r
 Côté `Game` :
 
 - Envoi par `Player::send` (`try_send`). File pleine : drapeau `overflow`, déconnexion au tick suivant. File fermée : rien, le `Leave` de la tâche réseau arrive de lui-même.
-- `join` avec un nom déjà connecté **remplace** la session : l'ancien joueur est retiré de `players` (son `tx` est lâché, ce qui ferme sa connexion), il reçoit `Rejected("name <nom> used by a new connection")` en dernier message, et la nouvelle connexion reprend `id`, position, orientation, inventaire et home (journal système « <nom> reconnected. » au lieu de « joined the world. »). Pas de passage par `offline`. Un nom qui ne diffère d'un joueur en ligne que par la casse ASCII (`Bob` vs `bob`) est refusé : la nouvelle connexion reçoit `Rejected("name <autre> is already online")` et n'est pas insérée. Les animaux apprivoisés sont liés au nom : rien à migrer.
+- `join` avec un nom déjà connecté **remplace** la session : l'ancien joueur est retiré de `players` (son `tx` est lâché, ce qui ferme sa connexion), il reçoit `Rejected("name <nom> used by a new connection")` en dernier message, et la nouvelle connexion reprend `id`, position, orientation, inventaire, PV et home (journal système « <nom> reconnected. » au lieu de « joined the world. »). Pas de passage par `offline`. Un nom qui ne diffère d'un joueur en ligne que par la casse ASCII (`Bob` vs `bob`) est refusé : la nouvelle connexion reçoit `Rejected("name <autre> is already online")` et n'est pas insérée. Les animaux apprivoisés sont liés au nom : rien à migrer.
 - Message d'accueil : `Options.motd` (`--motd`, `IDK_MOTD`) est nettoyé une fois dans `load` (`game::clean_chat` : caractères cachés retirés, `MAX_CHAT`, vide → `None`) et rangé dans `Game.motd` (non sauvegardé) ; `join` l'envoie au joueur (`tell`, `LogKind::System`) juste après « joined the world. » / « reconnected. », remplacement de session compris, avant le courrier.
 - Fin de `join` : si `Game.mail` contient des messages pour ce nom (clé exacte, la même que `offline`), ils sont remis (« While you were away: » puis un `Chat { from: "<exp> -> <nom>" }` par message), `last_msg_from` = dernier expéditeur (pour `/r`), et l'entrée est retirée.
 - Le `Leave` tardif de l'ancienne `ConnId` ne trouve plus de joueur : sans effet, il n'écrase ni le nouveau joueur ni `offline`.
