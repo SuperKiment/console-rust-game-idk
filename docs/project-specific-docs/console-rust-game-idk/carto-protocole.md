@@ -2,13 +2,13 @@
 | Lignes | Section |
 |---|---|
 | 18-21 | Framing |
-| 22-50 | Messages |
-| 51-93 | Séquence de connexion |
-| 94-102 | Règles du serveur à l'accueil |
-| 103-114 | Keepalive et timeouts |
-| 115-118 | Côté client |
-| 119-128 | Versionnement |
-| 129-131 | Points non vérifiés |
+| 22-51 | Messages |
+| 52-95 | Séquence de connexion |
+| 96-104 | Règles du serveur à l'accueil |
+| 105-116 | Keepalive et timeouts |
+| 117-120 | Côté client |
+| 121-130 | Versionnement |
+| 131-133 | Points non vérifiés |
 # Protocole client-serveur
 
 > Vérifié le 2026-12-13 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
@@ -47,6 +47,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 | `Positions(Vec<(String, Pos)>)` | position de chaque joueur en ligne (soi compris), triée par nom, même hors de la vue ; envoyée à tous chaque seconde (`POSITIONS_EVERY`), rien s'il n'y a aucun joueur. Ajouté en version 7 |
 | `Weather(bool)` | météo : `true` = précipitations (pluie ou neige selon `BiomeDef.precip`), `false` = elles s'arrêtent. Ajouté en version 8. Envoyé par le serveur au join juste après `Welcome` (état courant), puis à chaque changement de météo (`Game::tick`, voir carto serveur) |
 | `Time { day_ms: u32, day_len_ms: u32 }` | heure du monde : `day_ms` ms depuis minuit dans un jour de `day_len_ms` ms (phase = `day_ms / day_len_ms` : 0 = minuit, 0,25 = 06:00, 0,5 = midi, 0,75 = 18:00). Dérivée de l'horloge Unix du serveur (`day_ms = ms Unix % day_len`), sans état ni sauvegarde. Ajouté en version 11. Envoyé au join juste après `Weather`, puis à tous toutes les 60 s (`TIME_EVERY`) pour corriger la dérive de l'horloge client |
+| `Health(u8)` | points de vie du joueur (au plus `MAX_HP` = 10), envoyés à lui seul au join juste après `Inventory`, puis à chaque changement (coup, régénération, évanouissement : voir [carto serveur](server/carto-architecture.md), section « Actions des joueurs »). Ajouté en version 23 |
 
 ## Séquence de connexion
 
@@ -65,6 +66,7 @@ sequenceDiagram
         G-->>C: Weather(état courant)
         G-->>C: Time { day_ms, day_len_ms }
         G-->>C: Inventory
+        G-->>C: Health
         G-->>C: Log "joined" (ou "reconnected", diffusé à tous)
         opt --motd défini
             G-->>C: Log System (message d'accueil)
@@ -119,7 +121,7 @@ File d'envoi serveur par client : `mpsc::channel(SEND_QUEUE)` = 256 messages. En
 ## Versionnement
 
 > [!WARNING]
-> Tout changement incompatible de `ClientMsg`, `ServerMsg` ou de leurs types imbriqués incrémente `PROTOCOL_VERSION` (actuellement 22 : ajout des objets `Item::Seed` et `Item::Wheat` et des tuiles `Tile::Sprout` et `Tile::Wheat` en fin de table, un ancien client ne les décode pas ; 21 : ajout de l'espèce `Species::Lizard` (lézard) en fin de table, un ancien client ne la décode pas ; 20 : ajout de la tuile `Tile::Campfire` (feu de camp) en fin de table, un ancien client ne la décode pas ; 19 : ajout de la tuile `Tile::Bed` (lit) en fin de table, un ancien client ne la décode pas ; 18 : ajout des tuiles `Tile::Gate` et `Tile::OpenGate` (portail de clôture) en fin de table, un ancien client ne les décode pas ; 17 : ajout de la tuile `Tile::Path` (dallage) en fin de table, un ancien client ne la décode pas ; 16 : ajout de la tuile `Tile::Bridge` en fin de table, un ancien client ne la décode pas ; 15 : ajout de l'objet `Item::Fish` en fin de table, un ancien client ne le décode pas ; 14 : ajout des tuiles `Tile::Stump` et `Tile::PineStump` en fin de table (souche qui repousse en arbre), un ancien client ne les décode pas ; 13 : ajout de la tuile `Tile::Chest` en fin de table, un ancien client ne la décode pas ; 12 : ajout de la tuile `Tile::Torch` en fin de table et du champ `TileDef.light` (rayon de lumière), un ancien client ne décode pas la tuile ; 11 : ajout de `ServerMsg::Time` en fin d'enum ; 10 : `Look::Animal` porte `name: Option<String>` en dernier champ, affiché dans `nearby` et dans la case visée du panneau `you` ; 9 : ajout de la tuile `Tile::Sign` en fin de table (discriminant = format réseau et sauvegarde, un ancien client ne la décode pas) ; 8 : ajout de `ServerMsg::Weather` ; 7 : ajout de `ServerMsg::Positions` ; 6 : `Look::Animal` porte `staying`, affiché dans `nearby`). Postcard n'a pas de champs nommés : l'ordre des variantes et des champs est le format.
+> Tout changement incompatible de `ClientMsg`, `ServerMsg` ou de leurs types imbriqués incrémente `PROTOCOL_VERSION` (actuellement 23 : ajout de `ServerMsg::Health` en fin d'enum, un ancien client ne le décode pas ; 22 : ajout des objets `Item::Seed` et `Item::Wheat` et des tuiles `Tile::Sprout` et `Tile::Wheat` en fin de table, un ancien client ne les décode pas ; 21 : ajout de l'espèce `Species::Lizard` (lézard) en fin de table, un ancien client ne la décode pas ; 20 : ajout de la tuile `Tile::Campfire` (feu de camp) en fin de table, un ancien client ne la décode pas ; 19 : ajout de la tuile `Tile::Bed` (lit) en fin de table, un ancien client ne la décode pas ; 18 : ajout des tuiles `Tile::Gate` et `Tile::OpenGate` (portail de clôture) en fin de table, un ancien client ne les décode pas ; 17 : ajout de la tuile `Tile::Path` (dallage) en fin de table, un ancien client ne la décode pas ; 16 : ajout de la tuile `Tile::Bridge` en fin de table, un ancien client ne la décode pas ; 15 : ajout de l'objet `Item::Fish` en fin de table, un ancien client ne le décode pas ; 14 : ajout des tuiles `Tile::Stump` et `Tile::PineStump` en fin de table (souche qui repousse en arbre), un ancien client ne les décode pas ; 13 : ajout de la tuile `Tile::Chest` en fin de table, un ancien client ne la décode pas ; 12 : ajout de la tuile `Tile::Torch` en fin de table et du champ `TileDef.light` (rayon de lumière), un ancien client ne décode pas la tuile ; 11 : ajout de `ServerMsg::Time` en fin d'enum ; 10 : `Look::Animal` porte `name: Option<String>` en dernier champ, affiché dans `nearby` et dans la case visée du panneau `you` ; 9 : ajout de la tuile `Tile::Sign` en fin de table (discriminant = format réseau et sauvegarde, un ancien client ne la décode pas) ; 8 : ajout de `ServerMsg::Weather` ; 7 : ajout de `ServerMsg::Positions` ; 6 : `Look::Animal` porte `staying`, affiché dans `nearby`). Postcard n'a pas de champs nommés : l'ordre des variantes et des champs est le format.
 
 - Ajouter une variante de message : à la **fin** de l'enum, puis incrémenter la version.
 - Contenu (`Tile`, `Biome`, `Species`, `Effect`, `Item`) : ces enums transitent aussi sur le réseau (`ChunkData`, `Look`, `Effect`, `Inventory`) et dans la sauvegarde. Ajouter les lignes en **fin de table**, jamais en milieu ni en suppression. Voir [guide-ajout-contenu.md](guide-ajout-contenu.md).

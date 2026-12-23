@@ -6,12 +6,12 @@
 | 57-67 | Boucle principale |
 | 68-87 | — Carte explorée persistée |
 | 88-109 | Connexion et reconnexion |
-| 110-130 | GameState |
-| 131-149 | Layouts |
-| 150-175 | Chaîne glyphes et couleurs |
-| 176-197 | Assistant de configuration |
-| 198-203 | Table BINDINGS |
-| 204-208 | Docs liées |
+| 110-131 | GameState |
+| 132-150 | Layouts |
+| 151-176 | Chaîne glyphes et couleurs |
+| 177-198 | Assistant de configuration |
+| 199-204 | Table BINDINGS |
+| 205-209 | Docs liées |
 
 > Vérifié le 2026-11-26 depuis `crates/client/src/` (`main.rs`, `app.rs`, `net.rs`, `state.rs`, `input.rs`, `config.rs`, `mapfile.rs`, `setup.rs`, `ui/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
 
@@ -120,6 +120,7 @@ stateDiagram-v2
 | `online` | `Online` |
 | `positions` | `Positions` (remplacement complet, chaque seconde), vidé au `Welcome` et à la déconnexion ; cap et distance du panneau `online` |
 | `inventory` | `Inventory` (remplacement complet), vidé au `Welcome` ; affiché par le panneau `bag` et la barre d'état incognito (`deps:`) |
+| `hp` | `Health`, `None` avant réception et remis à `None` par `Welcome` ; pas encore affiché |
 | `log` | `Log` et lignes locales ; 200 entrées max (`LOG_SIZE`), horodatées à la réception |
 | `log_scroll` | PgUp / PgDn / End : nombre d'entrées cachées sous la vue (0 = en bas), conservé au `Welcome` comme `log` |
 | `effects` | `Effect`, expiration selon `duration_ms` de l'effet |

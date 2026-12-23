@@ -99,6 +99,10 @@ Un animal craintif ne fuit pas un joueur qui a son aliment dans le sac. Tout ani
 
 Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
+## Points de vie
+
+Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV ne sont pas encore affichés à l'écran.
+
 ## Météo
 
 Le serveur alterne temps clair (5 à 15 min) et précipitations (3 à 10 min), annoncées dans le journal (`It starts raining.`, `The rain stops.`). Pluie ou neige selon le biome de chaque case (neige en taïga, toundra, montagne et sommet ; rien dans le désert), en particules sur la carte (pas en incognito). Non sauvegardée : temps clair au redémarrage du serveur.

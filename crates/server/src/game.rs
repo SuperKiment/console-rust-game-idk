@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 use idk_shared::content::{Effect, Item, Species, Tile, player_color_index};
 use idk_shared::geo::{CHUNK_SIZE, ChunkPos, Dir, Pos};
 use idk_shared::protocol::{
-    ClientMsg, EntityId, EntityView, KEEP_CHUNKS, LogKind, LogLine, Look, MAX_CHAT, ServerMsg, VIEW_CHUNKS,
-    has_visible_char, strip_hidden,
+    ClientMsg, EntityId, EntityView, KEEP_CHUNKS, LogKind, LogLine, Look, MAX_CHAT, MAX_HP, ServerMsg,
+    VIEW_CHUNKS, has_visible_char, strip_hidden,
 };
 use tokio::sync::mpsc::Sender;
 use tokio::sync::mpsc::error::TrySendError;
@@ -25,6 +25,10 @@ const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
 /// Délai minimal entre deux tentatives de pêche d'un joueur.
 const FISH_COOLDOWN: Duration = Duration::from_secs(1);
+/// Invulnérabilité après un coup.
+const HURT_COOLDOWN: Duration = Duration::from_secs(1);
+/// Période de régénération d'un point de vie, comptée aussi depuis le dernier coup.
+const HEAL_EVERY: Duration = Duration::from_secs(10);
 /// Période d'envoi de `ServerMsg::Positions`.
 const POSITIONS_EVERY: Duration = Duration::from_secs(1);
 /// Durée par défaut d'un jour du monde (minuit à minuit).
@@ -123,6 +127,12 @@ pub struct Player {
     pub pos: Pos,
     pub facing: Dir,
     pub inventory: Inventory,
+    /// Points de vie, au plus `MAX_HP` (non sauvegardé).
+    pub hp: u8,
+    /// Dernier coup reçu (`None` : aucun), pour `HURT_COOLDOWN`.
+    last_hurt: Option<Instant>,
+    /// Prochaine régénération, si `hp < MAX_HP`.
+    next_heal: Instant,
     /// Position mémorisée par `/sethome`.
     pub home: Option<Pos>,
     /// Position quittée par le dernier téléport, pour `/back` (non sauvegardé).
@@ -303,6 +313,20 @@ impl Game {
             self.try_move(conn, dir, now);
         }
         self.grow_back(now);
+        // Régénération : 1 PV toutes les `HEAL_EVERY`.
+        let healing: Vec<ConnId> = self
+            .players
+            .iter()
+            .filter(|(_, p)| p.hp < MAX_HP && now >= p.next_heal)
+            .map(|(c, _)| *c)
+            .collect();
+        for conn in healing {
+            if let Some(p) = self.players.get_mut(&conn) {
+                p.hp += 1;
+                p.next_heal = now + HEAL_EVERY;
+            }
+            self.send_health(conn);
+        }
         // AFK automatique : sans action depuis `AFK_AFTER`.
         let idle: Vec<ConnId> = self
             .players
@@ -357,18 +381,18 @@ impl Game {
         // la nouvelle connexion remplace l'ancienne et reprend son identité, sa position et ses animaux.
         let old = self.conn_of(&name).and_then(|c| self.players.remove(&c));
         let replaced = old.is_some();
-        let (id, pos, facing, inventory, home) = match old {
+        let (id, pos, facing, inventory, home, hp) = match old {
             Some(old) => {
                 // Un tx plein fait échouer l'envoi : l'ancienne connexion est fermée à la chute du tx.
                 old.send(ServerMsg::Rejected(format!("name {name} used by a new connection")));
-                (old.id, old.pos, old.facing, old.inventory, old.home)
+                (old.id, old.pos, old.facing, old.inventory, old.home, old.hp)
             }
             None => {
                 let (pos, facing, inventory, home, _last_seen) = self
                     .offline
                     .remove(&name)
                     .unwrap_or_else(|| (self.world.spawn_point(), Dir::South, Inventory::new(), None, 0));
-                (self.alloc_id(), pos, facing, inventory, home)
+                (self.alloc_id(), pos, facing, inventory, home, MAX_HP)
             }
         };
         // Le monde a pu changer depuis (mur posé sur la position ou sur le point d'apparition).
@@ -384,6 +408,9 @@ impl Game {
             pos,
             facing,
             inventory,
+            hp,
+            last_hurt: None,
+            next_heal: now + HEAL_EVERY,
             home,
             back: None,
             last_msg_from: None,
@@ -400,6 +427,7 @@ impl Game {
         };
         self.players.insert(conn, player);
         self.send_inventory(conn);
+        self.send_health(conn);
         if replaced {
             tracing::info!(%name, ?pos, "player reconnected, old session replaced");
             self.broadcast_log(LogKind::System, format!("{name} reconnected."));
@@ -584,7 +612,8 @@ impl Game {
         let Some(p) = self.players.get(&conn) else { return };
         let target = p.pos.step(dir);
         // Animals step aside: they never block players (a following dog would be a nuisance).
-        let free = self.world.tile(target).def().walkable;
+        let tile = self.world.tile(target);
+        let free = tile.def().walkable;
         let p = self.players.get_mut(&conn).expect("checked above");
         p.facing = dir;
         p.pending_move = None;
@@ -593,7 +622,43 @@ impl Game {
             p.asleep = false;
             p.next_move = now + MOVE_COOLDOWN;
             self.back_from_away(conn);
+        } else if tile == Tile::Cactus && self.hurt(conn, 1, now) {
+            self.tell(conn, LogKind::Info, "Ouch! The cactus stings.");
         }
+    }
+
+    /// Retire `damage` points de vie à `conn` et le réveille ; à 0, il s'évanouit. `false`, sans effet,
+    /// si le joueur est inconnu ou si le dernier coup date de moins de `HURT_COOLDOWN`.
+    pub fn hurt(&mut self, conn: ConnId, damage: u8, now: Instant) -> bool {
+        let Some(p) = self.players.get_mut(&conn) else { return false };
+        if p.last_hurt.is_some_and(|at| now.saturating_duration_since(at) < HURT_COOLDOWN) {
+            return false;
+        }
+        p.last_hurt = Some(now);
+        p.hp = p.hp.saturating_sub(damage);
+        p.next_heal = now + HEAL_EVERY;
+        p.asleep = false;
+        let (pos, hp) = (p.pos, p.hp);
+        self.effect(pos, Effect::Dust);
+        self.send_health(conn);
+        if hp == 0 {
+            self.pass_out(conn);
+        }
+        true
+    }
+
+    /// Évanouissement : réveil au home (sinon au point d'apparition) avec tous les PV ; le sac est intact.
+    fn pass_out(&mut self, conn: ConnId) {
+        let Some(p) = self.players.get(&conn) else { return };
+        let (name, home) = (p.name.clone(), p.home);
+        let target = home.unwrap_or_else(|| self.world.spawn_point());
+        let pos = self.nearest_walkable(target);
+        self.teleport_player(conn, pos);
+        if let Some(p) = self.players.get_mut(&conn) {
+            p.hp = MAX_HP;
+        }
+        self.send_health(conn);
+        self.broadcast_log(LogKind::System, format!("{name} passes out and wakes up at home."));
     }
 
     fn interact(&mut self, conn: ConnId, target: Pos, now: Instant) {
@@ -926,6 +991,13 @@ impl Game {
     pub(crate) fn send_inventory(&self, conn: ConnId) {
         if let Some(p) = self.players.get(&conn) {
             p.send(ServerMsg::Inventory(p.inventory.clone()));
+        }
+    }
+
+    /// Envoie au joueur ses points de vie.
+    pub(crate) fn send_health(&self, conn: ConnId) {
+        if let Some(p) = self.players.get(&conn) {
+            p.send(ServerMsg::Health(p.hp));
         }
     }
 
@@ -2449,5 +2521,170 @@ pub(crate) mod tests {
         let pos = g.players[&1].pos;
         assert_ne!(pos, spawn);
         assert!(g.world.tile(pos).def().walkable);
+    }
+
+    /// Alice sur une prairie, un cactus à l'est ; renvoie sa position et sa file de réception vidée.
+    fn cactus_setup(g: &mut Game, now: Instant) -> (Pos, Receiver<ServerMsg>) {
+        let mut rx = join_rx(g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Cactus);
+        drain(&mut rx);
+        (o, rx)
+    }
+
+    fn bump_east(g: &mut Game, now: Instant) {
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now);
+    }
+
+    fn healths(msgs: &[ServerMsg]) -> Vec<u8> {
+        msgs.iter().filter_map(|m| if let ServerMsg::Health(hp) = m { Some(*hp) } else { None }).collect()
+    }
+
+    #[test]
+    fn health_sent_after_inventory_on_join() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let msgs = drain(&mut join_rx(&mut g, 1, "alice", now));
+        let inv = msgs.iter().position(|m| matches!(m, ServerMsg::Inventory(_))).unwrap();
+        assert_eq!(msgs[inv + 1], ServerMsg::Health(MAX_HP));
+    }
+
+    #[test]
+    fn cactus_stings_one_hp() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut rx) = cactus_setup(&mut g, now);
+        bump_east(&mut g, now);
+        assert_eq!(g.players[&1].hp, MAX_HP - 1);
+        assert_eq!(g.players[&1].pos, o);
+        let msgs = drain(&mut rx);
+        assert_eq!(healths(&msgs), [MAX_HP - 1]);
+        assert_eq!(log_texts(&msgs), ["Ouch! The cactus stings."]);
+        assert!(msgs.contains(&ServerMsg::Effect { pos: o, effect: Effect::Dust }));
+    }
+
+    #[test]
+    fn hurt_has_a_cooldown() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut rx) = cactus_setup(&mut g, now);
+        bump_east(&mut g, now);
+        drain(&mut rx);
+        bump_east(&mut g, now + Duration::from_millis(999));
+        assert_eq!(g.players[&1].hp, MAX_HP - 1);
+        assert!(drain(&mut rx).is_empty(), "ni message ni effet pendant l'invulnérabilité");
+        bump_east(&mut g, now + HURT_COOLDOWN);
+        assert_eq!(g.players[&1].hp, MAX_HP - 2);
+    }
+
+    #[test]
+    fn hurt_wakes_the_sleeper() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.players.get_mut(&1).unwrap().asleep = true;
+        assert!(g.hurt(1, 3, now));
+        assert_eq!(g.players[&1].hp, MAX_HP - 3);
+        assert!(!g.players[&1].asleep);
+        assert!(!g.hurt(1, 3, now), "invulnérable après un coup");
+        assert!(!g.hurt(99, 3, now), "joueur inconnu");
+    }
+
+    #[test]
+    fn health_regenerates_every_ten_seconds_up_to_max() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.hurt(1, 2, now);
+        drain(&mut rx);
+        let ms = Duration::from_millis;
+        for (at, hp, sent) in [
+            (ms(9_999), MAX_HP - 2, vec![]),
+            (HEAL_EVERY, MAX_HP - 1, vec![MAX_HP - 1]),
+            (ms(19_999), MAX_HP - 1, vec![]),
+            (HEAL_EVERY * 2, MAX_HP, vec![MAX_HP]),
+            (HEAL_EVERY * 3, MAX_HP, vec![]),
+        ] {
+            g.tick(now + at);
+            assert_eq!(g.players[&1].hp, hp, "à {at:?}");
+            assert_eq!(healths(&drain(&mut rx)), sent, "à {at:?}");
+        }
+    }
+
+    #[test]
+    fn passing_out_wakes_at_home_with_full_health_and_bag() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut rx) = cactus_setup(&mut g, now);
+        let mut bob = join_rx(&mut g, 2, "bob", now);
+        let home = Pos::new(o.x - 3, o.y);
+        let p = g.players.get_mut(&1).unwrap();
+        p.home = Some(home);
+        p.hp = 1;
+        p.inventory = vec![(Item::Wood, 2)];
+        drain(&mut rx);
+        drain(&mut bob);
+        bump_east(&mut g, now);
+        let p = &g.players[&1];
+        assert_eq!((p.pos, p.back, p.hp), (home, Some(o), MAX_HP));
+        assert_eq!(p.inventory, vec![(Item::Wood, 2)]);
+        let msgs = drain(&mut rx);
+        assert_eq!(healths(&msgs), [0, MAX_HP]);
+        let text = "alice passes out and wakes up at home.";
+        assert!(log_texts(&msgs).contains(&text));
+        assert!(log_texts(&drain(&mut bob)).contains(&text));
+    }
+
+    #[test]
+    fn passing_out_without_home_goes_to_spawn() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        let spawn = g.world.spawn_point();
+        let away = Pos::new(spawn.x + 20, spawn.y);
+        g.players.get_mut(&1).unwrap().pos = away;
+        assert!(g.hurt(1, u8::MAX, now));
+        let p = &g.players[&1];
+        assert_eq!((p.pos, p.back, p.hp), (spawn, Some(away), MAX_HP));
+    }
+
+    #[test]
+    fn passing_out_with_walled_home_lands_next_to_it() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        let o = grass_field(&mut g);
+        let home = Pos::new(o.x + 3, o.y);
+        g.world.set_tile(home, Tile::Wall);
+        g.players.get_mut(&1).unwrap().home = Some(home);
+        g.hurt(1, MAX_HP, now);
+        let pos = g.players[&1].pos;
+        assert_ne!(pos, home);
+        assert!(g.world.tile(pos).def().walkable);
+        assert!((pos.x - home.x).abs() <= 1 && (pos.y - home.y).abs() <= 1);
+    }
+
+    #[test]
+    fn breaking_a_cactus_does_not_hurt() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut rx) = cactus_setup(&mut g, now);
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Sand);
+        assert_eq!(g.players[&1].hp, MAX_HP);
+        assert!(healths(&drain(&mut rx)).is_empty());
+    }
+
+    #[test]
+    fn health_survives_session_replacement() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.hurt(1, 4, now);
+        let msgs = drain(&mut join_rx(&mut g, 2, "alice", now));
+        assert_eq!(g.players[&2].hp, MAX_HP - 4);
+        assert_eq!(healths(&msgs), [MAX_HP - 4]);
     }
 }
