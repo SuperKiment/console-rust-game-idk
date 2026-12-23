@@ -25,6 +25,10 @@ const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
 /// Délai minimal entre deux tentatives de pêche d'un joueur.
 const FISH_COOLDOWN: Duration = Duration::from_secs(1);
+/// Portée d'un lancer, en tuiles.
+const THROW_RANGE: i32 = 6;
+/// Délai minimal entre deux lancers d'un joueur.
+const THROW_COOLDOWN: Duration = Duration::from_millis(500);
 /// Invulnérabilité après un coup.
 const HURT_COOLDOWN: Duration = Duration::from_secs(1);
 /// Période de régénération d'un point de vie, comptée aussi depuis le dernier coup.
@@ -150,6 +154,10 @@ pub struct Player {
     next_mark: Instant,
     /// Prochaine tentative de pêche autorisée (non sauvegardé).
     next_fish: Instant,
+    /// Objet lancé par `throw`, la pierre à la connexion (non sauvegardé).
+    pub throw_item: Item,
+    /// Prochain lancer autorisé (non sauvegardé).
+    next_throw: Instant,
     /// Couché dans un lit (non sauvegardé) : la nuit passe quand tous les joueurs en ligne le sont.
     /// Levé au premier déplacement, à la casse du lit voisin et au lever du jour.
     pub asleep: bool,
@@ -194,6 +202,11 @@ pub struct Animal {
 impl Animal {
     pub fn pos(&self) -> Pos {
         self.pos
+    }
+
+    /// Un repas est accepté : pas déjà nourri, et hors du délai qui suit une naissance.
+    pub fn can_eat(&self, now: Instant) -> bool {
+        !self.fed_until.is_some_and(|t| t > now) && now >= self.next_breed
     }
 
     /// Nom affiché dans les messages : le nom donné par le maître, sinon « The dog ».
@@ -422,6 +435,8 @@ impl Game {
             next_move: now,
             next_mark: now,
             next_fish: now,
+            throw_item: Item::Stone,
+            next_throw: now,
             asleep: false,
             away: false,
             pending_move: None,
@@ -537,8 +552,10 @@ impl Game {
     fn handle(&mut self, conn: ConnId, msg: ClientMsg, now: Instant) {
         // Une action lit la position du joueur : un déplacement en attente (cooldown) reçu avant
         // elle est appliqué d'abord, pour respecter l'ordre d'envoi du client.
-        if matches!(msg, ClientMsg::Interact(_) | ClientMsg::Build(..) | ClientMsg::Break(_))
-            && let Some(dir) = self.players.get(&conn).and_then(|p| p.pending_move)
+        if matches!(
+            msg,
+            ClientMsg::Interact(_) | ClientMsg::Build(..) | ClientMsg::Break(_) | ClientMsg::Throw(_)
+        ) && let Some(dir) = self.players.get(&conn).and_then(|p| p.pending_move)
         {
             self.try_move(conn, dir, now);
         }
@@ -571,6 +588,10 @@ impl Game {
                 p.facing = dir;
                 let target = p.pos.step(dir);
                 self.break_tile(conn, target, now);
+            }
+            ClientMsg::Throw(dir) => {
+                p.facing = dir;
+                self.throw(conn, dir, now);
             }
             ClientMsg::Mark => {
                 if now >= p.next_mark {
@@ -626,6 +647,84 @@ impl Game {
             self.back_from_away(conn);
         } else if tile == Tile::Cactus && self.hurt(conn, 1, now) {
             self.tell(conn, LogKind::Info, "Ouch! The cactus stings.");
+        }
+    }
+
+    /// Lance 1 `throw_item` de `conn` vers `dir`, à `THROW_RANGE` tuiles au plus : le premier joueur ou
+    /// animal rencontré est touché, un obstacle autre que l'eau arrête le tir. L'objet ne reste jamais au
+    /// sol. Ignoré pendant `THROW_COOLDOWN`.
+    pub fn throw(&mut self, conn: ConnId, dir: Dir, now: Instant) {
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        if now < p.next_throw {
+            return;
+        }
+        p.next_throw = now + THROW_COOLDOWN;
+        let (item, mut pos) = (p.throw_item, p.pos);
+        let name = item.def().name;
+        if !remove_items(&mut p.inventory, &[(item, 1)]) {
+            self.tell(conn, LogKind::Info, format!("You have no {name} to throw."));
+            return;
+        }
+        self.send_inventory(conn);
+        // L'effet précède l'impact : sa position est celle du choc même si la cible s'évanouit, et le
+        // coeur d'un animal nourri le recouvre.
+        for _ in 0..THROW_RANGE {
+            pos = pos.step(dir);
+            if let Some(target) = self.players.iter().find(|(_, p)| p.pos == pos).map(|(c, _)| *c) {
+                self.effect(pos, Effect::Dust);
+                self.throw_hits_player(conn, target, item, now);
+                return;
+            }
+            if let Some(id) = self.animal_at(pos) {
+                self.effect(pos, Effect::Dust);
+                self.throw_hits_animal(conn, id, item, now);
+                return;
+            }
+            let tile = self.world.tile(pos);
+            if !tile.def().walkable && !matches!(tile, Tile::Water | Tile::DeepWater) {
+                break;
+            }
+        }
+        self.effect(pos, Effect::Dust);
+        self.tell(conn, LogKind::Info, format!("Your {name} hits nothing."));
+    }
+
+    /// `item` atteint le joueur `target` : il blesse (`ItemDef::damage`), sinon il finit dans son sac.
+    fn throw_hits_player(&mut self, conn: ConnId, target: ConnId, item: Item, now: Instant) {
+        let (name, damage) = (item.def().name, item.def().damage);
+        let thrower = self.players[&conn].name.clone();
+        let other = self.players[&target].name.clone();
+        if damage > 0 {
+            if self.hurt(target, damage, now) {
+                self.tell(conn, LogKind::Info, format!("You hit {other} with a {name}."));
+                self.tell(target, LogKind::Info, format!("{thrower} hits you with a {name}."));
+            } else {
+                self.tell(conn, LogKind::Info, format!("Your {name} misses {other}."));
+            }
+        } else if self.players.get_mut(&target).is_some_and(|p| add_item(&mut p.inventory, item)) {
+            self.send_inventory(target);
+            self.tell(conn, LogKind::Info, format!("You toss a {name} to {other}."));
+            self.tell(target, LogKind::Info, format!("{thrower} tosses you a {name}."));
+        } else {
+            self.tell(conn, LogKind::Info, format!("{other}'s bag is full."));
+        }
+    }
+
+    /// `item` atteint l'animal `id` : son aliment le nourrit (comme `ai::pet`), sinon rien ne se passe.
+    fn throw_hits_animal(&mut self, conn: ConnId, id: EntityId, item: Item, now: Instant) {
+        let a = &self.animals[&id];
+        let (def, pos, mut label) = (a.species.def(), a.pos, a.label());
+        let name = item.def().name;
+        if item == def.food && a.can_eat(now) {
+            self.animal_mut(id).fed_until = Some(now + crate::ai::FED_FOR);
+            self.effect(pos, Effect::Heart);
+            self.tell(conn, LogKind::Info, format!("{label} eats the {name}."));
+        } else {
+            // « The cow » en milieu de phrase ; un nom donné garde sa casse.
+            if a.name.is_none() {
+                label[..1].make_ascii_lowercase();
+            }
+            self.tell(conn, LogKind::Info, format!("Your {name} hits {label}."));
         }
     }
 
@@ -2835,5 +2934,253 @@ pub(crate) mod tests {
         let msgs = drain(&mut join_rx(&mut g, 2, "alice", now));
         assert_eq!(g.players[&2].hp, MAX_HP - 4);
         assert_eq!(healths(&msgs), [MAX_HP - 4]);
+    }
+
+    /// Alice (avec `inventory`) sur une prairie dégagée, bob à `dist` tuiles à l'est ; renvoie la
+    /// position d'alice et les files de réception vidées.
+    fn throw_setup(
+        g: &mut Game,
+        dist: i32,
+        inventory: Inventory,
+        now: Instant,
+    ) -> (Pos, Receiver<ServerMsg>, Receiver<ServerMsg>) {
+        let mut alice = join_rx(g, 1, "alice", now);
+        let mut bob = join_rx(g, 2, "bob", now);
+        g.clear_animals();
+        let o = grass_field(g);
+        g.players.get_mut(&1).unwrap().inventory = inventory;
+        g.players.get_mut(&2).unwrap().pos = Pos::new(o.x + dist, o.y);
+        drain(&mut alice);
+        drain(&mut bob);
+        (o, alice, bob)
+    }
+
+    fn throw_east(g: &mut Game, now: Instant) {
+        g.event(Event::Msg(1, ClientMsg::Throw(Dir::East)), now);
+    }
+
+    fn dusts(msgs: &[ServerMsg]) -> Vec<Pos> {
+        msgs.iter()
+            .filter_map(|m| match m {
+                ServerMsg::Effect { pos, effect: Effect::Dust } => Some(*pos),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn throw_without_stone_is_refused() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut alice, mut bob) = throw_setup(&mut g, 2, vec![(Item::Wood, 1)], now);
+        throw_east(&mut g, now);
+        let msgs = drain(&mut alice);
+        assert_eq!(log_texts(&msgs), ["You have no stone to throw."]);
+        assert_eq!(msgs.len(), 1, "ni effet ni inventaire : {msgs:?}");
+        assert!(drain(&mut bob).is_empty());
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
+        assert_eq!(g.players[&2].hp, MAX_HP);
+    }
+
+    #[test]
+    fn thrown_stone_hurts_a_player_six_tiles_away() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut alice, mut bob) = throw_setup(&mut g, 6, vec![(Item::Stone, 2)], now);
+        throw_east(&mut g, now);
+        assert_eq!(g.players[&2].hp, MAX_HP - 2);
+        assert_eq!(g.players[&1].facing, Dir::East);
+        let msgs = drain(&mut alice);
+        assert!(msgs.contains(&ServerMsg::Inventory(vec![(Item::Stone, 1)])));
+        assert_eq!(log_texts(&msgs), ["You hit bob with a stone."]);
+        assert!(dusts(&msgs).contains(&Pos::new(o.x + 6, o.y)));
+        assert_eq!(log_texts(&drain(&mut bob)), ["alice hits you with a stone."]);
+    }
+
+    #[test]
+    fn thrown_stone_falls_short_of_a_player_seven_tiles_away() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut alice, mut bob) = throw_setup(&mut g, 7, vec![(Item::Stone, 1)], now);
+        throw_east(&mut g, now);
+        assert_eq!(g.players[&2].hp, MAX_HP);
+        assert!(g.players[&1].inventory.is_empty(), "l'objet est perdu");
+        let msgs = drain(&mut alice);
+        assert_eq!(log_texts(&msgs), ["Your stone hits nothing."]);
+        assert_eq!(dusts(&msgs), [Pos::new(o.x + 6, o.y)]);
+        assert!(log_texts(&drain(&mut bob)).is_empty());
+    }
+
+    #[test]
+    fn wall_stops_a_throw_but_water_does_not() {
+        let now = Instant::now();
+        for (tile, hp) in [(Tile::Wall, MAX_HP), (Tile::Water, MAX_HP - 2), (Tile::DeepWater, MAX_HP - 2)] {
+            let mut g = Game::new(World::new(5));
+            let (o, mut alice, _bob) = throw_setup(&mut g, 4, vec![(Item::Stone, 1)], now);
+            let between = Pos::new(o.x + 2, o.y);
+            g.world.set_tile(between, tile);
+            throw_east(&mut g, now);
+            assert_eq!(g.players[&2].hp, hp, "{tile:?}");
+            if tile == Tile::Wall {
+                let msgs = drain(&mut alice);
+                assert_eq!(log_texts(&msgs), ["Your stone hits nothing."]);
+                assert_eq!(dusts(&msgs), [between]);
+            }
+        }
+    }
+
+    #[test]
+    fn thrown_stone_misses_an_invulnerable_player() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut alice, mut bob) = throw_setup(&mut g, 3, vec![(Item::Stone, 1)], now);
+        g.hurt(2, 1, now);
+        drain(&mut alice);
+        drain(&mut bob);
+        throw_east(&mut g, now);
+        assert_eq!(g.players[&2].hp, MAX_HP - 1);
+        assert!(g.players[&1].inventory.is_empty());
+        assert_eq!(log_texts(&drain(&mut alice)), ["Your stone misses bob."]);
+        assert!(log_texts(&drain(&mut bob)).is_empty());
+    }
+
+    #[test]
+    fn thrown_stone_knocking_out_raises_dust_where_it_landed() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut alice, mut bob) = throw_setup(&mut g, 3, vec![(Item::Stone, 1)], now);
+        let (spot, home) = (Pos::new(o.x + 3, o.y), Pos::new(o.x - 3, o.y));
+        let p = g.players.get_mut(&2).unwrap();
+        p.home = Some(home);
+        p.hp = 2;
+        throw_east(&mut g, now);
+        assert_eq!((g.players[&2].pos, g.players[&2].hp), (home, MAX_HP));
+        let msgs = drain(&mut alice);
+        assert!(dusts(&msgs).iter().all(|&p| p == spot), "{msgs:?}");
+        let out = "bob passes out and wakes up at home.";
+        assert_eq!(log_texts(&msgs), [out, "You hit bob with a stone."]);
+        let msgs = drain(&mut bob);
+        assert!(dusts(&msgs).contains(&spot));
+        assert_eq!(log_texts(&msgs), [out, "alice hits you with a stone."]);
+    }
+
+    #[test]
+    fn thrown_berry_lands_in_the_receivers_bag() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut alice, mut bob) = throw_setup(&mut g, 3, vec![(Item::Berry, 1)], now);
+        g.players.get_mut(&1).unwrap().throw_item = Item::Berry;
+        throw_east(&mut g, now);
+        assert!(g.players[&1].inventory.is_empty());
+        assert_eq!(g.players[&2].inventory, vec![(Item::Berry, 1)]);
+        assert_eq!(g.players[&2].hp, MAX_HP);
+        assert_eq!(log_texts(&drain(&mut alice)), ["You toss a berry to bob."]);
+        let msgs = drain(&mut bob);
+        assert!(msgs.contains(&ServerMsg::Inventory(vec![(Item::Berry, 1)])));
+        assert_eq!(log_texts(&msgs), ["alice tosses you a berry."]);
+    }
+
+    #[test]
+    fn thrown_berry_is_lost_on_a_full_stack() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut alice, mut bob) = throw_setup(&mut g, 3, vec![(Item::Berry, 1)], now);
+        g.players.get_mut(&1).unwrap().throw_item = Item::Berry;
+        g.players.get_mut(&2).unwrap().inventory = vec![(Item::Berry, MAX_STACK)];
+        throw_east(&mut g, now);
+        assert!(g.players[&1].inventory.is_empty());
+        assert_eq!(g.players[&2].inventory, vec![(Item::Berry, MAX_STACK)]);
+        assert_eq!(log_texts(&drain(&mut alice)), ["bob's bag is full."]);
+        assert!(drain(&mut bob).iter().all(|m| matches!(m, ServerMsg::Effect { .. })));
+    }
+
+    /// Alice (avec 1 `item`, choisi pour le lancer) et un `species` à 2 tuiles à l'est.
+    fn throw_at_animal(
+        g: &mut Game,
+        species: Species,
+        item: Item,
+        now: Instant,
+    ) -> (EntityId, Pos, Receiver<ServerMsg>) {
+        let mut rx = join_rx(g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(g);
+        let pos = Pos::new(o.x + 2, o.y);
+        let id = g.insert_animal(species, pos, None, false, now).unwrap();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(item, 1)];
+        p.throw_item = item;
+        drain(&mut rx);
+        (id, pos, rx)
+    }
+
+    #[test]
+    fn thrown_food_feeds_the_animal() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (cow, pos, mut rx) = throw_at_animal(&mut g, Species::Cow, Item::Flower, now);
+        throw_east(&mut g, now);
+        assert_eq!(g.animals()[&cow].fed_until, Some(now + crate::ai::FED_FOR));
+        assert!(g.players[&1].inventory.is_empty());
+        let msgs = drain(&mut rx);
+        assert_eq!(log_texts(&msgs), ["The cow eats the flower."]);
+        let last = msgs.iter().rev().find_map(|m| match m {
+            ServerMsg::Effect { pos, effect } => Some((*pos, *effect)),
+            _ => None,
+        });
+        assert_eq!(last, Some((pos, Effect::Heart)), "le coeur recouvre la poussière");
+    }
+
+    #[test]
+    fn thrown_item_that_cannot_be_eaten_only_hits() {
+        let now = Instant::now();
+        for (item, fed) in [(Item::Stone, false), (Item::Flower, true)] {
+            let mut g = Game::new(World::new(5));
+            let (cow, _, mut rx) = throw_at_animal(&mut g, Species::Cow, item, now);
+            let until = fed.then(|| now + Duration::from_secs(1));
+            g.animal_mut(cow).fed_until = until;
+            throw_east(&mut g, now);
+            assert_eq!(g.animals()[&cow].fed_until, until);
+            assert!(g.players[&1].inventory.is_empty());
+            let msgs = drain(&mut rx);
+            assert_eq!(log_texts(&msgs), [format!("Your {} hits the cow.", item.def().name)]);
+            assert!(!msgs.iter().any(|m| matches!(m, ServerMsg::Effect { effect: Effect::Heart, .. })));
+        }
+    }
+
+    #[test]
+    fn thrown_stone_keeps_the_name_of_a_named_animal() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (cow, _, mut rx) = throw_at_animal(&mut g, Species::Cow, Item::Stone, now);
+        g.animal_mut(cow).name = Some("Rose".into());
+        throw_east(&mut g, now);
+        assert_eq!(log_texts(&drain(&mut rx)), ["Your stone hits Rose."]);
+    }
+
+    #[test]
+    fn throw_has_a_cooldown() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut alice, _bob) = throw_setup(&mut g, 3, vec![(Item::Stone, 3)], now);
+        throw_east(&mut g, now);
+        drain(&mut alice);
+        throw_east(&mut g, now + Duration::from_millis(499));
+        assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 2)]);
+        assert!(drain(&mut alice).is_empty(), "lancer ignoré sans message");
+        throw_east(&mut g, now + THROW_COOLDOWN);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 1)]);
+    }
+
+    #[test]
+    fn throw_applies_pending_move_first() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, _alice, _bob) = throw_setup(&mut g, 8, vec![(Item::Stone, 1)], now);
+        let ms = Duration::from_millis;
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now);
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now + ms(10));
+        throw_east(&mut g, now + ms(20));
+        assert_eq!(g.players[&1].pos, Pos::new(o.x + 2, o.y));
+        assert_eq!(g.players[&2].hp, MAX_HP - 2, "bob est à 6 tuiles après le déplacement");
     }
 }

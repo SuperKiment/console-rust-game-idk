@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::content::{Biome, Effect, Item, Species, Tile};
 use crate::geo::{CHUNK_AREA, ChunkPos, Dir, Pos};
 
-pub const PROTOCOL_VERSION: u32 = 23;
+pub const PROTOCOL_VERSION: u32 = 24;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Radius (in chunks) of the area the server streams around each player.
 pub const VIEW_CHUNKS: i32 = 3;
@@ -108,6 +108,8 @@ pub enum ClientMsg {
     Ping,
     /// Signale sa position à tous les joueurs (effet sur la tuile + log avec distance et direction).
     Mark,
+    /// Lance l'objet choisi (pierre par défaut) dans la direction donnée.
+    Throw(Dir),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
