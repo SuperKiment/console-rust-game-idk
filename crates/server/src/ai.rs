@@ -25,7 +25,7 @@ const HEAR_RADIUS: i32 = 10;
 /// Une bête dont le maître est hors ligne depuis au moins ce délai (secondes réelles, 7 jours) peut être apprivoisée par un autre.
 const TAME_EXPIRY_SECS: u64 = 7 * 24 * 3600;
 /// Durée pendant laquelle un animal nourri est prêt à se reproduire.
-const FED_FOR: Duration = Duration::from_secs(60);
+pub(crate) const FED_FOR: Duration = Duration::from_secs(60);
 /// Délai, après une naissance, avant que les parents puissent être nourris de nouveau.
 const BREED_COOLDOWN: Duration = Duration::from_secs(300);
 /// Distance maximale entre deux animaux nourris de la même espèce pour qu'un petit naisse.
@@ -218,7 +218,7 @@ pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: 
     let me = game.players[&conn].name.clone();
     let a = &game.animals()[&id];
     let (def, pos, tamed_by, label) = (a.species.def(), a.pos(), a.tamed_by.clone(), a.label());
-    let can_eat = !a.fed_until.is_some_and(|t| t > now) && now >= a.next_breed;
+    let can_eat = a.can_eat(now);
     if can_eat
         && remove_items(&mut game.players.get_mut(&conn).expect("player exists").inventory, &[(def.food, 1)])
     {
