@@ -14,6 +14,8 @@ pub enum Action {
     /// `]` : tuile à construire suivante.
     NextBuild,
     Break,
+    /// `f` : lance l'objet choisi (`ClientMsg::Throw`).
+    Throw,
     /// `p` : signale sa position à tous (`ClientMsg::Mark`).
     Mark,
     Chat,
@@ -67,6 +69,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding { keys: &[Char('[')], action: Action::PrevBuild, help: Some(("[ ]", "choose block")) },
     Binding { keys: &[Char(']')], action: Action::NextBuild, help: None },
     Binding { keys: &[Char('x')], action: Action::Break, help: Some(("x", "break")) },
+    Binding { keys: &[Char('f')], action: Action::Throw, help: Some(("f", "throw")) },
     Binding { keys: &[Char('p')], action: Action::Mark, help: Some(("p", "mark position")) },
     Binding { keys: &[Enter, Char('t')], action: Action::Chat, help: Some(("t enter", "chat")) },
     Binding { keys: &[Char('/')], action: Action::Command, help: Some(("/", "command")) },
