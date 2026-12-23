@@ -77,6 +77,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`, coût en rouge si le sac ne suffit pas) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
 | `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), portail (ouvert ou fermé), lit, planches, clôture, panneau, torche, feu de camp, coffre (vide seulement), fleurs, hautes herbes, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau), dallage (redevient du gravier) : rapporte bois, pierre, fibre, fleur, baie ou champignon ; face à un mouton : le tond, 1 fibre, une fois toutes les 5 min par mouton) |
+| `f` | lancer l'objet choisi (pierre par défaut, choisi avec `/throw`) dans la direction regardée, portée 6 tuiles |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
 | `/` | chat prérempli avec `/` (commande) |
 | `PgUp`, `PgDn`, `fin` | remonter, redescendre le journal, revenir en bas |
@@ -105,7 +106,7 @@ Casser des hautes herbes (`x`) donne de la fibre et, 1 fois sur 3, une graine. L
 
 ## Points de vie
 
-Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.
+Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; recevoir un objet lancé (`f` ou `/throw`, portée 6 tuiles) retire 2 PV pour une pierre et 1 PV pour du bois (un autre objet va dans le sac sans blesser) ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.
 
 ## Météo
 
@@ -121,7 +122,7 @@ La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep).
 
 Tab complète le dernier mot de la saisie avec le nom d'un joueur en ligne.
 
-Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/afk`, `/me`, `/roll`, `/msg`, `/r` et `/tp`, et `/give` qui prévient aussi le receveur) :
+Un message qui commence par `/` est une commande (réponse visible par toi seul, sauf `/afk`, `/me`, `/roll`, `/msg`, `/r` et `/tp`, et `/give` et `/throw` qui préviennent aussi le joueur visé) :
 
 | Commande | Effet |
 |---|---|
@@ -142,6 +143,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/pets` | tes animaux apprivoisés : distance et direction (`here` si à côté), « stays » s'il reste sur place |
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |
 | `/sign <texte>` | écrit sur le panneau que tu regardes (120 caractères max) ; se lit avec `e` |
+| `/throw <objet>` | lance 1 objet de ton sac devant toi (`/throw berry`) et le choisit pour les lancers suivants avec `f` ; refusé si tu n'en as pas |
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/take <objet> [n]` | reprend `n` objets (défaut 1) du coffre que tu regardes ; refusé s'il en manque ou si ta pile dépasserait 999 ; le contenu se lit avec `e` |

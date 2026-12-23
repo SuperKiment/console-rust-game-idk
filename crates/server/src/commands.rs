@@ -1,6 +1,8 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
+
+use std::time::Instant;
 
 use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
@@ -45,6 +47,12 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "pets", usage: "pets", help: "your animals, distance and direction", run: pets },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
     Command { name: "sign", usage: "sign <text>", help: "write on the sign you face", run: sign },
+    Command {
+        name: "throw",
+        usage: "throw <item>",
+        help: "throw an item ahead, f throws it again",
+        run: throw,
+    },
     Command {
         name: "give",
         usage: "give <item> [n]",
@@ -567,11 +575,30 @@ fn parse_item_count(game: &Game, conn: ConnId, args: &str, cmd: &str) -> Option<
             }
         },
     };
+    parse_item(game, conn, word).map(|item| (item, n))
+}
+
+/// Objet nommé `word` (casse ASCII ignorée) ; répond à `conn` et renvoie `None` s'il est inconnu.
+fn parse_item(game: &Game, conn: ConnId, word: &str) -> Option<Item> {
     let found = Item::ALL.iter().find(|i| i.def().name.eq_ignore_ascii_case(word));
     if found.is_none() {
         game.tell(conn, LogKind::Info, format!("Unknown item {word}."));
     }
-    found.map(|&item| (item, n))
+    found.copied()
+}
+
+fn throw(game: &mut Game, conn: ConnId, args: &str) {
+    let mut words = args.split_whitespace();
+    let (Some(word), None) = (words.next(), words.next()) else { return usage(game, conn, "throw") };
+    let Some(item) = parse_item(game, conn, word) else { return };
+    let Some(p) = game.players.get_mut(&conn) else { return };
+    if count_of(&p.inventory, item) == 0 {
+        let item_name = item.def().name;
+        return game.tell(conn, LogKind::Info, format!("You don't have 1 {item_name}."));
+    }
+    p.throw_item = item;
+    let facing = p.facing;
+    game.throw(conn, facing, Instant::now());
 }
 
 /// Nombre de `item` dans `inv`.
@@ -1370,6 +1397,34 @@ mod tests {
         let spot = p.pos.step(p.facing);
         g.players.get_mut(&2).unwrap().pos = spot;
         g.players.get_mut(&1).unwrap().inventory = inv;
+    }
+
+    #[test]
+    fn throw_command_throws_and_remembers_item() {
+        let (mut g, mut rxs) = setup();
+        face_bob(&mut g, vec![(Item::Berry, 2)]);
+        run(&mut g, 1, "throw BERRY");
+        assert_eq!(g.players[&1].throw_item, Item::Berry);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Berry, 1)]);
+        assert_eq!(g.players[&2].inventory, vec![(Item::Berry, 1)]);
+        assert_eq!(logs(&mut rxs[0])[0].text, "You toss a berry to bob smith.");
+    }
+
+    #[test]
+    fn throw_command_refused_keeps_item() {
+        let (mut g, mut rxs) = setup();
+        face_bob(&mut g, vec![(Item::Wood, 1)]);
+        for (line, expected) in [
+            ("throw berry", "You don't have 1 berry."),
+            ("throw zzz", "Unknown item zzz."),
+            ("throw", "Usage: /throw <item>"),
+            ("throw wood 2", "Usage: /throw <item>"),
+        ] {
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+        }
+        assert_eq!(g.players[&1].throw_item, Item::Stone);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
     }
 
     #[test]

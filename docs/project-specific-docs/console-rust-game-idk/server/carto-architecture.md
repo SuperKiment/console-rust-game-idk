@@ -5,16 +5,16 @@
 | 37-59 | Boucle de jeu |
 | 60-78 | — Tick (20 Hz) |
 | 79-98 | — Actions des joueurs |
-| 99-127 | — Commandes de chat |
-| 128-145 | — Console de l'hôte (stdin) |
-| 146-154 | — Animaux et index de tuiles |
-| 155-171 | — Sessions et déconnexions |
-| 172-200 | Monde par chunks |
-| 201-207 | — Streaming de chunks |
-| 208-225 | IA des animaux (paramétrique) |
-| 226-233 | — Nourrir et reproduction |
-| 234-266 | Sauvegarde |
-| 267-271 | Docs liées |
+| 99-128 | — Commandes de chat |
+| 129-146 | — Console de l'hôte (stdin) |
+| 147-155 | — Animaux et index de tuiles |
+| 156-172 | — Sessions et déconnexions |
+| 173-201 | Monde par chunks |
+| 202-208 | — Streaming de chunks |
+| 209-226 | IA des animaux (paramétrique) |
+| 227-234 | — Nourrir et reproduction |
+| 235-267 | Sauvegarde |
+| 268-272 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -119,6 +119,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/pets` | animaux de `game.animals()` avec `tamed_by` = nom du joueur ; une ligne Info par animal, triées : « The dog — here » (distance < 2) ou « The cat — 30 tiles E, stays » (distance et `compass` comme `/who`, « , stays » si `staying`) ; aucun : « You have no animals. » |
 | `/name <nom>` | même ciblage que `/release` ; sans argument : « Usage: /name <name> » ; `clean_name` (16 caractères max), `Animal.name = Some(nom)`, effet `Heart`, « The dog is now called Rex. » (ancien `Animal::label`) |
 | `/sign <texte>` | `clean_chat` d'abord : texte vide, sinon « Usage: /sign <text> » ; tuile visée (`pos.step(facing)`) pas un `Sign` : « Face a sign. » ; sinon `World::set_sign` (tronqué à `MAX_SIGN` = 120, plus court que `MAX_CHAT` = 240), effet `Dust`, « You write on the sign. » |
+| `/throw <objet>` | un seul mot, sinon « Usage: /throw <item> » ; objet cherché par `parse_item` (partagé avec `parse_item_count`), inconnu : « Unknown item X. » ; sac sans cet objet : « You don't have 1 X. », `throw_item` inchangé ; sinon `Player.throw_item = objet` puis `Game::throw` dans la direction du joueur (voir « Lancer » ; pendant le cooldown, l'objet est choisi mais rien ne part) |
 | `/give <objet> [n]` | objet = `Item::ALL` par `def().name` (casse ASCII ignorée), `n` : `u16 >= 1`, défaut 1 ; sinon « Usage: /give <item> [n] » ; objet inconnu : « Unknown item X. » ; receveur = autre joueur sur `pos.step(facing)`, sinon autre joueur sur la tuile du donneur (les joueurs se traversent), jamais le donneur ; aucun : « Face a player. » ; pile du receveur > `MAX_STACK` : « <nom>'s bag is full. » (testé avant retrait) ; `remove_items` tout ou rien, sinon « You don't have N X. » ; puis `send_inventory` aux deux et un message à chacun |
 | `/put <objet> [n]` | même parsing que `/give` (`parse_item_count`, partagé avec `take`) ; tuile visée pas un `Chest` : « Face a chest. » ; `remove_items` sur le sac, sinon « You don't have N X. » ; pile du coffre + n > `MAX_STACK` : « The chest is full of X. » (sac restauré) ; sinon `World::chest_mut`, `send_inventory`, « You put N X in the chest. » |
 | `/take <objet> [n]` | même parsing et même cible ; coffre avec moins de n (ou sans entrée) : « The chest doesn't have N X. » ; pile du sac + n > `MAX_STACK` : « Your bag is full of X. » ; sinon `remove_items` sur le contenu du coffre (retire les piles à 0), ajout au sac, `send_inventory`, « You take N X from the chest. » |

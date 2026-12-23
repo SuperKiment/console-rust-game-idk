@@ -437,6 +437,7 @@ impl App {
             Action::PrevBuild => self.build = cycle(self.build, -1),
             Action::NextBuild => self.build = cycle(self.build, 1),
             Action::Break => self.send(ClientMsg::Break(facing)),
+            Action::Throw => self.send(ClientMsg::Throw(facing)),
             Action::Mark => self.send(ClientMsg::Mark),
             Action::Chat | Action::Command if !matches!(self.status, Status::Online) => {
                 self.state.push_log(LogLine::new(LogKind::System, NOT_CONNECTED));
@@ -878,6 +879,19 @@ mod tests {
             assert_eq!(cycle(*t, n), *t);
             assert_eq!(cycle(*t, -n), *t);
         }
+    }
+
+    #[test]
+    fn f_throws_in_facing_direction_but_not_in_chat() {
+        let mut app = App::for_test(Status::Online);
+        app.act(Action::Move(Dir::East));
+        app.sent.try_recv().unwrap();
+        press(&mut app, KeyCode::Char('f'));
+        assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Throw(Dir::East));
+        app.act(Action::Chat);
+        press(&mut app, KeyCode::Char('f'));
+        assert!(app.sent.try_recv().is_err());
+        assert_eq!(chat_text(&app), "f");
     }
 
     #[test]
