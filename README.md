@@ -99,6 +99,10 @@ Un animal craintif ne fuit pas un joueur qui a son aliment dans le sac. Tout ani
 
 Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
+## Agriculture
+
+Casser des hautes herbes (`x`) donne de la fibre et, 1 fois sur 3, une graine. La graine se sème (`[` / `]` pour choisir la pousse de blé, puis `b`) sur de l'herbe, des hautes herbes ou de la terre. La pousse devient du blé mûr en 10 min, ou en 5 min s'il y a de l'eau (peu profonde ou non) à 3 tuiles ou moins. Casser le blé mûr donne 1 blé et 1 graine, et laisse de la terre.
+
 ## Points de vie
 
 Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.

@@ -34,7 +34,7 @@ Nouveau biome : une ligne dans `BIOMES`. Les biomes terrestres partagent la band
 
 Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur), à la fin de la table. Pour qu'une tuile le donne quand on la casse, mettre `drops: Some(Item::X)` sur sa ligne de `TILES` : elle doit aussi avoir `breaks_into: Some(_)` (test `dropping_tiles_are_breakable`). Le serveur donne l'objet au joueur qui casse la tuile (`Game::break_tile`, `add_item`) et lui envoie son inventaire (`ServerMsg::Inventory`).
 
-Objet en plus : `bonus: Some((Item::X, n))` donne `X` en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n (1 = toujours) ; la tuile doit avoir `breaks_into: Some(_)` et n >= 1 (test `bonus_tiles_are_breakable_with_valid_odds`). `TallGrass` donne ainsi une graine 1 fois sur 3, `Wheat` toujours une. Le serveur ne lit pas encore `bonus`.
+Objet en plus : `bonus: Some((Item::X, n))` donne `X` en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n (1 = toujours) ; la tuile doit avoir `breaks_into: Some(_)` et n >= 1 (test `bonus_tiles_are_breakable_with_valid_odds`). `TallGrass` donne ainsi une graine 1 fois sur 3, `Wheat` toujours une. Le serveur le tire dans `break_tile` (`Game.rng`) ; `build` ne le donne pas.
 
 Tuile constructible : `cost: &[(Item::X, n)]` sur sa ligne de `TILES` (vide par défaut = non constructible). Elle doit aussi avoir `breaks_into: Some(_)` (test `buildable_tiles_are_breakable`). `Game::build` retire le coût du sac (`remove_items`, tout ou rien) avant de poser la tuile demandée par `ClientMsg::Build(dir, tile)` ; une tuile sans coût est refusée. Exception : `Bridge` (pont) se pose uniquement sur `Tile::Water` (pas `DeepWater`, pas de terrain) ; toute autre tuile exige une cible praticable.
 
