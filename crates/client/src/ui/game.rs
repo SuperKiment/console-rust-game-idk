@@ -117,10 +117,14 @@ pub fn draw(f: &mut Frame, app: &App) {
     let keys_h = keys + 2;
     let [me_area, below_me] =
         Layout::vertical([Constraint::Length(ME_HEIGHT), Constraint::Min(0)]).areas(side);
-    // Sac entier ou masqué : une ligne par objet (ou `empty`), plus les 2 bordures.
-    let bag_h = s.inventory.len().max(1) as u16 + 2;
-    let show_bag = below_me.height >= bag_h;
-    let (bag_area, rest) = if show_bag {
+    // Sac tronqué (`+N more`) pour laisser LIST_MIN_HEIGHT à online et à nearby ; si la place
+    // ne suffit pas aux trois, il prend ce qu'il faut de toute la hauteur. Masqué sous LIST_MIN_HEIGHT.
+    // Hauteur voulue : une ligne par objet (ou `empty`), plus les 2 bordures.
+    let wanted = s.inventory.len().max(1) as u16 + 2;
+    let reserved = below_me.height.saturating_sub(2 * LIST_MIN_HEIGHT);
+    let max = if reserved >= LIST_MIN_HEIGHT { reserved } else { below_me.height };
+    let bag_h = wanted.min(max);
+    let (bag_area, rest) = if bag_h >= LIST_MIN_HEIGHT {
         let [b, r] = Layout::vertical([Constraint::Length(bag_h), Constraint::Min(0)]).areas(below_me);
         (Some(b), r)
     } else {
@@ -190,7 +194,8 @@ pub fn draw(f: &mut Frame, app: &App) {
 
     if let Some(bag_area) = bag_area {
         let inner_width = bag_area.width.saturating_sub(2) as usize;
-        let lines = bag_lines(app, t, inner_width);
+        let mut lines = bag_lines(app, t, inner_width);
+        truncate_with_more(&mut lines, bag_area.height.saturating_sub(2) as usize, dim);
         f.render_widget(Paragraph::new(lines).block(block("bag")), bag_area);
     }
 
@@ -231,13 +236,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 
     if show_nearby {
-        // Même mécanisme que online : si ça déborde, la dernière ligne devient `+K more`.
-        let avail = nearby_area.height.saturating_sub(2) as usize;
-        if nearby_lines.len() > avail && avail > 0 {
-            let hidden = nearby_lines.len() - (avail - 1);
-            nearby_lines.truncate(avail - 1);
-            nearby_lines.push(Line::styled(format!("+{hidden} more"), dim));
-        }
+        truncate_with_more(&mut nearby_lines, nearby_area.height.saturating_sub(2) as usize, dim);
         f.render_widget(Paragraph::new(nearby_lines).block(block("nearby")), nearby_area);
     }
 
@@ -271,6 +270,15 @@ pub fn draw(f: &mut Frame, app: &App) {
         }),
     );
     draw_status(f, app, t, map_area);
+}
+
+/// Si les lignes dépassent les `avail` lignes du panneau, la dernière devient `+K more`.
+fn truncate_with_more(lines: &mut Vec<Line>, avail: usize, dim: Style) {
+    if lines.len() > avail && avail > 0 {
+        let hidden = lines.len() - (avail - 1);
+        lines.truncate(avail - 1);
+        lines.push(Line::styled(format!("+{hidden} more"), dim));
+    }
 }
 
 /// Coût d'une tuile à construire : `1 wood, 1 fiber`.
@@ -1034,6 +1042,36 @@ mod tests {
             let s = screen_at(&app, w, h);
             assert!(s.contains("pos"), "{w}x{h}\n{s}");
         }
+    }
+
+    fn full_bag_app() -> App {
+        let mut app = app_with_me();
+        app.state.inventory = Item::ALL.iter().map(|i| (*i, 5)).collect();
+        app.state.online = vec![("bob".into(), 0)];
+        app
+    }
+
+    #[test]
+    fn full_bag_is_truncated_and_leaves_room_for_lists() {
+        let s = screen_at(&full_bag_app(), 80, 24);
+        assert!(s.contains(" bag ") && s.contains("@ bob") && s.contains(" nearby "), "{s}");
+        // Sac de 4 lignes : un objet, puis le reste compté
+        assert!(s.contains(&format!("+{} more", Item::ALL.len() - 1)), "{s}");
+    }
+
+    #[test]
+    fn full_bag_is_shown_on_small_terminal() {
+        let s = screen_at(&full_bag_app(), 60, 18);
+        assert!(s.contains(" bag ") && s.contains("more"), "{s}");
+    }
+
+    #[test]
+    fn full_bag_is_whole_on_large_terminal() {
+        let s = screen_at(&full_bag_app(), 120, 40);
+        for item in Item::ALL {
+            assert!(s.contains(item.def().name), "{item:?}\n{s}");
+        }
+        assert!(!s.contains("more"), "{s}");
     }
 
     #[test]
