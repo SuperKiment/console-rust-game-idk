@@ -703,9 +703,15 @@ impl Game {
         }
         let Some(player) = self.players.get_mut(&conn) else { return };
         if remove_items(&mut player.inventory, cost) {
+            // La tuile remplacée rend son objet, comme si elle avait été cassée d'abord.
+            let refund = self.world.tile(target).def().drops;
+            let lost = refund.filter(|&item| !add_item(&mut player.inventory, item));
             self.set_tile(target, tile);
             self.schedule_regrow(target, now);
             self.send_inventory(conn);
+            if let Some(item) = lost {
+                self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
+            }
         } else {
             let list: Vec<String> = cost.iter().map(|(item, n)| format!("{n} {}", item.def().name)).collect();
             self.tell(conn, LogKind::Info, format!("You need {}.", list.join(" and ")));
@@ -2304,6 +2310,49 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Wall);
         assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 1)]);
         assert!(drain(&mut rx).contains(&ServerMsg::Inventory(vec![(Item::Stone, 1)])));
+    }
+
+    /// Alice, sac `inventory`, construit `tile` sur `ground` : sac et tuile obtenus, messages reçus.
+    fn build_over(ground: Tile, inventory: Inventory, tile: Tile) -> (Inventory, Tile, Vec<ServerMsg>) {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = inventory;
+        let o = grass_field(&mut g);
+        let target = Pos::new(o.x + 1, o.y);
+        g.world.set_tile(target, ground);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, tile)), now);
+        (g.players[&1].inventory.clone(), g.world.tile(target), drain(&mut rx))
+    }
+
+    #[test]
+    fn build_over_a_tile_gives_its_item_back() {
+        let stone = vec![(Item::Stone, 1)];
+        for ground in [Tile::OpenGate, Tile::OpenDoor, Tile::Bridge, Tile::Planks] {
+            let (bag, tile, _) = build_over(ground, stone.clone(), Tile::Wall);
+            assert_eq!((bag, tile), (vec![(Item::Wood, 1)], Tile::Wall), "{ground:?}");
+        }
+        // L'herbe ne rend rien.
+        assert_eq!(build_over(Tile::Grass, stone, Tile::Wall).0, vec![]);
+        // Même tuile par-dessus : stock inchangé.
+        let wood = vec![(Item::Wood, 3)];
+        assert_eq!(build_over(Tile::Planks, wood.clone(), Tile::Planks).0, wood);
+    }
+
+    #[test]
+    fn build_over_a_tile_without_the_cost_changes_nothing() {
+        let (bag, tile, _) = build_over(Tile::OpenGate, vec![], Tile::Wall);
+        assert_eq!((bag, tile), (vec![], Tile::OpenGate));
+    }
+
+    #[test]
+    fn build_over_a_tile_with_a_full_stack_loses_its_item() {
+        let full = vec![(Item::Stone, 1), (Item::Wood, MAX_STACK)];
+        let (bag, tile, msgs) = build_over(Tile::OpenGate, full, Tile::Wall);
+        assert_eq!((bag, tile), (vec![(Item::Wood, MAX_STACK)], Tile::Wall));
+        assert!(has_log(&msgs, "Your bag is full of wood."));
     }
 
     #[test]
