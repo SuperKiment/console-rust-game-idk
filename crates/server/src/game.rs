@@ -206,6 +206,8 @@ pub struct Animal {
     pub next_breed: Instant,
     /// Pas de nouvelle tonte avant cet instant. Non sauvegardé.
     pub next_shear: Instant,
+    /// Effrayé par un projectile jusqu'à cet instant : il détale (`ai::act`). Non sauvegardé.
+    pub scared_until: Option<Instant>,
 }
 
 impl Animal {
@@ -719,21 +721,29 @@ impl Game {
         }
     }
 
-    /// `item` atteint l'animal `id` : son aliment le nourrit (comme `ai::pet`), sinon rien ne se passe.
+    /// `item` atteint l'animal `id` : son aliment le nourrit (comme `ai::pet`). Sinon un objet qui blesse
+    /// fait détaler un animal sauvage, un animal apprivoisé l'esquive ; les autres n'ont pas d'effet.
     fn throw_hits_animal(&mut self, conn: ConnId, id: EntityId, item: Item, now: Instant) {
         let a = &self.animals[&id];
         let (def, pos, mut label) = (a.species.def(), a.pos, a.label());
-        let name = item.def().name;
+        let (name, harmful) = (item.def().name, item.def().damage > 0);
         if item == def.food && a.can_eat(now) {
             self.animal_mut(id).fed_until = Some(now + crate::ai::FED_FOR);
             self.effect(pos, Effect::Heart);
             self.tell(conn, LogKind::Info, format!("{label} eats the {name}."));
+        } else if harmful && a.tamed_by.is_some() {
+            self.tell(conn, LogKind::Info, format!("{label} dodges the {name}."));
         } else {
             // « The cow » en milieu de phrase ; un nom donné garde sa casse.
             if a.name.is_none() {
                 label[..1].make_ascii_lowercase();
             }
             self.tell(conn, LogKind::Info, format!("Your {name} hits {label}."));
+            if harmful {
+                let a = self.animal_mut(id);
+                a.scared_until = Some(now + crate::ai::SCARED_FOR);
+                a.next_step = now;
+            }
         }
     }
 
@@ -1101,6 +1111,7 @@ impl Game {
                 fed_until: None,
                 next_breed: now,
                 next_shear: now,
+                scared_until: None,
             },
         );
         self.animal_index.insert(pos, id);
@@ -3244,6 +3255,46 @@ pub(crate) mod tests {
         g.animal_mut(cow).name = Some("Rose".into());
         throw_east(&mut g, now);
         assert_eq!(log_texts(&drain(&mut rx)), ["Your stone hits Rose."]);
+    }
+
+    #[test]
+    fn thrown_stone_scares_a_wild_animal_at_once() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (cow, _, _rx) = throw_at_animal(&mut g, Species::Cow, Item::Stone, now);
+        g.animal_mut(cow).next_step = now + Duration::from_secs(5);
+        throw_east(&mut g, now);
+        let a = &g.animals()[&cow];
+        assert_eq!((a.scared_until, a.next_step), (Some(now + crate::ai::SCARED_FOR), now));
+    }
+
+    #[test]
+    fn thrown_berry_does_not_scare() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (cow, _, _rx) = throw_at_animal(&mut g, Species::Cow, Item::Berry, now);
+        throw_east(&mut g, now);
+        assert_eq!(g.animals()[&cow].scared_until, None);
+    }
+
+    #[test]
+    fn tamed_animal_dodges_a_stone() {
+        for (owner, name, text) in
+            [("alice", Some("Rex"), "Rex dodges the stone."), ("bob", None, "The dog dodges the stone.")]
+        {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            let (dog, _, mut rx) = throw_at_animal(&mut g, Species::Dog, Item::Stone, now);
+            let next = now + Duration::from_secs(5);
+            let a = g.animal_mut(dog);
+            a.tamed_by = Some(owner.into());
+            a.name = name.map(Into::into);
+            a.next_step = next;
+            throw_east(&mut g, now);
+            let a = &g.animals()[&dog];
+            assert_eq!((a.scared_until, a.next_step), (None, next));
+            assert_eq!(log_texts(&drain(&mut rx)), [text]);
+        }
     }
 
     #[test]

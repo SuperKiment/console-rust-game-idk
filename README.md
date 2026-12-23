@@ -77,7 +77,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`, coût en rouge si le sac ne suffit pas) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
 | `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), portail (ouvert ou fermé), lit, planches, clôture, panneau, torche, feu de camp, coffre (vide seulement), fleurs, hautes herbes, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau), dallage (redevient du gravier) : rapporte bois, pierre, fibre, fleur, baie ou champignon ; face à un mouton : le tond, 1 fibre, une fois toutes les 5 min par mouton) |
-| `f` | lancer l'objet choisi (pierre par défaut, choisi avec `/throw`) dans la direction regardée, portée 6 tuiles |
+| `f` | lancer l'objet choisi (pierre par défaut, choisi avec `/throw`) dans la direction regardée, portée 6 tuiles ; un animal sauvage touché par une pierre ou du bois détale 8 s, un animal apprivoisé esquive |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
 | `/` | chat prérempli avec `/` (commande) |
 | `PgUp`, `PgDn`, `fin` | remonter, redescendre le journal, revenir en bas |

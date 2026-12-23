@@ -26,6 +26,8 @@ const HEAR_RADIUS: i32 = 10;
 const TAME_EXPIRY_SECS: u64 = 7 * 24 * 3600;
 /// Durée pendant laquelle un animal nourri est prêt à se reproduire.
 pub(crate) const FED_FOR: Duration = Duration::from_secs(60);
+/// Durée pendant laquelle un animal sauvage touché par un projectile qui blesse détale.
+pub(crate) const SCARED_FOR: Duration = Duration::from_secs(8);
 /// Délai, après une naissance, avant que les parents puissent être nourris de nouveau.
 const BREED_COOLDOWN: Duration = Duration::from_secs(300);
 /// Distance maximale entre deux animaux nourris de la même espèce pour qu'un petit naisse.
@@ -100,6 +102,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     let owner = a.tamed_by.as_ref().and_then(|n| players.iter().find(|(p, _)| p == n)).map(|(_, p)| *p);
     // Maître déconnecté : l'animal reste à lui, il ne retombe pas dans les comportements sauvages.
     let owner_offline = a.tamed_by.is_some() && owner.is_none();
+    let scared = a.scared_until.is_some_and(|t| t > now);
     let nearest = players.iter().map(|(_, p)| *p).min_by_key(|p| p.dist(pos));
     let threat = game
         .players
@@ -128,6 +131,11 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         }
         (Some(_), _) => wander(game, 0.85),
         (None, _) if owner_offline => wander(game, 0.85),
+        // touché par un projectile : détale, même d'un joueur qui porte son aliment
+        (None, _) if scared => {
+            delay = ai.step_ms / 2;
+            nearest.and_then(|n| n.dir_to(pos)).or_else(|| wander(game, 0.0))
+        }
         // rayon 0 = jamais, même joueur sur la tuile de l'animal (les joueurs le traversent)
         // ne fuit pas un joueur qui porte son aliment (sinon impossible à nourrir)
         _ if threat.is_some_and(|t| ai.flee_radius > 0 && t.dist(pos) <= ai.flee_radius) => {
@@ -537,6 +545,31 @@ mod tests {
         // lapin (flee_radius 5) : bob à 4 tuiles le ferait fuir à chaque pas
         let (_, fled) = offline_owner_stats(Species::Rabbit);
         assert_eq!(fled, 0, "rabbit fled {fled}/200");
+    }
+
+    /// Lance une pierre sur la vache à 2 tuiles à l'est : elle détale 8 s, puis reprend son pas normal.
+    fn stoned_cow_bolts(inventory: Vec<(Item, u16)>) {
+        let (mut g, cow, _rx, now) = setup(Species::Cow, (2, 0));
+        g.players.get_mut(&1).unwrap().inventory = inventory;
+        g.event(Event::Msg(1, ClientMsg::Throw(Dir::East)), now);
+        run(&mut g, now, 8);
+        assert!(g.animals()[&cow].pos().dist(g.players[&1].pos) > 12);
+        let normal = Duration::from_millis((Species::Cow.def().ai.step_ms as f32 * 0.75) as u64);
+        let player = [("alice".to_string(), g.players[&1].pos)];
+        for (after, bolting) in [(Duration::from_millis(7999), true), (SCARED_FOR, false)] {
+            act(&mut g, cow, &player, now + after, false);
+            assert_eq!(g.animals()[&cow].next_step - (now + after) < normal, bolting, "{after:?}");
+        }
+    }
+
+    #[test]
+    fn cow_hit_by_a_stone_bolts_then_calms_down() {
+        stoned_cow_bolts(vec![(Item::Stone, 1)]);
+    }
+
+    #[test]
+    fn scared_cow_ignores_the_lure_of_a_flower() {
+        stoned_cow_bolts(vec![(Item::Stone, 1), (Item::Flower, 1)]);
     }
 
     #[test]
