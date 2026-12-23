@@ -79,6 +79,9 @@ pub fn unix_ms_now() -> u64 {
 pub const MAX_STACK: u16 = 999;
 /// Messages en attente par joueur hors ligne ; au-delà, le plus ancien est retiré.
 pub const MAX_MAIL: usize = 20;
+/// Recettes du feu de camp : (ingrédients, résultat). La première que le sac couvre est cuisinée.
+const RECIPES: &[(&[(Item, u16)], Item)] =
+    &[(&[(Item::Wheat, 2)], Item::Bread), (&[(Item::Fish, 1)], Item::GrilledFish)];
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
@@ -111,6 +114,12 @@ pub fn remove_items(inv: &mut Inventory, cost: &[(Item, u16)]) -> bool {
     }
     inv.retain(|&(_, c)| c > 0);
     true
+}
+
+/// `cost` en toutes lettres : « 2 wood and 1 stone ».
+fn cost_text(cost: &[(Item, u16)]) -> String {
+    let list: Vec<String> = cost.iter().map(|(item, n)| format!("{n} {}", item.def().name)).collect();
+    list.join(" and ")
 }
 
 /// What the network layer reports to the game.
@@ -820,6 +829,8 @@ impl Game {
                     self.broadcast_log(LogKind::System, format!("{name} goes to bed ({n}/{total} asleep)."));
                 }
             }
+        } else if self.world.tile(target) == Tile::Campfire {
+            self.cook(conn, target);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
             // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
@@ -846,6 +857,32 @@ impl Game {
             text[..1].make_ascii_uppercase();
             self.tell(conn, LogKind::Info, text);
         }
+    }
+
+    /// Cuisine au feu de camp en `fire` : première recette de `RECIPES` que le sac couvre.
+    fn cook(&mut self, conn: ConnId, fire: Pos) {
+        let Some(player) = self.players.get_mut(&conn) else { return };
+        // Sur une copie du sac : rien n'est consommé si la pile du résultat est pleine.
+        let cooked = RECIPES.iter().find_map(|&(cost, dish)| {
+            let mut bag = player.inventory.clone();
+            remove_items(&mut bag, cost).then_some((bag, dish))
+        });
+        let Some((mut bag, dish)) = cooked else {
+            let list: Vec<String> = RECIPES
+                .iter()
+                .map(|&(cost, dish)| format!("{} ({})", cost_text(cost), dish.def().name))
+                .collect();
+            self.tell(conn, LogKind::Info, format!("Cook here: {}.", list.join(", ")));
+            return;
+        };
+        if !add_item(&mut bag, dish) {
+            self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", dish.def().name));
+            return;
+        }
+        player.inventory = bag;
+        self.send_inventory(conn);
+        self.effect(fire, Effect::Dust);
+        self.tell(conn, LogKind::Info, format!("You cook 1 {}.", dish.def().name));
     }
 
     fn build(&mut self, conn: ConnId, target: Pos, tile: Tile, now: Instant) {
@@ -886,8 +923,7 @@ impl Game {
                 self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
             }
         } else {
-            let list: Vec<String> = cost.iter().map(|(item, n)| format!("{n} {}", item.def().name)).collect();
-            self.tell(conn, LogKind::Info, format!("You need {}.", list.join(" and ")));
+            self.tell(conn, LogKind::Info, format!("You need {}.", cost_text(cost)));
         }
     }
 
@@ -1697,6 +1733,59 @@ pub(crate) mod tests {
         assert!(logs.iter().any(|l| l.contains("Your bag is full of fish.")), "{logs:?}");
         assert!(!logs.iter().any(|l| l.contains("You catch a fish.")), "{logs:?}");
         assert_eq!(g.players[&1].inventory, vec![(Item::Fish, MAX_STACK)]);
+    }
+
+    /// Alice face à un feu de camp avec `bag` dans son sac.
+    fn campfire_setup(bag: Inventory) -> (Game, Receiver<ServerMsg>, Pos) {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        let fire = Pos::new(o.x + 1, o.y);
+        g.world.set_tile(fire, Tile::Campfire);
+        g.players.get_mut(&1).unwrap().inventory = bag;
+        drain(&mut rx);
+        (g, rx, fire)
+    }
+
+    fn cook(g: &mut Game, rx: &mut Receiver<ServerMsg>) -> Vec<ServerMsg> {
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), Instant::now());
+        drain(rx)
+    }
+
+    #[test]
+    fn campfire_cooks_two_wheat_into_bread() {
+        let (mut g, mut rx, fire) = campfire_setup(vec![(Item::Wheat, 2)]);
+        let msgs = cook(&mut g, &mut rx);
+        assert_eq!(log_texts(&msgs), ["You cook 1 bread."]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Bread, 1)]);
+        assert!(msgs.contains(&ServerMsg::Inventory(vec![(Item::Bread, 1)])), "{msgs:?}");
+        assert!(msgs.contains(&ServerMsg::Effect { pos: fire, effect: Effect::Dust }), "{msgs:?}");
+    }
+
+    #[test]
+    fn campfire_without_enough_ingredients_lists_the_recipes() {
+        let (mut g, mut rx, _) = campfire_setup(vec![(Item::Wheat, 1)]);
+        let msgs = cook(&mut g, &mut rx);
+        assert_eq!(log_texts(&msgs), ["Cook here: 2 wheat (bread), 1 fish (grilled-fish)."]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wheat, 1)]);
+    }
+
+    #[test]
+    fn campfire_follows_recipe_order() {
+        let (mut g, mut rx, _) = campfire_setup(vec![(Item::Fish, 1), (Item::Wheat, 2)]);
+        assert_eq!(log_texts(&cook(&mut g, &mut rx)), ["You cook 1 bread."]);
+        assert_eq!(log_texts(&cook(&mut g, &mut rx)), ["You cook 1 grilled-fish."]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Bread, 1), (Item::GrilledFish, 1)]);
+    }
+
+    #[test]
+    fn campfire_with_full_result_stack_consumes_nothing() {
+        let bag = vec![(Item::Wheat, 2), (Item::Fish, 1), (Item::Bread, MAX_STACK)];
+        let (mut g, mut rx, _) = campfire_setup(bag.clone());
+        assert_eq!(log_texts(&cook(&mut g, &mut rx)), ["Your bag is full of bread."]);
+        assert_eq!(g.players[&1].inventory, bag);
     }
 
     #[test]

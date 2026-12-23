@@ -72,7 +72,7 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | Touches | Action |
 |---|---|
 | flèches, `wasd`, `hjkl`, `zqsd` | se déplacer |
-| `e`, espace | interagir : saluer un joueur (« You wave at … », il est prévenu) ; caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ou un portail ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; face à un lit : ta position devient ton home (comme `/sethome`), et la nuit tu te couches (voir « Jour et nuit ») ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) |
+| `e`, espace | interagir : saluer un joueur (« You wave at … », il est prévenu) ; caresser un animal, ou le nourrir si son aliment est dans le sac (deux animaux nourris de la même espèce à 3 tuiles ou moins : un petit naît) ; ouvrir / fermer une porte ou un portail ; lire un panneau (son texte s'affiche dans le journal) ; ouvrir un coffre (son contenu s'affiche dans le journal) ; face à un lit : ta position devient ton home (comme `/sethome`), et la nuit tu te couches (voir « Jour et nuit ») ; pêcher face à l'eau (1 chance sur 3, 1 sur 2 sous la pluie, une tentative par seconde au plus) ; face à un feu de camp : cuisiner (voir « Agriculture ») |
 | `b` | construire la tuile choisie (mur, porte, portail (2 bois), lit (2 bois, 2 fibres)… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies ; pont (2 bois) : seulement face à l'eau peu profonde, on marche dessus ; dallage (1 pierre) : sol praticable ; fleurs (1 fleur), champignon (1 champignon) : replantés ; pousse de blé (1 graine) : plantée, devient du blé mûr en 10 min ; construire sur une tuile déjà posée (portail ouvert, pont, dallage…) rend son objet, comme `x` |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`, coût en rouge si le sac ne suffit pas) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
@@ -103,6 +103,8 @@ Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 ## Agriculture
 
 Casser des hautes herbes (`x`) donne de la fibre et, 1 fois sur 3, une graine. La graine se sème (`[` / `]` pour choisir la pousse de blé, puis `b`) sur de l'herbe, des hautes herbes ou de la terre. La pousse devient du blé mûr en 10 min, ou en 5 min s'il y a de l'eau (peu profonde ou non) à 3 tuiles ou moins. Casser le blé mûr donne 1 blé et 1 graine, et laisse de la terre.
+
+Face à un feu de camp, `e` cuisine la première recette que le sac couvre : 2 blés donnent 1 pain, sinon 1 poisson donne 1 poisson grillé (`grilled-fish`). Sans ingrédients, le journal liste les recettes.
 
 ## Points de vie
 
