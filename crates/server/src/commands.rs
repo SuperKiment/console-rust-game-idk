@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
-use idk_shared::protocol::{LogKind, ServerMsg};
+use idk_shared::protocol::{LogKind, MAX_HP, ServerMsg};
 
 use crate::game::{ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, clean_chat, remove_items, unix_now};
 
@@ -53,6 +53,7 @@ pub const COMMANDS: &[Command] = &[
         help: "throw an item ahead, f throws it again",
         run: throw,
     },
+    Command { name: "eat", usage: "eat [item]", help: "eat to recover health", run: eat },
     Command {
         name: "give",
         usage: "give <item> [n]",
@@ -599,6 +600,42 @@ fn throw(game: &mut Game, conn: ConnId, args: &str) {
     p.throw_item = item;
     let facing = p.facing;
     game.throw(conn, facing, Instant::now());
+}
+
+/// `/eat [objet]` : sans argument, l'aliment du sac qui rend le plus de PV.
+fn eat(game: &mut Game, conn: ConnId, args: &str) {
+    let mut words = args.split_whitespace();
+    let (word, None) = (words.next(), words.next()) else { return usage(game, conn, "eat") };
+    let item = match word {
+        Some(word) => {
+            let Some(item) = parse_item(game, conn, word) else { return };
+            item
+        }
+        None => {
+            let Some(p) = game.players.get(&conn) else { return };
+            let food = p.inventory.iter().map(|&(i, _)| i).filter(|i| i.def().heal > 0);
+            let Some(item) = food.max_by_key(|i| i.def().heal) else {
+                return game.tell(conn, LogKind::Info, "You have nothing to eat.");
+            };
+            item
+        }
+    };
+    let (item_name, heal) = (item.def().name, item.def().heal);
+    if heal == 0 {
+        return game.tell(conn, LogKind::Info, format!("You can't eat {item_name}."));
+    }
+    let Some(p) = game.players.get_mut(&conn) else { return };
+    if p.hp >= MAX_HP {
+        return game.tell(conn, LogKind::Info, "You are not hungry.");
+    }
+    if !remove_items(&mut p.inventory, &[(item, 1)]) {
+        return game.tell(conn, LogKind::Info, format!("You don't have 1 {item_name}."));
+    }
+    let gain = heal.min(MAX_HP - p.hp);
+    p.hp += gain;
+    game.send_inventory(conn);
+    game.send_health(conn);
+    game.tell(conn, LogKind::Info, format!("You eat the {item_name} (+{gain} health)."));
 }
 
 /// Nombre de `item` dans `inv`.
@@ -1425,6 +1462,61 @@ mod tests {
         }
         assert_eq!(g.players[&1].throw_item, Item::Stone);
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
+    }
+
+    #[test]
+    fn eat_restores_health_capped_and_consumes() {
+        let (mut g, mut rxs) = setup();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Bread, 2)];
+        for (hp, after, gain) in [(3, 8, 5), (8, MAX_HP, 2)] {
+            g.players.get_mut(&1).unwrap().hp = hp;
+            run(&mut g, 1, "eat BREAD");
+            assert_eq!(g.players[&1].hp, after);
+            let msgs = drain(&mut rxs[0]);
+            assert!(msgs.contains(&ServerMsg::Health(after)));
+            assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Inventory(_))));
+            let text = format!("You eat the bread (+{gain} health).");
+            assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Log(l) if l.text == text)), "{msgs:?}");
+        }
+        assert!(g.players[&1].inventory.is_empty());
+    }
+
+    #[test]
+    fn eat_without_argument_picks_best_food() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.hp = 3;
+        p.inventory = vec![(Item::Berry, 1), (Item::Bread, 1), (Item::GrilledFish, 1), (Item::Stone, 1)];
+        run(&mut g, 1, "eat");
+        assert_eq!(g.players[&1].hp, 8);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Berry, 1), (Item::GrilledFish, 1), (Item::Stone, 1)]);
+        assert_eq!(logs(&mut rxs[0])[0].text, "You eat the bread (+5 health).");
+    }
+
+    #[test]
+    fn eat_refused_consumes_nothing() {
+        let (mut g, mut rxs) = setup();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 1), (Item::Berry, 1)];
+        for (hp, line, expected) in [
+            (MAX_HP, "eat berry", "You are not hungry."),
+            (MAX_HP, "eat", "You are not hungry."),
+            (3, "eat stone", "You can't eat stone."),
+            (3, "eat bread", "You don't have 1 bread."),
+            (3, "eat zzz", "Unknown item zzz."),
+            (3, "eat berry 2", "Usage: /eat [item]"),
+        ] {
+            g.players.get_mut(&1).unwrap().hp = hp;
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+            assert_eq!(g.players[&1].hp, hp, "{line}");
+        }
+        assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 1), (Item::Berry, 1)]);
+        // Sac vide, puis sac sans rien de comestible.
+        for inv in [vec![], vec![(Item::Stone, 1)]] {
+            g.players.get_mut(&1).unwrap().inventory = inv;
+            run(&mut g, 1, "eat");
+            assert_eq!(logs(&mut rxs[0])[0].text, "You have nothing to eat.");
+        }
     }
 
     #[test]
