@@ -108,7 +108,7 @@ Face à un feu de camp, `e` cuisine la première recette que le sac couvre : 2 b
 
 ## Points de vie
 
-Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; recevoir un objet lancé (`f` ou `/throw`, portée 6 tuiles) retire 2 PV pour une pierre et 1 PV pour du bois (un autre objet va dans le sac sans blesser) ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.
+Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; recevoir un objet lancé (`f` ou `/throw`, portée 6 tuiles) retire 2 PV pour une pierre et 1 PV pour du bois (un autre objet va dans le sac sans blesser) ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. `/eat` mange un aliment du sac et rend aussitôt des PV (au plus 10) : pain 5, poisson grillé 4, baie, champignon ou poisson 1. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.
 
 ## Météo
 
@@ -146,6 +146,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |
 | `/sign <texte>` | écrit sur le panneau que tu regardes (120 caractères max) ; se lit avec `e` |
 | `/throw <objet>` | lance 1 objet de ton sac devant toi (`/throw berry`) et le choisit pour les lancers suivants avec `f` ; refusé si tu n'en as pas |
+| `/eat [objet]` | mange 1 aliment de ton sac pour regagner des PV (voir « Points de vie ») ; sans objet : le plus nourrissant ; refusé si tes PV sont pleins |
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/take <objet> [n]` | reprend `n` objets (défaut 1) du coffre que tu regardes ; refusé s'il en manque ou si ta pile dépasserait 999 ; le contenu se lit avec `e` |
