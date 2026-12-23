@@ -7,20 +7,24 @@ pub struct ItemDef {
     pub fg: Rgb,
     /// PV retirés par un lancer, 0 = inoffensif.
     pub damage: u8,
+    /// PV rendus quand on le mange, 0 = pas comestible.
+    pub heal: u8,
 }
 
 content_table! {
     /// Kind of an item. Discriminants are the wire/save format: append new rows at the end.
     Item: ItemDef => ITEMS {
-        Wood => ItemDef { name: "wood", glyph: glyph('=', '≡', "🪵"), fg: Rgb(150, 110, 70), damage: 1 },
-        Stone => ItemDef { name: "stone", glyph: glyph('o', '●', "🪨"), fg: Rgb(160, 150, 140), damage: 2 },
-        Fiber => ItemDef { name: "fiber", glyph: glyph('%', '§', "🌾"), fg: Rgb(110, 180, 80), damage: 0 },
-        Flower => ItemDef { name: "flower", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90), damage: 0 },
-        Berry => ItemDef { name: "berry", glyph: glyph(':', '•', "🫐"), fg: Rgb(200, 60, 90), damage: 0 },
-        Mushroom => ItemDef { name: "mushroom", glyph: glyph('?', 'τ', "🍄"), fg: Rgb(200, 160, 120), damage: 0 },
-        Fish => ItemDef { name: "fish", glyph: glyph('>', '∝', "🐟"), fg: Rgb(120, 170, 220), damage: 0 },
-        Seed => ItemDef { name: "seed", glyph: glyph('.', '∵', "∵ "), fg: Rgb(190, 170, 90), damage: 0 },
-        Wheat => ItemDef { name: "wheat", glyph: glyph('Y', 'ψ', "ψψ"), fg: Rgb(230, 200, 90), damage: 0 },
+        Wood => ItemDef { name: "wood", glyph: glyph('=', '≡', "🪵"), fg: Rgb(150, 110, 70), damage: 1, heal: 0 },
+        Stone => ItemDef { name: "stone", glyph: glyph('o', '●', "🪨"), fg: Rgb(160, 150, 140), damage: 2, heal: 0 },
+        Fiber => ItemDef { name: "fiber", glyph: glyph('%', '§', "🌾"), fg: Rgb(110, 180, 80), damage: 0, heal: 0 },
+        Flower => ItemDef { name: "flower", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90), damage: 0, heal: 0 },
+        Berry => ItemDef { name: "berry", glyph: glyph(':', '•', "🫐"), fg: Rgb(200, 60, 90), damage: 0, heal: 1 },
+        Mushroom => ItemDef { name: "mushroom", glyph: glyph('?', 'τ', "🍄"), fg: Rgb(200, 160, 120), damage: 0, heal: 1 },
+        Fish => ItemDef { name: "fish", glyph: glyph('>', '∝', "🐟"), fg: Rgb(120, 170, 220), damage: 0, heal: 1 },
+        Seed => ItemDef { name: "seed", glyph: glyph('.', '∵', "∵ "), fg: Rgb(190, 170, 90), damage: 0, heal: 0 },
+        Wheat => ItemDef { name: "wheat", glyph: glyph('Y', 'ψ', "ψψ"), fg: Rgb(230, 200, 90), damage: 0, heal: 0 },
+        Bread => ItemDef { name: "bread", glyph: glyph('D', '◗', "🍞"), fg: Rgb(210, 160, 90), damage: 0, heal: 5 },
+        GrilledFish => ItemDef { name: "grilled-fish", glyph: glyph('<', '∞', "🍣"), fg: Rgb(220, 140, 80), damage: 0, heal: 4 },
     }
 }
 
@@ -96,6 +100,19 @@ mod tests {
                 _ => 0,
             };
             assert_eq!(item.def().damage, damage, "{}", item.def().name);
+        }
+    }
+
+    #[test]
+    fn food_heals_and_the_rest_does_not() {
+        for item in Item::ALL {
+            let heal = match item {
+                Item::Berry | Item::Mushroom | Item::Fish => 1,
+                Item::Bread => 5,
+                Item::GrilledFish => 4,
+                _ => 0,
+            };
+            assert_eq!(item.def().heal, heal, "{}", item.def().name);
         }
     }
 

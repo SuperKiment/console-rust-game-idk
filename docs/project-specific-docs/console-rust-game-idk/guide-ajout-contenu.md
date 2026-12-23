@@ -2,8 +2,8 @@
 | Lignes | Section |
 |---|---|
 | 22-28 | Glyphes |
-| 29-44 | Exemples |
-| 45-47 | Tests de non-régression |
+| 29-46 | Exemples |
+| 47-49 | Tests de non-régression |
 # Ajouter du contenu (tuiles, biomes, animaux, effets, objets)
 
 Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, via la macro `content_table!` (`content/mod.rs`). Une ligne de table génère à la fois la variante d'enum (identifiant réseau et de sauvegarde) et sa définition : impossible de les désynchroniser.
@@ -17,7 +17,7 @@ Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, v
 | `Biome` / `BIOMES` | `content/biomes.rs` | couleur de sol, bande d'altitude, climat préféré (température, humidité), palette pondérée de tuiles, apparitions d'animaux par chunk, précipitation (`precip` : `Precip::None`, `Rain` ou `Snow`) |
 | `Species` / `SPECIES` | `content/species.rs` | nom, glyphe, couleur, paramètres d'IA (`Ai`), sons, réactions aux caresses, objet de tonte (`shear`, `Option<Item>` : objet donné par `x`, `None` = rien), aliment (`food`, un `Item` : nourrir avec `interact`, doit être obtenable en cassant une tuile ou être le poisson, pêché face à l'eau ; testé) |
 | `Effect` / `EFFECTS` | `content/effects.rs` | glyphe, couleur et durée d'un effet visuel éphémère |
-| `Item` / `ITEMS` | `content/items.rs` | nom, glyphe, couleur d'un objet, PV retirés par un lancer (`damage`, 0 = inoffensif) |
+| `Item` / `ITEMS` | `content/items.rs` | nom, glyphe, couleur d'un objet, PV retirés par un lancer (`damage`, 0 = inoffensif), PV rendus quand on le mange (`heal`, 0 = pas comestible) |
 
 ## Glyphes
 
@@ -32,7 +32,9 @@ Nouvel animal : une ligne dans `SPECIES` (comportement composé avec les champs 
 
 Nouveau biome : une ligne dans `BIOMES`. Les biomes terrestres partagent la bande `LAND` ; dans une même bande, le biome au climat le plus proche gagne (`Biome::select`). Les bandes d'altitude doivent couvrir tout l'intervalle (test `elevation_bands_cover_range`).
 
-Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur, `damage`), à la fin de la table. `damage` : PV retirés au joueur touché par un lancer (`Game::throw`) ; 0 = inoffensif, l'objet va alors dans son sac (`Stone` 2, `Wood` 1, les autres 0 ; testé par `only_stone_and_wood_hurt_when_thrown`, à compléter si le nouvel objet blesse). Pour qu'une tuile le donne quand on la casse, mettre `drops: Some(Item::X)` sur sa ligne de `TILES` : elle doit aussi avoir `breaks_into: Some(_)` (test `dropping_tiles_are_breakable`). Le serveur donne l'objet au joueur qui casse la tuile (`Game::break_tile`, `add_item`) et lui envoie son inventaire (`ServerMsg::Inventory`).
+Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur, `damage`, `heal`), à la fin de la table. `damage` : PV retirés au joueur touché par un lancer (`Game::throw`) ; 0 = inoffensif, l'objet va alors dans son sac (`Stone` 2, `Wood` 1, les autres 0 ; testé par `only_stone_and_wood_hurt_when_thrown`, à compléter si le nouvel objet blesse). `heal` : PV rendus quand on le mange ; 0 = pas comestible (`Berry`, `Mushroom`, `Fish` 1, `Bread` 5, `GrilledFish` 4, les autres 0 ; testé par `food_heals_and_the_rest_does_not`, à compléter si le nouvel objet se mange ; manger n'est pas encore implémenté). Pour qu'une tuile le donne quand on la casse, mettre `drops: Some(Item::X)` sur sa ligne de `TILES` : elle doit aussi avoir `breaks_into: Some(_)` (test `dropping_tiles_are_breakable`). Le serveur donne l'objet au joueur qui casse la tuile (`Game::break_tile`, `add_item`) et lui envoie son inventaire (`ServerMsg::Inventory`).
+
+Recette de cuisine : une ligne `(ingrédients, résultat)` dans `RECIPES` (`crates/server/src/game.rs`). Au feu de camp, `Game::cook` prend la première recette de la table que le sac couvre : l'ordre des lignes fait la priorité.
 
 Objet en plus : `bonus: Some((Item::X, n))` donne `X` en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n (1 = toujours) ; la tuile doit avoir `breaks_into: Some(_)` et n >= 1 (test `bonus_tiles_are_breakable_with_valid_odds`). `TallGrass` donne ainsi une graine 1 fois sur 3, `Wheat` toujours une. Le serveur le tire dans `break_tile` (`Game.rng`) ; `build` ne le donne pas.
 
