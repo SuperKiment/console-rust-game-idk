@@ -104,6 +104,8 @@ Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
 Casser des hautes herbes (`x`) donne de la fibre et, 1 fois sur 3, une graine. La graine se sème (`[` / `]` pour choisir la pousse de blé, puis `b`) sur de l'herbe, des hautes herbes ou de la terre. La pousse devient du blé mûr en 10 min, ou en 5 min s'il y a de l'eau (peu profonde ou non) à 3 tuiles ou moins. Casser le blé mûr donne 1 blé et 1 graine, et laisse de la terre.
 
+Les vaches, moutons, chèvres, lapins et poules sauvages broutent le blé mûr sur lequel ils marchent (« The cow eats the wheat. ») : la case redevient une pousse, qui remûrit. Un animal apprivoisé ne broute pas. Entoure ton champ de clôtures et d'un portail.
+
 Face à un feu de camp, `e` cuisine la première recette que le sac couvre : 2 blés donnent 1 pain, sinon 1 poisson donne 1 poisson grillé (`grilled-fish`). Sans ingrédients, le journal liste les recettes.
 
 ## Points de vie

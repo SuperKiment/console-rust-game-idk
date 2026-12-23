@@ -1059,7 +1059,7 @@ impl Game {
         }
     }
 
-    fn set_tile(&mut self, pos: Pos, tile: Tile) {
+    pub(crate) fn set_tile(&mut self, pos: Pos, tile: Tile) {
         self.world.set_tile(pos, tile);
         let cp = pos.chunk();
         for p in self.players.values().filter(|p| p.sent.contains(&cp)) {

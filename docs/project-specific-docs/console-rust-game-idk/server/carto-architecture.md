@@ -11,10 +11,10 @@
 | 157-173 | — Sessions et déconnexions |
 | 174-202 | Monde par chunks |
 | 203-209 | — Streaming de chunks |
-| 210-227 | IA des animaux (paramétrique) |
-| 228-235 | — Nourrir et reproduction |
-| 236-268 | Sauvegarde |
-| 269-273 | Docs liées |
+| 210-228 | IA des animaux (paramétrique) |
+| 229-236 | — Nourrir et reproduction |
+| 237-269 | Sauvegarde |
+| 270-274 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -63,7 +63,7 @@ flowchart LR
 
 1. **Lever du jour** : s'il fait jour (`!is_night`), `asleep = false` pour tous les joueurs.
 2. **Mouvements** : exécute le `pending_move` des joueurs dont `next_move` est échu.
-3. **Repousse** : `grow_back` traite les entrées échues de `Game.regrow` (`Vec<(Instant, Pos)>`, non sauvegardé). Si la tuile a toujours un `TileDef::regrow`, `set_tile` la remplace par la tuile cible (`TileChanged` aux joueurs qui ont le chunk). Si un joueur ou un animal l'occupe et que la cible n'est pas praticable (`BerryBush`), l'entrée est reportée de `REGROW_RETRY` (10 s). Une tuile changée entre-temps : entrée oubliée. Les entrées naissent dans `break_tile` et `build` (`schedule_regrow`) et au chargement (`from_save`, délai complet). Irrigation : `schedule_regrow` divise par 2 le délai d'un `Tile::Sprout` s'il y a de l'eau (`Water` ou `DeepWater`) dans le carré de rayon `IRRIGATION_RADIUS` (3, soit 7×7) autour de lui ; calculé à la planification seulement, donc de l'eau qui change ensuite ne modifie pas l'échéance.
+3. **Repousse** : `grow_back` traite les entrées échues de `Game.regrow` (`Vec<(Instant, Pos)>`, non sauvegardé). Si la tuile a toujours un `TileDef::regrow`, `set_tile` la remplace par la tuile cible (`TileChanged` aux joueurs qui ont le chunk). Si un joueur ou un animal l'occupe et que la cible n'est pas praticable (`BerryBush`), l'entrée est reportée de `REGROW_RETRY` (10 s). Une tuile changée entre-temps : entrée oubliée. Les entrées naissent dans `break_tile`, `build` et au broutage (`ai::act`) via `schedule_regrow`, et au chargement (`from_save`, délai complet). Irrigation : `schedule_regrow` divise par 2 le délai d'un `Tile::Sprout` s'il y a de l'eau (`Water` ou `DeepWater`) dans le carré de rayon `IRRIGATION_RADIUS` (3, soit 7×7) autour de lui ; calculé à la planification seulement, donc de l'eau qui change ensuite ne modifie pas l'échéance.
 4. **Régénération** : tout joueur avec `hp < MAX_HP` et `now >= Player.next_heal` regagne 1 PV, `next_heal = now + HEAL_EVERY` (10 s), puis `send_health`.
 5. **AFK automatique** : tout joueur non absent dont `Player.last_active` (dernière action reçue par `handle`, hors `Hello` et `Ping` ; non sauvegardé) date de `AFK_AFTER` (5 min) ou plus passe absent via `Game::set_away` (même effet que `/afk`).
 6. **IA** : `ai::step`.
@@ -220,6 +220,7 @@ flowchart TD
 | `tameable` | une caresse le fait suivre le joueur ; une nouvelle caresse du maître bascule suit / reste (`Animal.staying`, sauvegardé) ; `/release` le libère ; caressé par un autre joueur, il change de maître (et suit) si le maître est hors ligne depuis `TAME_EXPIRY_SECS` (7 jours réels) ou inconnu, sinon « loyal to » |
 | `sound_chance` | probabilité par pas d'émettre un son |
 | `swims` | peut entrer sur l'eau peu profonde (`Tile::Water`, jamais `DeepWater`) : `try_step` accepte la tuile si `free` ou si (`swims`, eau, sans animal ni joueur). `free` (apparition, `/give`) et `teleport_near` restent inchangés |
+| `grazes` | broute : à la fin de `act`, après le déplacement (ou sans bouger), un animal sans maître (`tamed_by` vide) sur `Tile::Wheat` la remplace par `Tile::Sprout` (`set_tile`), planifie la repousse (`schedule_regrow`) et logue « The cow eats the wheat. » à `HEAR_RADIUS`. Vrai pour vache, mouton, chèvre, lapin, poule. Un animal gelé (hors `ACTIVE_RADIUS`) ne broute pas |
 
 `ai::step` calcule la liste des joueurs une fois par tick, puis filtre les animaux : `next_step` échu d'abord, puis actif si le maître est en ligne (quelle que soit la distance, sinon la téléportation de `act` ne serait jamais atteinte) ou si un joueur est à moins de `ACTIVE_RADIUS`. Le déchargement de chunks est côté client uniquement : les animaux vivent dans `Game.animals`, rien à décharger côté serveur.
 
