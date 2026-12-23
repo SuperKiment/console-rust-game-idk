@@ -2,8 +2,8 @@
 | Lignes | Section |
 |---|---|
 | 22-28 | Glyphes |
-| 29-42 | Exemples |
-| 43-45 | Tests de non-régression |
+| 29-44 | Exemples |
+| 45-47 | Tests de non-régression |
 # Ajouter du contenu (tuiles, biomes, animaux, effets, objets)
 
 Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, via la macro `content_table!` (`content/mod.rs`). Une ligne de table génère à la fois la variante d'enum (identifiant réseau et de sauvegarde) et sa définition : impossible de les désynchroniser.
@@ -13,7 +13,7 @@ Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, v
 
 | Table | Fichier | Ce qu'une ligne définit |
 |---|---|---|
-| `Tile` / `TILES` | `content/tiles.rs` | nom, glyphe (ASCII / Unicode / large), couleur, fond optionnel (`bg`, sinon fond du biome), praticable, ce qu'elle devient une fois cassée, objet donné quand on la casse (`drops`), coût de construction (`cost`, liste vide = non constructible), raccord en traits de boîte, tuile vers laquelle `interact` bascule (`toggles_to`, `None` par défaut), repousse (`regrow`, `None` par défaut), rayon de lumière la nuit (`light`, 0 = aucune ; `Torch` = 5, `Campfire` = 8) |
+| `Tile` / `TILES` | `content/tiles.rs` | nom, glyphe (ASCII / Unicode / large), couleur, fond optionnel (`bg`, sinon fond du biome), praticable, ce qu'elle devient une fois cassée, objet donné quand on la casse (`drops`), objet donné en plus avec 1 chance sur n (`bonus`, `None` par défaut), coût de construction (`cost`, liste vide = non constructible), raccord en traits de boîte, tuile vers laquelle `interact` bascule (`toggles_to`, `None` par défaut), repousse (`regrow`, `None` par défaut), rayon de lumière la nuit (`light`, 0 = aucune ; `Torch` = 5, `Campfire` = 8) |
 | `Biome` / `BIOMES` | `content/biomes.rs` | couleur de sol, bande d'altitude, climat préféré (température, humidité), palette pondérée de tuiles, apparitions d'animaux par chunk, précipitation (`precip` : `Precip::None`, `Rain` ou `Snow`) |
 | `Species` / `SPECIES` | `content/species.rs` | nom, glyphe, couleur, paramètres d'IA (`Ai`), sons, réactions aux caresses, objet de tonte (`shear`, `Option<Item>` : objet donné par `x`, `None` = rien), aliment (`food`, un `Item` : nourrir avec `interact`, doit être obtenable en cassant une tuile ou être le poisson, pêché face à l'eau ; testé) |
 | `Effect` / `EFFECTS` | `content/effects.rs` | glyphe, couleur et durée d'un effet visuel éphémère |
@@ -33,6 +33,8 @@ Nouvel animal : une ligne dans `SPECIES` (comportement composé avec les champs 
 Nouveau biome : une ligne dans `BIOMES`. Les biomes terrestres partagent la bande `LAND` ; dans une même bande, le biome au climat le plus proche gagne (`Biome::select`). Les bandes d'altitude doivent couvrir tout l'intervalle (test `elevation_bands_cover_range`).
 
 Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur), à la fin de la table. Pour qu'une tuile le donne quand on la casse, mettre `drops: Some(Item::X)` sur sa ligne de `TILES` : elle doit aussi avoir `breaks_into: Some(_)` (test `dropping_tiles_are_breakable`). Le serveur donne l'objet au joueur qui casse la tuile (`Game::break_tile`, `add_item`) et lui envoie son inventaire (`ServerMsg::Inventory`).
+
+Objet en plus : `bonus: Some((Item::X, n))` donne `X` en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n (1 = toujours) ; la tuile doit avoir `breaks_into: Some(_)` et n >= 1 (test `bonus_tiles_are_breakable_with_valid_odds`). `TallGrass` donne ainsi une graine 1 fois sur 3, `Wheat` toujours une. Le serveur ne lit pas encore `bonus`.
 
 Tuile constructible : `cost: &[(Item::X, n)]` sur sa ligne de `TILES` (vide par défaut = non constructible). Elle doit aussi avoir `breaks_into: Some(_)` (test `buildable_tiles_are_breakable`). `Game::build` retire le coût du sac (`remove_items`, tout ou rien) avant de poser la tuile demandée par `ClientMsg::Build(dir, tile)` ; une tuile sans coût est refusée. Exception : `Bridge` (pont) se pose uniquement sur `Tile::Water` (pas `DeepWater`, pas de terrain) ; toute autre tuile exige une cible praticable.
 

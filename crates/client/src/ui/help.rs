@@ -175,7 +175,7 @@ mod tests {
     fn lists_hidden_alternatives_and_legend() {
         let app = help_app(GlyphSet::Unicode);
         // Fenêtre assez haute pour tout voir ; `z` et `q` sont des alternatives masquées du panneau keys.
-        let s = screen(&app, 100, 80);
+        let s = screen(&app, 100, 100);
         assert!(s.contains("w k z") && s.contains("a h q"), "{s}");
         assert!(s.contains("space") && s.contains("F1") && s.contains("pgup"), "{s}");
         assert!(s.contains("help — esc to close"), "{s}");

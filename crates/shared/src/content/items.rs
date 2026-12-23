@@ -17,6 +17,8 @@ content_table! {
         Berry => ItemDef { name: "berry", glyph: glyph(':', '•', "🫐"), fg: Rgb(200, 60, 90) },
         Mushroom => ItemDef { name: "mushroom", glyph: glyph('?', 'τ', "🍄"), fg: Rgb(200, 160, 120) },
         Fish => ItemDef { name: "fish", glyph: glyph('>', '∝', "🐟"), fg: Rgb(120, 170, 220) },
+        Seed => ItemDef { name: "seed", glyph: glyph('.', '∵', "∵ "), fg: Rgb(190, 170, 90) },
+        Wheat => ItemDef { name: "wheat", glyph: glyph('Y', 'ψ', "ψψ"), fg: Rgb(230, 200, 90) },
     }
 }
 
@@ -88,6 +90,42 @@ mod tests {
         for (i, a) in ITEMS.iter().enumerate() {
             assert!(!a.name.is_empty(), "objet sans nom : {:?}", a.glyph);
             assert!(ITEMS[i + 1..].iter().all(|b| b.name != a.name), "nom d'objet en double : {}", a.name);
+        }
+    }
+
+    #[test]
+    fn sprout_is_planted_with_a_seed_and_grows_into_wheat() {
+        use crate::content::Tile;
+        let def = Tile::Sprout.def();
+        assert!(def.walkable);
+        assert_eq!(def.breaks_into, Some(Tile::Dirt));
+        assert_eq!(def.cost, &[(Item::Seed, 1)]);
+        assert_eq!(def.drops, Some(Item::Seed), "une pousse arrachée rend sa graine");
+        assert_eq!(def.regrow, Some((Tile::Wheat, 600)));
+    }
+
+    #[test]
+    fn ripe_wheat_drops_wheat_and_always_a_seed() {
+        use crate::content::Tile;
+        let def = Tile::Wheat.def();
+        assert!(def.walkable);
+        assert_eq!(def.breaks_into, Some(Tile::Dirt));
+        assert_eq!(def.drops, Some(Item::Wheat));
+        assert_eq!(def.bonus, Some((Item::Seed, 1)));
+    }
+
+    #[test]
+    fn tall_grass_sometimes_gives_a_seed() {
+        assert_eq!(crate::content::Tile::TallGrass.def().bonus, Some((Item::Seed, 3)));
+    }
+
+    #[test]
+    fn bonus_tiles_are_breakable_with_valid_odds() {
+        for t in TILES {
+            if let Some((_, n)) = t.bonus {
+                assert!(t.breaks_into.is_some(), "{} a un bonus mais ne se casse pas", t.name);
+                assert!(n >= 1, "{} : bonus à 1 chance sur 0", t.name);
+            }
         }
     }
 }

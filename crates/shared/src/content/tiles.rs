@@ -13,6 +13,9 @@ pub struct TileDef {
     pub breaks_into: Option<Tile>,
     /// Item given to the player who breaks it (`None` = nothing).
     pub drops: Option<Item>,
+    /// Objet donné en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n
+    /// (1 = toujours ; `None` = rien).
+    pub bonus: Option<(Item, u32)>,
     /// Objects consumed to build it (empty = cannot be built).
     pub cost: &'static [(Item, u16)],
     /// Rendered with box-drawing lines joined to neighbouring tiles of the same kind.
@@ -34,6 +37,7 @@ const GROUND: TileDef = TileDef {
     walkable: true,
     breaks_into: None,
     drops: None,
+    bonus: None,
     cost: &[],
     connects: false,
     toggles_to: None,
@@ -48,7 +52,7 @@ content_table! {
     /// Kind of a world tile. Discriminants are the wire/save format: append new rows at the end.
     Tile: TileDef => TILES {
         Grass => TileDef { name: "grass", glyph: glyph('.', '·', "· "), fg: Rgb(98, 160, 72), ..GROUND },
-        TallGrass => TileDef { name: "tall grass", glyph: glyph('"', '"', "\" "), fg: Rgb(120, 190, 80), breaks_into: Some(Tile::Grass), drops: Some(Item::Fiber), ..GROUND },
+        TallGrass => TileDef { name: "tall grass", glyph: glyph('"', '"', "\" "), fg: Rgb(120, 190, 80), breaks_into: Some(Tile::Grass), drops: Some(Item::Fiber), bonus: Some((Item::Seed, 3)), ..GROUND },
         Flowers => TileDef { name: "flowers", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90), breaks_into: Some(Tile::Grass), drops: Some(Item::Flower), cost: &[(Item::Flower, 1)], ..GROUND },
         Dirt => TileDef { name: "dirt", glyph: glyph('.', '·', "· "), fg: Rgb(150, 110, 70), ..GROUND },
         Sand => TileDef { name: "sand", glyph: glyph('.', '∙', "∙ "), fg: Rgb(220, 200, 130), ..GROUND },
@@ -79,5 +83,7 @@ content_table! {
         OpenGate => TileDef { name: "open gate", glyph: glyph('\\', '╨', "╨ "), fg: Rgb(170, 120, 70), breaks_into: Some(Tile::Grass), drops: Some(Item::Wood), toggles_to: Some(Tile::Gate), ..GROUND },
         Bed => TileDef { name: "bed", glyph: glyph('b', 'Ш', "🛏"), fg: Rgb(200, 80, 80), drops: Some(Item::Wood), cost: &[(Item::Wood, 2), (Item::Fiber, 2)], ..OBSTACLE },
         Campfire => TileDef { name: "campfire", glyph: glyph('W', 'Ж', "ЖЖ"), fg: Rgb(255, 140, 50), drops: Some(Item::Stone), cost: &[(Item::Wood, 3), (Item::Stone, 2)], light: 8, ..OBSTACLE },
+        Sprout => TileDef { name: "wheat sprout", glyph: glyph('t', 'ι', "🌱"), fg: Rgb(130, 200, 90), breaks_into: Some(Tile::Dirt), drops: Some(Item::Seed), cost: &[(Item::Seed, 1)], regrow: Some((Tile::Wheat, 600)), ..GROUND },
+        Wheat => TileDef { name: "ripe wheat", glyph: glyph('Y', 'ψ', "🌾"), fg: Rgb(230, 200, 90), breaks_into: Some(Tile::Dirt), drops: Some(Item::Wheat), bonus: Some((Item::Seed, 1)), ..GROUND },
     }
 }
