@@ -48,6 +48,8 @@ const MAX_SPAWN_SEARCH: i32 = 32;
 const SPAWN_SLIDE: i32 = 2;
 /// Délai avant de réessayer une repousse bloquée par un joueur ou un animal sur la tuile.
 const REGROW_RETRY: Duration = Duration::from_secs(10);
+/// Une pousse avec de l'eau à cette distance ou moins (carré, en tuiles) est irriguée.
+const IRRIGATION_RADIUS: i32 = 3;
 /// Délai avant de pouvoir tondre à nouveau le même animal.
 const SHEAR_COOLDOWN: Duration = Duration::from_secs(300);
 /// Sans action pendant cette durée, le joueur passe absent tout seul (comme `/afk`).
@@ -754,16 +756,23 @@ impl Game {
             self.tell(conn, LogKind::Info, "You can't build that.");
             return;
         }
-        // Le pont se pose uniquement sur l'eau peu profonde ; le reste, sur un terrain praticable.
-        let bad_ground = if tile == Tile::Bridge {
-            self.world.tile(target) != Tile::Water
-        } else {
-            !self.world.tile(target).def().walkable
+        // Le pont se pose uniquement sur l'eau peu profonde, la pousse sur l'herbe ou la terre ; le reste,
+        // sur un terrain praticable.
+        let ground = self.world.tile(target);
+        let bad_ground = match tile {
+            Tile::Bridge => ground != Tile::Water,
+            Tile::Sprout => !matches!(ground, Tile::Grass | Tile::TallGrass | Tile::Dirt),
+            _ => !ground.def().walkable,
         };
         let blocked =
             bad_ground || self.animal_at(target).is_some() || self.players.values().any(|p| p.pos == target);
         if blocked {
-            self.tell(conn, LogKind::Info, "You can't build there.");
+            let text = if bad_ground && tile == Tile::Sprout {
+                "Seeds need grass or dirt."
+            } else {
+                "You can't build there."
+            };
+            self.tell(conn, LogKind::Info, text);
             return;
         }
         let Some(player) = self.players.get_mut(&conn) else { return };
@@ -810,18 +819,34 @@ impl Game {
                 }
                 self.set_tile(target, into);
                 self.schedule_regrow(target, now);
-                let Some(item) = def.drops else {
-                    self.tell(conn, LogKind::Info, format!("You break the {}.", def.name));
-                    return;
-                };
                 let Some(player) = self.players.get_mut(&conn) else { return };
-                if add_item(&mut player.inventory, item) {
-                    self.send_inventory(conn);
-                    let text = format!("You break the {} and get 1 {}.", def.name, item.def().name);
-                    self.tell(conn, LogKind::Info, text);
-                } else {
-                    self.tell(conn, LogKind::Info, format!("You break the {}.", def.name));
-                    self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
+                match def.drops {
+                    Some(item) if add_item(&mut player.inventory, item) => {
+                        self.send_inventory(conn);
+                        let text = format!("You break the {} and get 1 {}.", def.name, item.def().name);
+                        self.tell(conn, LogKind::Info, text);
+                    }
+                    drops => {
+                        self.tell(conn, LogKind::Info, format!("You break the {}.", def.name));
+                        if let Some(item) = drops {
+                            self.tell(
+                                conn,
+                                LogKind::Info,
+                                format!("Your bag is full of {}.", item.def().name),
+                            );
+                        }
+                    }
+                }
+                if let Some((item, n)) = def.bonus
+                    && self.rng.below(n as usize) == 0
+                {
+                    let Some(player) = self.players.get_mut(&conn) else { return };
+                    if add_item(&mut player.inventory, item) {
+                        self.send_inventory(conn);
+                        self.tell(conn, LogKind::Info, format!("You also find 1 {}.", item.def().name));
+                    } else {
+                        self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
+                    }
                 }
             }
             None => self.tell(conn, LogKind::Info, format!("Nothing to break here ({}).", def.name)),
@@ -846,10 +871,26 @@ impl Game {
     }
 
     /// Si la tuile en `pos` repousse (`TileDef::regrow`), planifie sa repousse à `now` + délai.
+    /// Une pousse irriguée (voir [`Game::near_water`]) mûrit deux fois plus vite.
     pub fn schedule_regrow(&mut self, pos: Pos, now: Instant) {
-        if let Some((_, secs)) = self.world.tile(pos).def().regrow {
-            self.regrow.push((now + Duration::from_secs(secs.into()), pos));
+        let tile = self.world.tile(pos);
+        if let Some((_, secs)) = tile.def().regrow {
+            let mut delay = Duration::from_secs(secs.into());
+            if tile == Tile::Sprout && self.near_water(pos) {
+                delay /= 2;
+            }
+            self.regrow.push((now + delay, pos));
         }
+    }
+
+    /// De l'eau (peu profonde ou non) dans le carré de rayon `IRRIGATION_RADIUS` autour de `pos`.
+    fn near_water(&mut self, pos: Pos) -> bool {
+        let r = -IRRIGATION_RADIUS..=IRRIGATION_RADIUS;
+        r.clone().any(|dy| {
+            r.clone().any(|dx| {
+                matches!(self.world.tile(Pos::new(pos.x + dx, pos.y + dy)), Tile::Water | Tile::DeepWater)
+            })
+        })
     }
 
     /// Fait repousser les tuiles échues. Une tuile changée entre-temps (mur posé, cassée) est oubliée.
@@ -2453,6 +2494,114 @@ pub(crate) mod tests {
         drain(&mut rx);
         g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Wall)), now);
         assert!(g.regrow.is_empty());
+    }
+
+    #[test]
+    fn breaking_tall_grass_sometimes_gives_a_seed() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        for _ in 0..100 {
+            break_east(&mut g, &mut rx, Tile::TallGrass, now);
+        }
+        let count = |item| g.players[&1].inventory.iter().find(|(i, _)| *i == item).map_or(0, |&(_, n)| n);
+        assert_eq!(count(Item::Fiber), 100);
+        assert!((15..=55).contains(&count(Item::Seed)), "{} graines", count(Item::Seed));
+    }
+
+    #[test]
+    fn breaking_wheat_gives_wheat_and_a_seed() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        let logs = break_east(&mut g, &mut rx, Tile::Wheat, now);
+        assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Dirt);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wheat, 1), (Item::Seed, 1)]);
+        assert_eq!(logs, ["You break the ripe wheat and get 1 wheat.", "You also find 1 seed."]);
+    }
+
+    #[test]
+    fn bonus_and_drops_stacks_fill_up_independently() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Seed, MAX_STACK)];
+        let logs = break_east(&mut g, &mut rx, Tile::Wheat, now);
+        assert_eq!(logs, ["You break the ripe wheat and get 1 wheat.", "Your bag is full of seed."]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Seed, MAX_STACK), (Item::Wheat, 1)]);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wheat, MAX_STACK)];
+        let logs = break_east(&mut g, &mut rx, Tile::Wheat, now);
+        assert_eq!(
+            logs,
+            ["You break the ripe wheat.", "Your bag is full of wheat.", "You also find 1 seed."]
+        );
+        assert_eq!(g.players[&1].inventory, vec![(Item::Wheat, MAX_STACK), (Item::Seed, 1)]);
+    }
+
+    #[test]
+    fn sprout_needs_grass_or_dirt() {
+        let seed = vec![(Item::Seed, 1)];
+        for ground in [Tile::Sand, Tile::Planks, Tile::Water] {
+            let (bag, tile, msgs) = build_over(ground, seed.clone(), Tile::Sprout);
+            assert_eq!((bag, tile), (seed.clone(), ground), "{ground:?}");
+            assert!(has_log(&msgs, "Seeds need grass or dirt."), "{ground:?} {msgs:?}");
+        }
+        for ground in [Tile::Grass, Tile::Dirt] {
+            let (bag, tile, _) = build_over(ground, seed.clone(), Tile::Sprout);
+            assert_eq!((bag, tile), (vec![], Tile::Sprout), "{ground:?}");
+        }
+        // Sur des hautes herbes : semée, et la fibre de la tuile remplacée est rendue (pas la graine bonus).
+        let (bag, tile, _) = build_over(Tile::TallGrass, seed, Tile::Sprout);
+        assert_eq!((bag, tile), (vec![(Item::Fiber, 1)], Tile::Sprout));
+    }
+
+    #[test]
+    fn sprout_on_an_occupied_tile_keeps_the_generic_refusal() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Seed, 1)];
+        let o = grass_field(&mut g);
+        g.insert_animal(Species::Cow, Pos::new(o.x + 1, o.y), None, false, now).unwrap();
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Sprout)), now);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Seed, 1)]);
+        assert!(has_log(&drain(&mut rx), "You can't build there."));
+    }
+
+    /// Alice sème à l'est d'elle, avec `water` (tuile, décalage depuis la pousse) : la pousse ne doit pas
+    /// être mûre à `secs - 1` ; renvoie la tuile à `secs`.
+    fn sprout_after(water: Option<(Tile, i32, i32)>, secs: u64) -> Tile {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Seed, 1)];
+        let o = grass_field(&mut g);
+        let sprout = Pos::new(o.x + 1, o.y);
+        if let Some((tile, dx, dy)) = water {
+            g.world.set_tile(Pos::new(sprout.x + dx, sprout.y + dy), tile);
+        }
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Sprout)), now);
+        g.tick(now + Duration::from_secs(secs - 1));
+        assert_eq!(g.world.tile(sprout), Tile::Sprout, "trop tôt : {water:?}");
+        g.tick(now + Duration::from_secs(secs));
+        g.world.tile(sprout)
+    }
+
+    #[test]
+    fn sprout_ripens_twice_as_fast_near_water() {
+        assert_eq!(sprout_after(None, 600), Tile::Wheat);
+        assert_eq!(sprout_after(Some((Tile::Water, 3, 0)), 300), Tile::Wheat);
+        assert_eq!(sprout_after(Some((Tile::DeepWater, -3, -3)), 300), Tile::Wheat);
+        assert_eq!(sprout_after(Some((Tile::Water, 4, 0)), 300), Tile::Sprout);
+        assert_eq!(sprout_after(Some((Tile::Water, 0, 4)), 300), Tile::Sprout);
     }
 
     #[test]
