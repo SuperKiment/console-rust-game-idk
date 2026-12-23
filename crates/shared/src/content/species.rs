@@ -18,6 +18,8 @@ pub struct Ai {
     pub sound_chance: f32,
     /// Peut entrer sur l'eau peu profonde (`Tile::Water`).
     pub swims: bool,
+    /// Mange le blé mûr sur lequel il marche (animal sans maître).
+    pub grazes: bool,
 }
 
 const AI: Ai = Ai {
@@ -28,6 +30,7 @@ const AI: Ai = Ai {
     tameable: false,
     sound_chance: 0.01,
     swims: false,
+    grazes: false,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -51,7 +54,7 @@ content_table! {
     Species: SpeciesDef => SPECIES {
         Cow => SpeciesDef {
             name: "cow", glyph: glyph('C', 'C', "🐄"), fg: Rgb(230, 220, 210),
-            ai: Ai { step_ms: 1400, idle: 0.7, ..AI },
+            ai: Ai { step_ms: 1400, idle: 0.7, grazes: true, ..AI },
             sounds: &["Moo.", "Mooo!"],
             pet: &["The cow looks at you, chewing slowly.", "The cow lets out a happy moo."],
             food: Item::Flower,
@@ -67,7 +70,7 @@ content_table! {
         },
         Sheep => SpeciesDef {
             name: "sheep", glyph: glyph('s', 's', "🐑"), fg: Rgb(240, 240, 240),
-            ai: Ai { step_ms: 1100, idle: 0.6, ..AI },
+            ai: Ai { step_ms: 1100, idle: 0.6, grazes: true, ..AI },
             sounds: &["Baa.", "Baaa!"],
             pet: &["The sheep's wool is soft and warm.", "The sheep bleats contentedly."],
             food: Item::Flower,
@@ -75,7 +78,7 @@ content_table! {
         },
         Chicken => SpeciesDef {
             name: "chicken", glyph: glyph('c', 'c', "🐔"), fg: Rgb(250, 230, 160),
-            ai: Ai { step_ms: 450, idle: 0.5, flee_radius: 2, sound_chance: 0.02, ..AI },
+            ai: Ai { step_ms: 450, idle: 0.5, flee_radius: 2, sound_chance: 0.02, grazes: true, ..AI },
             sounds: &["Cluck.", "Bok bok!"],
             pet: &["The chicken pecks at your fingers.", "The chicken flaps away indignantly."],
             food: Item::Berry,
@@ -83,7 +86,7 @@ content_table! {
         },
         Rabbit => SpeciesDef {
             name: "rabbit", glyph: glyph('r', 'r', "🐇"), fg: Rgb(200, 180, 160),
-            ai: Ai { step_ms: 250, idle: 0.6, flee_radius: 5, sound_chance: 0.0, ..AI },
+            ai: Ai { step_ms: 250, idle: 0.6, flee_radius: 5, sound_chance: 0.0, grazes: true, ..AI },
             sounds: &[],
             pet: &["The rabbit twitches its nose.", "The rabbit freezes, then relaxes."],
             food: Item::Flower,
@@ -115,7 +118,7 @@ content_table! {
         },
         Goat => SpeciesDef {
             name: "goat", glyph: glyph('g', 'g', "🐐"), fg: Rgb(190, 180, 165),
-            ai: Ai { step_ms: 400, idle: 0.5, flee_radius: 3, sound_chance: 0.01, ..AI },
+            ai: Ai { step_ms: 400, idle: 0.5, flee_radius: 3, sound_chance: 0.01, grazes: true, ..AI },
             sounds: &["Maaa.", "Meh-eh-eh!"],
             pet: &["The goat nibbles at your sleeve.", "The goat butts your hand gently."],
             food: Item::Fiber,

@@ -160,6 +160,14 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         try_step(game, id, dir);
     }
 
+    let a = &game.animals()[&id];
+    let (pos, label, wild) = (a.pos(), a.label(), a.tamed_by.is_none());
+    if ai.grazes && wild && game.world.tile(pos) == Tile::Wheat {
+        game.set_tile(pos, Tile::Sprout);
+        game.schedule_regrow(pos, now);
+        game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} eats the wheat."));
+    }
+
     if game.rng.chance(ai.sound_chance)
         && let Some(sound) = game.rng.pick(def.sounds)
     {
@@ -619,6 +627,57 @@ mod tests {
         let (mut g, cow, _rx, now) = setup(Species::Cow, (0, 1));
         g.event(Event::Msg(1, ClientMsg::Interact(Dir::South)), now);
         assert_eq!(g.animals()[&cow].tamed_by, None);
+    }
+
+    /// Fait agir une fois l'animal, immobilisé par des murs sur une tuile `under`. Renvoie sa position.
+    fn act_walled_on(g: &mut Game, id: EntityId, under: Tile, now: Instant) -> Pos {
+        let pos = surround(g, id, Tile::Wall);
+        g.world.set_tile(pos, under);
+        let players = [("alice".to_string(), g.players[&1].pos)];
+        act(g, id, &players, now, false);
+        pos
+    }
+
+    #[test]
+    fn wild_grazer_eats_the_ripe_wheat_which_grows_back() {
+        for species in [Species::Cow, Species::Sheep, Species::Goat, Species::Rabbit, Species::Chicken] {
+            let (mut g, id, mut rx, now) = setup(species, (5, 5));
+            drain_msgs(&mut rx);
+            let pos = act_walled_on(&mut g, id, Tile::Wheat, now);
+            assert_eq!(g.world.tile(pos), Tile::Sprout, "{species:?}");
+            let text = format!("The {} eats the wheat.", species.def().name);
+            let msgs = drain_msgs(&mut rx);
+            assert!(
+                msgs.iter()
+                    .any(|m| matches!(m, ServerMsg::Log(l) if l.kind == LogKind::Animal && l.text == text)),
+                "{msgs:?}"
+            );
+            // Sans l'animal, qui brouterait de nouveau au même tick.
+            g.clear_animals();
+            g.tick(now + Duration::from_secs(599));
+            assert_eq!(g.world.tile(pos), Tile::Sprout);
+            g.tick(now + Duration::from_secs(600));
+            assert_eq!(g.world.tile(pos), Tile::Wheat);
+        }
+    }
+
+    #[test]
+    fn tamed_cow_and_wild_dog_leave_the_wheat() {
+        for (species, owner) in
+            [(Species::Cow, Some("alice")), (Species::Cow, Some("bob")), (Species::Dog, None)]
+        {
+            let (mut g, id, _rx, now) = setup(species, (5, 5));
+            g.animal_mut(id).tamed_by = owner.map(str::to_string);
+            let pos = act_walled_on(&mut g, id, Tile::Wheat, now);
+            assert_eq!(g.world.tile(pos), Tile::Wheat, "{species:?} {owner:?}");
+        }
+    }
+
+    #[test]
+    fn cow_leaves_the_sprout() {
+        let (mut g, cow, _rx, now) = setup(Species::Cow, (5, 5));
+        let pos = act_walled_on(&mut g, cow, Tile::Sprout, now);
+        assert_eq!(g.world.tile(pos), Tile::Sprout);
     }
 
     #[test]
