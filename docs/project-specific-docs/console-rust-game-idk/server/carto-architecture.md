@@ -3,18 +3,18 @@
 |---|---|
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
-| 60-76 | — Tick (20 Hz) |
-| 77-92 | — Actions des joueurs |
-| 93-121 | — Commandes de chat |
-| 122-139 | — Console de l'hôte (stdin) |
-| 140-148 | — Animaux et index de tuiles |
-| 149-165 | — Sessions et déconnexions |
-| 166-194 | Monde par chunks |
-| 195-201 | — Streaming de chunks |
-| 202-219 | IA des animaux (paramétrique) |
-| 220-227 | — Nourrir et reproduction |
-| 228-260 | Sauvegarde |
-| 261-265 | Docs liées |
+| 60-77 | — Tick (20 Hz) |
+| 78-93 | — Actions des joueurs |
+| 94-122 | — Commandes de chat |
+| 123-140 | — Console de l'hôte (stdin) |
+| 141-149 | — Animaux et index de tuiles |
+| 150-166 | — Sessions et déconnexions |
+| 167-195 | Monde par chunks |
+| 196-202 | — Streaming de chunks |
+| 203-220 | IA des animaux (paramétrique) |
+| 221-228 | — Nourrir et reproduction |
+| 229-261 | Sauvegarde |
+| 262-266 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -61,16 +61,17 @@ flowchart LR
 
 `Game::tick` (`TICK` = 50 ms) enchaîne, dans cet ordre :
 
-1. **Mouvements** : exécute le `pending_move` des joueurs dont `next_move` est échu.
-2. **Repousse** : `grow_back` traite les entrées échues de `Game.regrow` (`Vec<(Instant, Pos)>`, non sauvegardé). Si la tuile a toujours un `TileDef::regrow`, `set_tile` la remplace par la tuile cible (`TileChanged` aux joueurs qui ont le chunk). Si un joueur ou un animal l'occupe et que la cible n'est pas praticable (`BerryBush`), l'entrée est reportée de `REGROW_RETRY` (10 s). Une tuile changée entre-temps : entrée oubliée. Les entrées naissent dans `break_tile` et `build` (`schedule_regrow`) et au chargement (`from_save`, délai complet).
-3. **AFK automatique** : tout joueur non absent dont `Player.last_active` (dernière action reçue par `handle`, hors `Hello` et `Ping` ; non sauvegardé) date de `AFK_AFTER` (5 min) ou plus passe absent via `Game::set_away` (même effet que `/afk`).
-4. **IA** : `ai::step`.
-5. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
-6. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
-7. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
-8. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
-9. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
-10. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
+1. **Lever du jour** : s'il fait jour (`!is_night`), `asleep = false` pour tous les joueurs.
+2. **Mouvements** : exécute le `pending_move` des joueurs dont `next_move` est échu.
+3. **Repousse** : `grow_back` traite les entrées échues de `Game.regrow` (`Vec<(Instant, Pos)>`, non sauvegardé). Si la tuile a toujours un `TileDef::regrow`, `set_tile` la remplace par la tuile cible (`TileChanged` aux joueurs qui ont le chunk). Si un joueur ou un animal l'occupe et que la cible n'est pas praticable (`BerryBush`), l'entrée est reportée de `REGROW_RETRY` (10 s). Une tuile changée entre-temps : entrée oubliée. Les entrées naissent dans `break_tile` et `build` (`schedule_regrow`) et au chargement (`from_save`, délai complet).
+4. **AFK automatique** : tout joueur non absent dont `Player.last_active` (dernière action reçue par `handle`, hors `Hello` et `Ping` ; non sauvegardé) date de `AFK_AFTER` (5 min) ou plus passe absent via `Game::set_away` (même effet que `/afk`).
+5. **IA** : `ai::step`.
+6. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
+7. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
+8. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
+9. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
+10. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
+11. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
 Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
 
@@ -80,7 +81,7 @@ Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dan
 
 `Mark` (sans cible) : si `now >= Player.next_mark` (`MARK_COOLDOWN` = 2 s, sinon ignoré sans log ni effet), émet l'effet `Marker` sur la tuile du joueur puis envoie à chaque joueur en ligne un log `System` : « You mark your position (x, y). » pour l'émetteur, « alice is at (x, y), 42 tiles NE. » pour les autres (distance `Pos::dist`, direction `Pos::compass` du destinataire vers l'émetteur ; « alice is right here. » si distance < 2).
 
-Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte, portail), `set_tile` la bascule et le journal dit « You open the <nom de la tuile avant> » si la tuile obtenue est praticable, sinon « You close the <nom de la tuile après> » (« You open the door. », « You close the gate. ») ; sinon, si la tuile est un `Sign`, le journal dit `Sign: "<texte>"` (« The sign is blank. » sans texte) ; sinon, si c'est un `Chest`, `Chest: 3 wood, 2 stone.` (ordre du contenu) ou « The chest is empty. » ; sinon, si c'est un `Bed`, `Player.home = Some(pos)` (position du joueur, le lit est un obstacle ; même effet que `/sethome`) et « Home set by the bed at x, y. » ; la nuit (`is_night`), en plus `Player.asleep = true` (non sauvegardé) puis `try_sleep` : la nuit seulement (`is_night`, sinon rien), si au moins un joueur est couché et que tous sont couchés ou absents (`asleep || away`), `set_hour(7)`, tous `asleep = false` et diffusion « Everyone sleeps. Morning comes. » (renvoie `true`), sinon la branche lit diffuse « <nom> goes to bed (n/total asleep). » (n compte les joueurs `asleep || away`) ; `asleep` repasse à `false` quand `try_move` déplace réellement le joueur et dans `teleport_player` ; `leave` rappelle `try_sleep` s'il reste des joueurs (la nuit, le dernier éveillé qui part amène le matin ; de jour, un joueur resté couché garde `asleep` sans effet sur l'heure) ; sinon, si la tuile est `Water` ou `DeepWater`, pêche : si `now < Player.next_fish` (`FISH_COOLDOWN` = 1 s, champ non sauvegardé), ignoré sans log ni tirage ; sinon `next_fish = now + FISH_COOLDOWN` puis `rng.below(odds) == 0` (`odds` = 2 s'il pleut (`Game::raining`), sinon 3 : 1 chance sur 2 ou sur 3) → `add_item` d'un `Item::Fish` + `send_inventory` + « You catch a fish. » (pile pleine : « Your bag is full of fish. »), sinon « Nothing bites. » (au plus une tentative par seconde ; portes, coffres et salut restent sans délai) ; sinon « X ahead. ».
+Avant `Interact`, `Build` ou `Break`, un `pending_move` éventuel est appliqué immédiatement (`try_move`, cooldown ignoré pour ce move, `next_move` remis à jour) : l'action part de la position que le client croit avoir, l'ordre d'envoi est respecté. `Interact` cherche d'abord un joueur sur la tuile visée (salut), puis un animal (nourrit, sinon caresse : voir « IA des animaux ») : un animal peut partager la tuile d'un joueur. Sinon, si la tuile a `toggles_to` (porte, portail), `set_tile` la bascule et le journal dit « You open the <nom de la tuile avant> » si la tuile obtenue est praticable, sinon « You close the <nom de la tuile après> » (« You open the door. », « You close the gate. ») ; sinon, si la tuile est un `Sign`, le journal dit `Sign: "<texte>"` (« The sign is blank. » sans texte) ; sinon, si c'est un `Chest`, `Chest: 3 wood, 2 stone.` (ordre du contenu) ou « The chest is empty. » ; sinon, si c'est un `Bed`, `Player.home = Some(pos)` (position du joueur, le lit est un obstacle ; même effet que `/sethome`) et « Home set by the bed at x, y. » ; la nuit (`is_night`), en plus `Player.asleep = true` (non sauvegardé) puis `try_sleep` : la nuit seulement (`is_night`, sinon rien), si au moins un joueur est couché et que tous sont couchés ou absents (`asleep || away`), `set_hour(7)`, tous `asleep = false` et diffusion « Everyone sleeps. Morning comes. » (renvoie `true`), sinon la branche lit diffuse « <nom> goes to bed (n/total asleep). » (n compte les joueurs `asleep || away`) ; `asleep` repasse à `false` quand `try_move` déplace réellement le joueur, dans `teleport_player`, dans `break_tile` si la tuile cassée est un `Bed` (tout joueur à 1 tuile du lit en ligne droite, `Dir::ALL`, même couché dans un autre lit) et dans `tick` dès qu'il fait jour ; `leave` rappelle `try_sleep` s'il reste des joueurs (la nuit, le dernier éveillé qui part amène le matin ; de jour, sans effet sur l'heure, même si le tick n'a pas encore relevé les joueurs) ; sinon, si la tuile est `Water` ou `DeepWater`, pêche : si `now < Player.next_fish` (`FISH_COOLDOWN` = 1 s, champ non sauvegardé), ignoré sans log ni tirage ; sinon `next_fish = now + FISH_COOLDOWN` puis `rng.below(odds) == 0` (`odds` = 2 s'il pleut (`Game::raining`), sinon 3 : 1 chance sur 2 ou sur 3) → `add_item` d'un `Item::Fish` + `send_inventory` + « You catch a fish. » (pile pleine : « Your bag is full of fish. »), sinon « Nothing bites. » (au plus une tentative par seconde ; portes, coffres et salut restent sans délai) ; sinon « X ahead. ».
 
 `Chat` : caractères cachés supprimés (`is_hidden_char`, ZWJ conservé), `trim`, 240 caractères max (`MAX_CHAT`), message ignoré s'il n'a aucun caractère visible (`has_visible_char` : vide, blancs ou ZWJ seuls) ; diffusé à tous en `Log(Chat)`, sauf s'il commence par `/` (voir « Commandes de chat »).
 

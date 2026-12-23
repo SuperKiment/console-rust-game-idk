@@ -139,6 +139,7 @@ pub struct Player {
     /// Prochaine tentative de pêche autorisée (non sauvegardé).
     next_fish: Instant,
     /// Couché dans un lit (non sauvegardé) : la nuit passe quand tous les joueurs en ligne le sont.
+    /// Levé au premier déplacement, à la casse du lit voisin et au lever du jour.
     pub asleep: bool,
     /// Absent (posé par `/afk` ou par `AFK_AFTER`, non sauvegardé) : annoncé à tous, levé au premier déplacement ou message public.
     pub away: bool,
@@ -286,6 +287,12 @@ impl Game {
     }
 
     pub fn tick(&mut self, now: Instant) {
+        // Le jour relève tout le monde.
+        if !self.is_night(unix_ms_now()) {
+            for p in self.players.values_mut() {
+                p.asleep = false;
+            }
+        }
         let ready: Vec<(ConnId, Dir)> = self
             .players
             .iter()
@@ -466,8 +473,8 @@ impl Game {
     }
 
     /// La nuit, si au moins un joueur est couché et que tous sont couchés ou absents (`/afk`) :
-    /// matin (7h), tous se lèvent. De jour, rien (un joueur resté au lit depuis la nuit garde
-    /// `asleep`).
+    /// matin (7h), tous se lèvent. De jour, rien : `tick` relève les joueurs au lever du jour, mais
+    /// un `leave` peut arriver avant le tick suivant.
     pub(crate) fn try_sleep(&mut self) -> bool {
         let total = self.players.len();
         if total == 0
@@ -722,6 +729,14 @@ impl Game {
         }
         match def.breaks_into {
             Some(into) => {
+                // Lit cassé : les voisins en ligne droite se relèvent.
+                if self.world.tile(target) == Tile::Bed {
+                    for p in self.players.values_mut() {
+                        if Dir::ALL.iter().any(|&d| p.pos.step(d) == target) {
+                            p.asleep = false;
+                        }
+                    }
+                }
                 self.set_tile(target, into);
                 self.schedule_regrow(target, now);
                 let Some(item) = def.drops else {
@@ -1337,6 +1352,38 @@ pub(crate) mod tests {
         let h = g.day_ms(unix_ms_now()) as u64 * 24 / DAY_LEN.as_millis() as u64;
         assert_eq!(h, 12);
         assert!(!has_log(&drain(&mut rx), "Everyone sleeps. Morning comes."));
+    }
+
+    #[test]
+    fn breaking_bed_wakes_sleeper() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, _rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        g.players.get_mut(&2).unwrap().pos = o;
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.players[&1].asleep);
+        g.event(Event::Msg(2, ClientMsg::Break(Dir::East)), now);
+        assert!(!g.players[&1].asleep);
+        crate::commands::run(&mut g, 2, "afk");
+        assert!(g.is_night(unix_ms_now()), "plus de lit : la nuit continue");
+    }
+
+    #[test]
+    fn daylight_wakes_everyone() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, _rx) = bed_setup(&mut g, now);
+        join(&mut g, 2, "bob", now);
+        g.players.get_mut(&2).unwrap().pos = o;
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert!(g.players[&1].asleep);
+        g.set_hour(12);
+        g.tick(now);
+        assert!(!g.players[&1].asleep);
+        g.set_hour(21);
+        crate::commands::run(&mut g, 2, "afk");
+        assert!(g.is_night(unix_ms_now()), "alice ne s'est pas recouchée");
     }
 
     #[test]
