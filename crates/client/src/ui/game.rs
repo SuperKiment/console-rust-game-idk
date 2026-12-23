@@ -170,8 +170,17 @@ pub fn draw(f: &mut Frame, app: &App) {
                 })
                 .or_else(|| s.tile(facing).map(|t| t.def().name.to_string()))
                 .unwrap_or_default();
+            let mut name = kv("name", s.name.clone());
+            if let Some(hp) = s.hp {
+                let style = if hp <= 3 {
+                    Style::new().fg(Color::Red).bold()
+                } else {
+                    Style::new().fg(paint(Rgb(255, 95, 135)))
+                };
+                name.push_span(Span::styled(format!(" {}{hp}", pick(g, "♥", "<3 ")), style));
+            }
             vec![
-                kv("name", s.name.clone()),
+                name,
                 kv("pos", format!("{}, {}", me.pos.x, me.pos.y)),
                 kv("biome", s.biome(me.pos).map(|b| b.def().name).unwrap_or("?").to_string()),
                 kv("facing", format!("{faced} ({})", s.facing().name())),
@@ -1075,6 +1084,40 @@ mod tests {
     }
 
     #[test]
+    fn you_panel_shows_hp_after_the_longest_name() {
+        let mut app = app_with_me();
+        app.state.name = "abcdefghijklmnop".into();
+        app.state.hp = Some(7);
+        let s = screen_at(&app, 120, 40);
+        assert!(s.contains("abcdefghijklmnop ♥7"), "{s}");
+        app.config.glyphs = GlyphSet::Ascii;
+        app.state.hp = Some(10);
+        let s = screen_at(&app, 120, 40);
+        assert!(s.contains("abcdefghijklmnop <3 10"), "{s}");
+    }
+
+    #[test]
+    fn you_panel_shows_no_heart_while_hp_unknown() {
+        let s = screen_at(&app_with_me(), 120, 40);
+        assert!(!s.contains('♥'), "{s}");
+    }
+
+    #[test]
+    fn low_hp_is_bold_red() {
+        let mut app = app_with_me();
+        let heart = |app: &App| {
+            let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            term.draw(|f| draw(f, app)).unwrap();
+            let cell = term.backend().buffer().content.iter().find(|c| c.symbol() == "♥").unwrap();
+            (cell.fg, cell.modifier.contains(Modifier::BOLD))
+        };
+        app.state.hp = Some(4);
+        assert_eq!(heart(&app), (app.config.colors.paint(Rgb(255, 95, 135)), false));
+        app.state.hp = Some(3);
+        assert_eq!(heart(&app), (Color::Red, true));
+    }
+
+    #[test]
     fn ascii_glyphs_leave_no_unicode_in_chrome() {
         use crate::config::GlyphSet;
         // Connecté, chat ouvert, puis popup offline sur une autre app
@@ -1082,9 +1125,10 @@ mod tests {
         app.state.inventory =
             vec![(idk_shared::content::Item::Wood, 12), (idk_shared::content::Item::Flower, 1)];
         app.config.glyphs = GlyphSet::Ascii;
+        app.state.hp = Some(2);
         app.mode = Mode::Chat("salut".into());
         let s = screen_at(&app, 120, 40);
-        assert!(s.is_ascii(), "{s}");
+        assert!(s.contains("<3 2") && s.is_ascii(), "{s}");
         let mut off = App::for_test(Status::Offline("connection lost".into()));
         off.config.glyphs = GlyphSet::Ascii;
         let s = screen_at(&off, 120, 40);
