@@ -101,7 +101,7 @@ Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
 ## Points de vie
 
-Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV ne sont pas encore affichés à l'écran.
+Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition) avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.
 
 ## Météo
 

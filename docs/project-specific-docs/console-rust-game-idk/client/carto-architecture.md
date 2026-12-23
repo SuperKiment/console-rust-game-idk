@@ -120,7 +120,7 @@ stateDiagram-v2
 | `online` | `Online` |
 | `positions` | `Positions` (remplacement complet, chaque seconde), vidé au `Welcome` et à la déconnexion ; cap et distance du panneau `online` |
 | `inventory` | `Inventory` (remplacement complet), vidé au `Welcome` ; affiché par le panneau `bag` et la barre d'état incognito (`deps:`) |
-| `hp` | `Health`, `None` avant réception et remis à `None` par `Welcome` ; pas encore affiché |
+| `hp` | `Health`, `None` avant réception et remis à `None` par `Welcome` ; affiché par le panneau `you` après le nom (`♥10`, `<3 10` en ASCII ; rouge, gras `Color::Red` si `hp <= 3` ; rien si `None`) |
 | `log` | `Log` et lignes locales ; 200 entrées max (`LOG_SIZE`), horodatées à la réception |
 | `log_scroll` | PgUp / PgDn / End : nombre d'entrées cachées sous la vue (0 = en bas), conservé au `Welcome` comme `log` |
 | `effects` | `Effect`, expiration selon `duration_ms` de l'effet |
