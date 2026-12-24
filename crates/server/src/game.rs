@@ -168,7 +168,7 @@ pub struct Player {
     /// Prochain lancer autorisé (non sauvegardé).
     next_throw: Instant,
     /// Couché dans un lit (non sauvegardé) : la nuit passe quand tous les joueurs en ligne le sont.
-    /// Levé au premier déplacement, à la casse du lit voisin et au lever du jour.
+    /// Levé au premier déplacement, au téléport, à un coup reçu, à la casse du lit voisin et au lever du jour.
     pub asleep: bool,
     /// Absent (posé par `/afk` ou par `AFK_AFTER`, non sauvegardé) : annoncé à tous, levé au premier déplacement ou message public.
     pub away: bool,
