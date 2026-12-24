@@ -25,6 +25,8 @@ content_table! {
         Wheat => ItemDef { name: "wheat", glyph: glyph('Y', 'ψ', "ψψ"), fg: Rgb(230, 200, 90), damage: 0, heal: 0 },
         Bread => ItemDef { name: "bread", glyph: glyph('D', '◗', "🍞"), fg: Rgb(210, 160, 90), damage: 0, heal: 5 },
         GrilledFish => ItemDef { name: "grilled-fish", glyph: glyph('<', '∞', "🍣"), fg: Rgb(220, 140, 80), damage: 0, heal: 4 },
+        Milk => ItemDef { name: "milk", glyph: glyph('u', '∪', "🥛"), fg: Rgb(240, 240, 230), damage: 0, heal: 2 },
+        Egg => ItemDef { name: "egg", glyph: glyph('0', '⬯', "🥚"), fg: Rgb(245, 225, 190), damage: 0, heal: 1 },
     }
 }
 
@@ -107,7 +109,8 @@ mod tests {
     fn food_heals_and_the_rest_does_not() {
         for item in Item::ALL {
             let heal = match item {
-                Item::Berry | Item::Mushroom | Item::Fish => 1,
+                Item::Berry | Item::Mushroom | Item::Fish | Item::Egg => 1,
+                Item::Milk => 2,
                 Item::Bread => 5,
                 Item::GrilledFish => 4,
                 _ => 0,

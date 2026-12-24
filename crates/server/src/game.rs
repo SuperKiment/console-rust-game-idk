@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
-use idk_shared::content::{Biome, Effect, Item, Species, TILES, Tile, player_color_index};
+use idk_shared::content::{Biome, Effect, Item, Shear, Species, TILES, Tile, player_color_index};
 use idk_shared::geo::{CHUNK_SIZE, ChunkPos, Dir, Pos};
 use idk_shared::protocol::{
     ClientMsg, EntityId, EntityView, KEEP_CHUNKS, LogKind, LogLine, Look, MAX_CHAT, MAX_HP, ServerMsg,
@@ -976,8 +976,8 @@ impl Game {
     fn break_tile(&mut self, conn: ConnId, target: Pos, now: Instant) {
         if let Some(id) = self.animal_at(target) {
             let species = self.animals[&id].species;
-            if let Some(item) = species.def().shear {
-                self.shear(conn, id, item, now);
+            if let Some(shear) = species.def().shear {
+                self.shear(conn, id, shear, now);
                 return;
             }
         }
@@ -1034,18 +1034,19 @@ impl Game {
         }
     }
 
-    /// Tond l'animal `id` (`x` face à lui) : donne `item` au joueur, puis `SHEAR_COOLDOWN` avant la suivante.
-    fn shear(&mut self, conn: ConnId, id: EntityId, item: Item, now: Instant) {
-        let name = self.animals[&id].species.def().name;
+    /// Tond, trait ou prend l'œuf de l'animal `id` (`x` face à lui) : donne `shear.item` au joueur,
+    /// puis `SHEAR_COOLDOWN` avant la fois suivante.
+    fn shear(&mut self, conn: ConnId, id: EntityId, shear: Shear, now: Instant) {
+        let Shear { item, done, wait } = shear;
         if now < self.animals[&id].next_shear {
-            self.tell(conn, LogKind::Info, format!("The {name}'s wool has not grown back yet."));
+            self.tell(conn, LogKind::Info, wait.to_string());
             return;
         }
         let Some(player) = self.players.get_mut(&conn) else { return };
         if add_item(&mut player.inventory, item) {
             self.animal_mut(id).next_shear = now + SHEAR_COOLDOWN;
             self.send_inventory(conn);
-            self.tell(conn, LogKind::Info, format!("You shear the {name} and get 1 {}.", item.def().name));
+            self.tell(conn, LogKind::Info, format!("You {done} and get 1 {}.", item.def().name));
         } else {
             self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
         }
@@ -2433,12 +2434,43 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn breaking_under_a_cow_still_breaks_the_tile() {
+    fn milking_a_cow_gives_milk_then_waits() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
         let mut rx = join_rx(&mut g, 1, "alice", now);
         g.clear_animals();
         let (_, pos) = animal_east(&mut g, Species::Cow, now);
+        let logs = break_logs(&mut g, &mut rx, now);
+        assert_eq!(logs, vec!["You milk the cow and get 1 milk.".to_string()]);
+        let logs = break_logs(&mut g, &mut rx, now);
+        assert_eq!(logs, vec!["The cow has no milk yet.".to_string()]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Milk, 1)]);
+        assert_eq!(g.world.tile(pos), Tile::Tree);
+        break_logs(&mut g, &mut rx, now + SHEAR_COOLDOWN);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Milk, 2)]);
+    }
+
+    #[test]
+    fn a_chicken_gives_an_egg_then_waits() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        animal_east(&mut g, Species::Chicken, now);
+        let logs = break_logs(&mut g, &mut rx, now);
+        assert_eq!(logs, vec!["You take an egg from the chicken and get 1 egg.".to_string()]);
+        let logs = break_logs(&mut g, &mut rx, now);
+        assert_eq!(logs, vec!["The chicken has no egg yet.".to_string()]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Egg, 1)]);
+    }
+
+    #[test]
+    fn breaking_under_a_pig_still_breaks_the_tile() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let (_, pos) = animal_east(&mut g, Species::Pig, now);
         break_logs(&mut g, &mut rx, now);
         assert_eq!(g.world.tile(pos), Tile::Stump);
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);

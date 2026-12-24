@@ -13,7 +13,7 @@ mod tiles;
 pub use biomes::{BIOMES, Biome, BiomeDef, Precip};
 pub use effects::{EFFECTS, Effect, EffectDef};
 pub use items::{ITEMS, Item, ItemDef};
-pub use species::{Ai, SPECIES, Species, SpeciesDef};
+pub use species::{Ai, SPECIES, Shear, Species, SpeciesDef};
 pub use tiles::{TILES, Tile, TileDef};
 
 /// 24-bit color. Clients downgrade it when the terminal has fewer colors.
