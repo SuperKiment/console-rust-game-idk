@@ -210,12 +210,19 @@ pub fn draw(f: &mut Frame, app: &App) {
 
     // Lignes dispo = hauteur moins les 2 bordures ; si ça déborde, la dernière devient `+K more`.
     let avail = online_area.height.saturating_sub(2) as usize;
-    let shown = if s.online.len() > avail { avail.saturating_sub(1) } else { s.online.len() };
+    // Une seule ligne utile et plusieurs joueurs : un autre joueur plutôt que le seul compteur.
+    let solo = s.online.iter().position(|(n, _)| *n != s.name).filter(|_| avail == 1 && s.online.len() > 1);
+    let (first, shown) = match solo {
+        Some(i) => (i, 1),
+        None if s.online.len() > avail => (0, avail.saturating_sub(1)),
+        None => (0, s.online.len()),
+    };
     let inner_width = online_area.width.saturating_sub(2) as usize;
     let my_pos = s.my_pos();
     let mut online_lines: Vec<Line> = s
         .online
         .iter()
+        .skip(first)
         .take(shown)
         .map(|(name, c)| {
             let color = PLAYER_COLORS[*c as usize % PLAYER_COLORS.len()];
@@ -237,11 +244,16 @@ pub fn draw(f: &mut Frame, app: &App) {
             Line::from(spans)
         })
         .collect();
-    if s.online.len() > shown && avail > 0 {
+    if solo.is_none() && s.online.len() > shown && avail > 0 {
         online_lines.push(Line::styled(format!("+{} more", s.online.len() - shown), dim));
     }
     if show_online {
-        f.render_widget(Paragraph::new(online_lines).block(block("online")), online_area);
+        let title = if s.online.len() > shown {
+            format!("online ({})", s.online.len())
+        } else {
+            "online".to_string()
+        };
+        f.render_widget(Paragraph::new(online_lines).block(block(&title)), online_area);
     }
 
     if show_nearby {
@@ -714,6 +726,20 @@ mod tests {
         }
         let s = screen_at(&app, 120, 40);
         assert!(s.contains("more"), "{s}");
+    }
+
+    #[test]
+    fn one_line_online_panel_names_the_other_player() {
+        let mut app = app_with_me();
+        app.state.online = vec![("alice".into(), 1), ("bob".into(), 0)];
+        app.state.name = "alice".into();
+        // 11 objets en 2 piles : le sac prend 4 lignes, `online` n'en a plus qu'une utile.
+        app.state.inventory = vec![(Item::Wood, 5), (Item::Fiber, 6)];
+        let s = screen(&app);
+        assert!(s.contains(" bag "), "{s}");
+        assert!(s.contains("@ bob"), "{s}");
+        assert!(s.contains(" online (2) "), "{s}");
+        assert!(!s.contains("@ alice") && !s.contains("more"), "{s}");
     }
 
     #[test]
