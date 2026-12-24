@@ -675,8 +675,8 @@ impl Game {
             p.asleep = false;
             p.next_move = now + MOVE_COOLDOWN;
             self.back_from_away(conn);
-        } else if tile == Tile::Cactus && self.hurt(conn, 1, now) {
-            self.tell(conn, LogKind::Info, "Ouch! The cactus stings.");
+        } else if tile == Tile::Cactus {
+            self.hurt(conn, 1, now, &[(conn, "Ouch! The cactus stings.".into())]);
         }
     }
 
@@ -725,10 +725,11 @@ impl Game {
         let thrower = self.players[&conn].name.clone();
         let other = self.players[&target].name.clone();
         if damage > 0 {
-            if self.hurt(target, damage, now) {
-                self.tell(conn, LogKind::Info, format!("You hit {other} with a {name}."));
-                self.tell(target, LogKind::Info, format!("{thrower} hits you with a {name}."));
-            } else {
+            let logs = [
+                (conn, format!("You hit {other} with a {name}.")),
+                (target, format!("{thrower} hits you with a {name}.")),
+            ];
+            if !self.hurt(target, damage, now, &logs) {
                 self.tell(conn, LogKind::Info, format!("Your {name} misses {other}."));
             }
         } else if self.players.get_mut(&target).is_some_and(|p| add_item(&mut p.inventory, item)) {
@@ -767,8 +768,9 @@ impl Game {
     }
 
     /// Retire `damage` points de vie à `conn` et le réveille ; à 0, il s'évanouit. `false`, sans effet,
-    /// si le joueur est inconnu ou si le dernier coup date de moins de `HURT_COOLDOWN`.
-    pub fn hurt(&mut self, conn: ConnId, damage: u8, now: Instant) -> bool {
+    /// si le joueur est inconnu ou si le dernier coup date de moins de `HURT_COOLDOWN`. `logs` : messages
+    /// du coup, envoyés seulement s'il porte, avant l'annonce d'un évanouissement.
+    pub fn hurt(&mut self, conn: ConnId, damage: u8, now: Instant, logs: &[(ConnId, String)]) -> bool {
         let Some(p) = self.players.get_mut(&conn) else { return false };
         if p.last_hurt.is_some_and(|at| now.saturating_duration_since(at) < HURT_COOLDOWN) {
             return false;
@@ -780,24 +782,35 @@ impl Game {
         let (pos, hp) = (p.pos, p.hp);
         self.effect(pos, Effect::Dust);
         self.send_health(conn);
+        for (to, text) in logs {
+            self.tell(*to, LogKind::Info, text);
+        }
         if hp == 0 {
             self.pass_out(conn);
         }
         true
     }
 
-    /// Évanouissement : réveil au home (sinon au point d'apparition) avec tous les PV ; le sac est intact.
+    /// Évanouissement : réveil au home (sinon au point d'apparition), à côté si un autre joueur ou un
+    /// animal y est, avec tous les PV ; le sac est intact.
     fn pass_out(&mut self, conn: ConnId) {
         let Some(p) = self.players.get(&conn) else { return };
         let (name, home) = (p.name.clone(), p.home);
         let target = home.unwrap_or_else(|| self.world.spawn_point());
-        let pos = self.nearest_walkable(target);
+        let mut pos = self.nearest_walkable(target);
+        // Pas `ai::free` : le joueur évanoui sur son propre home y reste.
+        let taken =
+            self.animal_at(pos).is_some() || self.players.iter().any(|(c, p)| *c != conn && p.pos == pos);
+        if taken {
+            pos = self.free_spot_near(pos).unwrap_or(pos);
+        }
         self.teleport_player(conn, pos);
         if let Some(p) = self.players.get_mut(&conn) {
             p.hp = MAX_HP;
         }
         self.send_health(conn);
-        self.broadcast_log(LogKind::System, format!("{name} passes out and wakes up at home."));
+        let place = if home.is_some() { "home" } else { "the spawn point" };
+        self.broadcast_log(LogKind::System, format!("{name} passes out and wakes up at {place}."));
     }
 
     fn interact(&mut self, conn: ConnId, target: Pos, now: Instant) {
@@ -3096,11 +3109,11 @@ pub(crate) mod tests {
         let mut g = Game::new(World::new(5));
         join(&mut g, 1, "alice", now);
         g.players.get_mut(&1).unwrap().asleep = true;
-        assert!(g.hurt(1, 3, now));
+        assert!(g.hurt(1, 3, now, &[]));
         assert_eq!(g.players[&1].hp, MAX_HP - 3);
         assert!(!g.players[&1].asleep);
-        assert!(!g.hurt(1, 3, now), "invulnérable après un coup");
-        assert!(!g.hurt(99, 3, now), "joueur inconnu");
+        assert!(!g.hurt(1, 3, now, &[]), "invulnérable après un coup");
+        assert!(!g.hurt(99, 3, now, &[]), "joueur inconnu");
     }
 
     #[test]
@@ -3109,7 +3122,7 @@ pub(crate) mod tests {
         let mut g = Game::new(World::new(5));
         let mut rx = join_rx(&mut g, 1, "alice", now);
         g.clear_animals();
-        g.hurt(1, 2, now);
+        g.hurt(1, 2, now, &[]);
         drain(&mut rx);
         let ms = Duration::from_millis;
         for (at, hp, sent) in [
@@ -3157,9 +3170,72 @@ pub(crate) mod tests {
         let spawn = g.world.spawn_point();
         let away = Pos::new(spawn.x + 20, spawn.y);
         g.players.get_mut(&1).unwrap().pos = away;
-        assert!(g.hurt(1, u8::MAX, now));
+        assert!(g.hurt(1, u8::MAX, now, &[]));
         let p = &g.players[&1];
         assert_eq!((p.pos, p.back, p.hp), (spawn, Some(away), MAX_HP));
+    }
+
+    #[test]
+    fn passing_out_with_taken_home_lands_on_a_free_tile() {
+        for by_player in [true, false] {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            join(&mut g, 1, "alice", now);
+            join(&mut g, 2, "bob", now);
+            g.clear_animals();
+            let o = grass_field(&mut g);
+            let home = Pos::new(o.x + 3, o.y);
+            g.players.get_mut(&1).unwrap().home = Some(home);
+            if by_player {
+                g.players.get_mut(&2).unwrap().pos = home;
+            } else {
+                g.insert_animal(Species::Cow, home, None, false, now).unwrap();
+            }
+            g.hurt(1, MAX_HP, now, &[]);
+            assert_eq!(g.players[&1].pos.dist(home), 1, "home pris par un joueur : {by_player}");
+        }
+    }
+
+    #[test]
+    fn passing_out_on_own_home_stays_there() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.players.get_mut(&1).unwrap().home = Some(o);
+        g.hurt(1, MAX_HP, now, &[]);
+        assert_eq!(g.players[&1].pos, o);
+    }
+
+    #[test]
+    fn fatal_hit_is_told_before_passing_out() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut rx) = cactus_setup(&mut g, now);
+        g.players.get_mut(&1).unwrap().hp = 1;
+        bump_east(&mut g, now);
+        let out = "alice passes out and wakes up at the spawn point.";
+        assert_eq!(log_texts(&drain(&mut rx)), ["Ouch! The cactus stings.", out]);
+
+        let mut g = Game::new(World::new(5));
+        let (_, mut alice, mut bob) = throw_setup(&mut g, 3, vec![(Item::Stone, 2)], now);
+        g.players.get_mut(&2).unwrap().hp = 1;
+        throw_east(&mut g, now);
+        let out = "bob passes out and wakes up at the spawn point.";
+        assert_eq!(log_texts(&drain(&mut alice)), ["You hit bob with a stone.", out]);
+        assert_eq!(log_texts(&drain(&mut bob)), ["alice hits you with a stone.", out]);
+    }
+
+    #[test]
+    fn hit_during_invulnerability_is_not_told() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut rx) = cactus_setup(&mut g, now);
+        g.hurt(1, 1, now, &[]);
+        drain(&mut rx);
+        bump_east(&mut g, now);
+        assert!(log_texts(&drain(&mut rx)).is_empty());
     }
 
     #[test]
@@ -3171,7 +3247,7 @@ pub(crate) mod tests {
         let home = Pos::new(o.x + 3, o.y);
         g.world.set_tile(home, Tile::Wall);
         g.players.get_mut(&1).unwrap().home = Some(home);
-        g.hurt(1, MAX_HP, now);
+        g.hurt(1, MAX_HP, now, &[]);
         let pos = g.players[&1].pos;
         assert_ne!(pos, home);
         assert!(g.world.tile(pos).def().walkable);
@@ -3194,7 +3270,7 @@ pub(crate) mod tests {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
         join(&mut g, 1, "alice", now);
-        g.hurt(1, 4, now);
+        g.hurt(1, 4, now, &[]);
         let msgs = drain(&mut join_rx(&mut g, 2, "alice", now));
         assert_eq!(g.players[&2].hp, MAX_HP - 4);
         assert_eq!(healths(&msgs), [MAX_HP - 4]);
@@ -3298,7 +3374,7 @@ pub(crate) mod tests {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
         let (_, mut alice, mut bob) = throw_setup(&mut g, 3, vec![(Item::Stone, 1)], now);
-        g.hurt(2, 1, now);
+        g.hurt(2, 1, now, &[]);
         drain(&mut alice);
         drain(&mut bob);
         throw_east(&mut g, now);
@@ -3322,10 +3398,10 @@ pub(crate) mod tests {
         let msgs = drain(&mut alice);
         assert!(dusts(&msgs).iter().all(|&p| p == spot), "{msgs:?}");
         let out = "bob passes out and wakes up at home.";
-        assert_eq!(log_texts(&msgs), [out, "You hit bob with a stone."]);
+        assert_eq!(log_texts(&msgs), ["You hit bob with a stone.", out]);
         let msgs = drain(&mut bob);
         assert!(dusts(&msgs).contains(&spot));
-        assert_eq!(log_texts(&msgs), [out, "alice hits you with a stone."]);
+        assert_eq!(log_texts(&msgs), ["alice hits you with a stone.", out]);
     }
 
     #[test]
