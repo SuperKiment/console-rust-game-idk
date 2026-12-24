@@ -75,6 +75,17 @@ impl World {
         self.chunk(p.chunk()).tiles[p.local_index()]
     }
 
+    /// Biome de la tuile `p` (chunk généré au besoin, comme `tile`).
+    pub fn biome(&mut self, p: Pos) -> Biome {
+        self.chunk(p.chunk()).biomes[p.local_index()]
+    }
+
+    /// Test : impose le biome d'une tuile.
+    #[cfg(test)]
+    pub fn set_biome(&mut self, p: Pos, biome: Biome) {
+        self.chunk(p.chunk()).biomes[p.local_index()] = biome;
+    }
+
     pub fn set_tile(&mut self, p: Pos, tile: Tile) {
         let c = self.chunk(p.chunk());
         c.tiles[p.local_index()] = tile;

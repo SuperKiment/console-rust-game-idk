@@ -92,7 +92,7 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 |---|---|
 | fleur | vache, mouton, lapin |
 | baie | poule, canard, chien, renard |
-| poisson | chat |
+| poisson | chat, loup |
 | fibre | chèvre, lézard |
 | champignon | cochon |
 
@@ -119,6 +119,8 @@ Le serveur alterne temps clair (5 à 15 min) et précipitations (3 à 10 min), a
 ## Jour et nuit
 
 Le serveur fait tourner une heure du monde (un jour = `--day-length` secondes, 20 min par défaut), affichée `HH:MM` dans le titre du panneau `you`. La carte s'assombrit de 19:00 à 05:00 (transitions de 2 h), sauf dans un rayon de 6 tuiles autour du joueur et de 5 tuiles autour de chaque torche (`b`, 1 bois + 1 fibre) et de 8 tuiles autour de chaque feu de camp (3 bois + 2 pierres). Pas d'assombrissement en incognito ni sans couleurs de carte. La nuit, les animaux sauvages dorment : ils errent beaucoup moins, mais fuient ou s'approchent toujours si on vient près d'eux.
+
+La nuit, des loups apparaissent en forêt, en taïga et en toundra : toutes les 15 s, pour chaque joueur ni couché ni absent qui a moins de 2 loups sauvages à 40 tuiles ou moins, un loup peut surgir dans le noir, à une distance de 12 à 20 tuiles de lui (jamais à moins de 12 tuiles d'un joueur, ni sur une tuile éclairée par une torche ou un feu de camp). Ils disparaissent au matin, au plus 15 s après 05:00. Le loup ne s'apprivoise pas ; comme les autres animaux craintifs, il fuit les joueurs proches (4 tuiles ou moins), sauf ceux qui ont un poisson.
 
 La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand au moins un joueur est couché et que tous les autres en ligne sont couchés ou absents (`/afk` compte comme couché, y compris au moment où on passe `/afk`), l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer, être téléporté, la casse du lit voisin ou le lever du jour relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
 

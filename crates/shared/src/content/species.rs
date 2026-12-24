@@ -140,6 +140,14 @@ content_table! {
             food: Item::Fiber,
             shear: None,
         },
+        Wolf => SpeciesDef {
+            name: "wolf", glyph: glyph('w', 'w', "🐺"), fg: Rgb(150, 155, 165),
+            ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, ..AI },
+            sounds: &["Awooo!", "Grrr."],
+            pet: &["The wolf sniffs your hand and growls softly.", "The wolf lets you touch its fur, watching you."],
+            food: Item::Fish,
+            shear: None,
+        },
     }
 }
 
