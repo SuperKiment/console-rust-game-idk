@@ -1085,12 +1085,13 @@ impl Game {
 
     /// De l'eau (peu profonde ou non) dans le carré de rayon `IRRIGATION_RADIUS` autour de `pos`.
     fn near_water(&mut self, pos: Pos) -> bool {
-        let r = -IRRIGATION_RADIUS..=IRRIGATION_RADIUS;
-        r.clone().any(|dy| {
-            r.clone().any(|dx| {
-                matches!(self.world.tile(Pos::new(pos.x + dx, pos.y + dy)), Tile::Water | Tile::DeepWater)
-            })
-        })
+        self.any_tile_within(pos, IRRIGATION_RADIUS, |t| matches!(t, Tile::Water | Tile::DeepWater))
+    }
+
+    /// Une tuile qui vérifie `wanted` se trouve dans le carré de rayon `radius` autour de `pos`.
+    pub(crate) fn any_tile_within(&mut self, pos: Pos, radius: i32, wanted: fn(Tile) -> bool) -> bool {
+        (-radius..=radius)
+            .any(|dy| (-radius..=radius).any(|dx| wanted(self.world.tile(Pos::new(pos.x + dx, pos.y + dy)))))
     }
 
     /// Fait repousser les tuiles échues. Une tuile changée entre-temps (mur posé, cassée) est oubliée.

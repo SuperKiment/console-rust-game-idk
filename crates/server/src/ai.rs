@@ -35,6 +35,8 @@ const BREED_RANGE: i32 = 3;
 /// Un chunk qui compte déjà autant d'animaux n'en accueille plus de nouveau-né.
 const MAX_ANIMALS_PER_CHUNK: usize = 8;
 
+/// Le blé mûr à cette distance ou moins d'un épouvantail n'est pas brouté.
+const SCARECROW_RADIUS: i32 = 5;
 /// Un gardien (`Ai::guards`) fait détaler les chasseurs sauvages à cette distance ou moins.
 const GUARD_RADIUS: i32 = 5;
 /// Délai entre une morsure et l'action suivante de l'animal, en millisecondes.
@@ -184,7 +186,11 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     if ai.guards && owner.is_some() {
         guard(game, pos, &label, now);
     }
-    if ai.grazes && wild && game.world.tile(pos) == Tile::Wheat {
+    if ai.grazes
+        && wild
+        && game.world.tile(pos) == Tile::Wheat
+        && !game.any_tile_within(pos, SCARECROW_RADIUS, |t| t == Tile::Scarecrow)
+    {
         game.set_tile(pos, Tile::Sprout);
         game.schedule_regrow(pos, now);
         game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} eats the wheat."));
@@ -731,6 +737,24 @@ mod tests {
             g.animal_mut(id).tamed_by = owner.map(str::to_string);
             let pos = act_walled_on(&mut g, id, Tile::Wheat, now);
             assert_eq!(g.world.tile(pos), Tile::Wheat, "{species:?} {owner:?}");
+        }
+    }
+
+    #[test]
+    fn scarecrow_protects_the_wheat_within_five_tiles() {
+        for (dx, dy, after) in
+            [(5, 0, Tile::Wheat), (-5, 5, Tile::Wheat), (6, 0, Tile::Sprout), (0, -6, Tile::Sprout)]
+        {
+            let (mut g, cow, _rx, now) = setup(Species::Cow, (5, 5));
+            let p = g.animals()[&cow].pos();
+            let scarecrow = Pos::new(p.x + dx, p.y + dy);
+            g.world.set_tile(scarecrow, Tile::Scarecrow);
+            let pos = act_walled_on(&mut g, cow, Tile::Wheat, now);
+            assert_eq!(g.world.tile(pos), after, "épouvantail à {dx},{dy}");
+            // Épouvantail cassé : le blé n'est plus protégé.
+            g.world.set_tile(scarecrow, Tile::Dirt);
+            act_walled_on(&mut g, cow, Tile::Wheat, now);
+            assert_eq!(g.world.tile(pos), Tile::Sprout, "épouvantail cassé");
         }
     }
 
