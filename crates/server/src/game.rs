@@ -1021,7 +1021,9 @@ impl Game {
 
     /// Si la tuile en `pos` repousse (`TileDef::regrow`), planifie sa repousse à `now` + délai.
     /// Une pousse irriguée (voir [`Game::near_water`]) mûrit deux fois plus vite.
+    /// L'échéance de la tuile précédente en `pos` est oubliée.
     pub fn schedule_regrow(&mut self, pos: Pos, now: Instant) {
+        self.regrow.retain(|&(_, p)| p != pos);
         let tile = self.world.tile(pos);
         if let Some((_, secs)) = tile.def().regrow {
             let mut delay = Duration::from_secs(secs.into());
@@ -2775,6 +2777,39 @@ pub(crate) mod tests {
         g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Sprout)), now);
         assert_eq!(g.players[&1].inventory, vec![(Item::Seed, 1)]);
         assert!(has_log(&drain(&mut rx), "You can't build there."));
+    }
+
+    /// `first` posé à l'est d'alice à t0 (échéance planifiée), cassé à t0+500 s puis semé : seule compte
+    /// l'échéance du semis.
+    fn sown_again_ripens_from_the_new_deadline(first: Tile) {
+        let now = Instant::now();
+        let later = |secs| now + Duration::from_secs(secs);
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Seed, 1)];
+        let o = grass_field(&mut g);
+        let pos = Pos::new(o.x + 1, o.y);
+        g.world.set_tile(pos, first);
+        g.schedule_regrow(pos, now);
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), later(500));
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Sprout)), later(500));
+        drain(&mut rx);
+        g.tick(later(601));
+        assert_eq!(g.world.tile(pos), Tile::Sprout, "{first:?}");
+        g.tick(later(1101));
+        assert_eq!(g.world.tile(pos), Tile::Wheat, "{first:?}");
+        assert!(g.regrow.is_empty());
+    }
+
+    #[test]
+    fn sprout_sown_again_ripens_from_the_new_deadline() {
+        sown_again_ripens_from_the_new_deadline(Tile::Sprout);
+    }
+
+    #[test]
+    fn sprout_sown_after_a_stump_ripens_from_the_new_deadline() {
+        sown_again_ripens_from_the_new_deadline(Tile::Stump);
     }
 
     #[test]
