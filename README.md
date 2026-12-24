@@ -106,11 +106,11 @@ Casser des hautes herbes (`x`) donne de la fibre et, 1 fois sur 3, une graine. L
 
 Les vaches, moutons, chèvres, lapins et poules sauvages broutent le blé mûr sur lequel ils marchent (« The cow eats the wheat. ») : la case redevient une pousse, qui remûrit. Un animal apprivoisé ne broute pas. Entoure ton champ de clôtures et d'un portail.
 
-Face à un feu de camp, `e` cuisine la première recette que le sac couvre : 2 blés donnent 1 pain, sinon 1 poisson donne 1 poisson grillé (`grilled-fish`). Sans ingrédients, le journal liste les recettes.
+Face à un feu de camp, `e` cuisine la première recette que le sac couvre, dans cet ordre : 2 blés, 1 lait et 1 œuf donnent 1 gâteau (`cake`) ; 2 blés donnent 1 pain (`bread`) ; 1 poisson donne 1 poisson grillé (`grilled-fish`) ; 1 œuf donne 1 œuf au plat (`fried-egg`). Sans ingrédients, le journal liste les recettes. `/cook <plat>` choisit le plat, par exemple `/cook bread` pour garder le lait et l'œuf.
 
 ## Points de vie
 
-Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; recevoir un objet lancé (`f` ou `/throw`, portée 6 tuiles) retire 2 PV pour une pierre et 1 PV pour du bois (un autre objet va dans le sac sans blesser) ; une morsure de loup, la nuit, retire 2 PV (« The wolf bites you! », voir « Jour et nuit ») ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. `/eat` mange un aliment du sac et rend aussitôt des PV (au plus 10) : pain 5, poisson grillé 4, lait 2, baie, champignon, poisson ou œuf 1. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition), ou juste à côté si la place est prise, avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.
+Un joueur a 10 points de vie (PV), pleins à la connexion et non sauvegardés. Foncer dans un cactus retire 1 PV (« Ouch! The cactus stings. ») ; recevoir un objet lancé (`f` ou `/throw`, portée 6 tuiles) retire 2 PV pour une pierre et 1 PV pour du bois (un autre objet va dans le sac sans blesser) ; une morsure de loup, la nuit, retire 2 PV (« The wolf bites you! », voir « Jour et nuit ») ; après un coup, on est invulnérable 1 s. Un coup réveille un dormeur. On regagne 1 PV toutes les 10 s après le dernier coup. `/eat` mange un aliment du sac et rend aussitôt des PV (au plus 10) : gâteau 10, pain 5, poisson grillé 4, œuf au plat 3, lait 2, baie, champignon, poisson ou œuf 1. À 0 PV, on s'évanouit : réveil au home (sinon au point d'apparition), ou juste à côté si la place est prise, avec tous ses PV et son sac intact, annoncé à tous ; `/back` ramène à l'endroit de la chute. Casser un cactus (`x`) ne blesse pas. Les PV s'affichent dans le panneau `you`, après le nom (`♥10`, `<3 10` en ASCII), en rouge vif et en gras à 3 ou moins.
 
 ## Météo
 
@@ -150,6 +150,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |
 | `/sign <texte>` | écrit sur le panneau que tu regardes (120 caractères max) ; se lit avec `e` |
 | `/throw <objet>` | lance 1 objet de ton sac devant toi (`/throw berry`) et le choisit pour les lancers suivants avec `f` ; refusé si tu n'en as pas |
+| `/cook <plat>` | cuisine ce plat au feu de camp regardé (voir « Agriculture ») ; `e` prend la première recette possible |
 | `/eat [objet]` | mange 1 aliment de ton sac pour regagner des PV (voir « Points de vie ») ; sans objet : le plus nourrissant ; refusé si tes PV sont pleins |
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |

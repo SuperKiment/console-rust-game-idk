@@ -27,6 +27,8 @@ content_table! {
         GrilledFish => ItemDef { name: "grilled-fish", glyph: glyph('<', '∞', "🍣"), fg: Rgb(220, 140, 80), damage: 0, heal: 4 },
         Milk => ItemDef { name: "milk", glyph: glyph('u', '∪', "🥛"), fg: Rgb(240, 240, 230), damage: 0, heal: 2 },
         Egg => ItemDef { name: "egg", glyph: glyph('0', '⬯', "🥚"), fg: Rgb(245, 225, 190), damage: 0, heal: 1 },
+        FriedEgg => ItemDef { name: "fried-egg", glyph: glyph('9', '◉', "🍳"), fg: Rgb(250, 215, 90), damage: 0, heal: 3 },
+        Cake => ItemDef { name: "cake", glyph: glyph('&', '▣', "🍰"), fg: Rgb(245, 200, 210), damage: 0, heal: 10 },
     }
 }
 
@@ -111,6 +113,8 @@ mod tests {
             let heal = match item {
                 Item::Berry | Item::Mushroom | Item::Fish | Item::Egg => 1,
                 Item::Milk => 2,
+                Item::FriedEgg => 3,
+                Item::Cake => 10,
                 Item::Bread => 5,
                 Item::GrilledFish => 4,
                 _ => 0,
