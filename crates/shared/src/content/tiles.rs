@@ -85,5 +85,6 @@ content_table! {
         Campfire => TileDef { name: "campfire", glyph: glyph('W', 'Ж', "ЖЖ"), fg: Rgb(255, 140, 50), drops: Some(Item::Stone), cost: &[(Item::Wood, 3), (Item::Stone, 2)], light: 8, ..OBSTACLE },
         Sprout => TileDef { name: "wheat sprout", glyph: glyph('t', 'ι', "🌱"), fg: Rgb(130, 200, 90), breaks_into: Some(Tile::Dirt), drops: Some(Item::Seed), cost: &[(Item::Seed, 1)], regrow: Some((Tile::Wheat, 600)), ..GROUND },
         Wheat => TileDef { name: "ripe wheat", glyph: glyph('Y', 'ψ', "🌾"), fg: Rgb(230, 200, 90), breaks_into: Some(Tile::Dirt), drops: Some(Item::Wheat), bonus: Some((Item::Seed, 1)), ..GROUND },
+        Scarecrow => TileDef { name: "scarecrow", glyph: glyph('%', '‡', "‡‡"), fg: Rgb(210, 180, 90), drops: Some(Item::Wood), cost: &[(Item::Wood, 2), (Item::Wheat, 1)], ..OBSTACLE },
     }
 }
