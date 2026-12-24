@@ -3,18 +3,18 @@
 |---|---|
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
-| 60-78 | — Tick (20 Hz) |
-| 79-98 | — Actions des joueurs |
-| 99-129 | — Commandes de chat |
-| 130-147 | — Console de l'hôte (stdin) |
-| 148-156 | — Animaux et index de tuiles |
-| 157-173 | — Sessions et déconnexions |
-| 174-202 | Monde par chunks |
-| 203-209 | — Streaming de chunks |
-| 210-228 | IA des animaux (paramétrique) |
-| 229-236 | — Nourrir et reproduction |
-| 237-269 | Sauvegarde |
-| 270-274 | Docs liées |
+| 60-79 | — Tick (20 Hz) |
+| 80-99 | — Actions des joueurs |
+| 100-130 | — Commandes de chat |
+| 131-148 | — Console de l'hôte (stdin) |
+| 149-158 | — Animaux et index de tuiles |
+| 159-175 | — Sessions et déconnexions |
+| 176-204 | Monde par chunks |
+| 205-211 | — Streaming de chunks |
+| 212-230 | IA des animaux (paramétrique) |
+| 231-238 | — Nourrir et reproduction |
+| 239-271 | Sauvegarde |
+| 272-276 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -66,13 +66,14 @@ flowchart LR
 3. **Repousse** : `grow_back` traite les entrées échues de `Game.regrow` (`Vec<(Instant, Pos)>`, non sauvegardé). Si la tuile a toujours un `TileDef::regrow`, `set_tile` la remplace par la tuile cible (`TileChanged` aux joueurs qui ont le chunk). Si un joueur ou un animal l'occupe et que la cible n'est pas praticable (`BerryBush`), l'entrée est reportée de `REGROW_RETRY` (10 s). Une tuile changée entre-temps : entrée oubliée. Les entrées naissent dans `break_tile`, `build` et au broutage (`ai::act`) via `schedule_regrow`, et au chargement (`from_save`, délai complet). Irrigation : `schedule_regrow` divise par 2 le délai d'un `Tile::Sprout` s'il y a de l'eau (`Water` ou `DeepWater`) dans le carré de rayon `IRRIGATION_RADIUS` (3, soit 7×7) autour de lui ; calculé à la planification seulement, donc de l'eau qui change ensuite ne modifie pas l'échéance.
 4. **Régénération** : tout joueur avec `hp < MAX_HP` et `now >= Player.next_heal` regagne 1 PV, `next_heal = now + HEAL_EVERY` (10 s), puis `send_health`.
 5. **AFK automatique** : tout joueur non absent dont `Player.last_active` (dernière action reçue par `handle`, hors `Hello` et `Ping` ; non sauvegardé) date de `AFK_AFTER` (5 min) ou plus passe absent via `Game::set_away` (même effet que `/afk`).
-6. **IA** : `ai::step`.
-7. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
-8. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
-9. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
-10. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
-11. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
-12. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
+6. **Rôdeurs** : `Game::prowl`, toutes les `PROWL_EVERY` (15 s, `Game.next_prowl`). Un rôdeur est un animal dont l'espèce est le `BiomeDef.prowler` d'un biome (`is_prowler`). La nuit, pour chaque joueur ni couché ni absent qui a moins de `MAX_PROWLERS` (2) rôdeurs sauvages à 40 tuiles (`PROWL_COUNT_RADIUS`), `spawn_prowler` tire `PROWL_TRIES` (8) positions à 12 à 20 tuiles (`PROWL_DIST`) et insère le `prowler` du biome (`World::biome`) sur la première libre (`ai::free`), à 12 tuiles ou plus de tous les joueurs et non éclairée (`Game::is_lit` : une source `TileDef::light` à portée). De jour, tous les rôdeurs sans maître sont retirés (`remove_animal`).
+7. **IA** : `ai::step`.
+8. **Streaming de chunks** : `stream_chunks` pour chaque joueur.
+9. **Entités** : `send_entities` envoie à chaque joueur les entités à moins de `VIEW_TILES` (96 tuiles). Le filtre par distance passe avant le clonage : seules les entités visibles sont copiées.
+10. **Positions** : toutes les `POSITIONS_EVERY` (1 s), `broadcast_positions` envoie à tous `ServerMsg::Positions` (nom, position de chaque joueur, triés par nom).
+11. **Météo** : à `Game.next_weather`, bascule `Game.raining` (non sauvegardé, temps clair au démarrage), tire la durée suivante avec `Game.rng` (`CLEAR_SECS` 300 à 900 s, `RAIN_SECS` 180 à 600 s), envoie à tous `ServerMsg::Weather` et un log Système (« It starts raining. » / « The rain stops. »).
+12. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
+13. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
 Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
 
@@ -151,8 +152,9 @@ Commande inconnue : `Unknown command /x, try /help.` ; arguments manquants : `Us
 
 - `Game::insert_animal(espèce, pos, maître, staying, now)` : crée l'animal (spawn de chunk, chargement de save, naissance par `ai::breed`). Un animal par tuile : si la tuile est déjà prise, rien n'est créé (`None`) ; le générateur et `ai::free` l'évitent, mais une vieille save ou un animal arrivé dans un chunk pas encore peuplé peuvent le provoquer (l'animal en trop est ignoré).
 - `Game::move_animal(id, pos)` : pas, sidestep, téléportation (`ai::try_step`, `ai::teleport_near`). L'appelant a vérifié que la tuile est libre.
+- `Game::remove_animal(id)` : retire l'animal de `animals` et de `animal_index` ensemble (rôdeurs au matin). Les clients suivent avec le `ServerMsg::Entities` du tick.
 
-Aucun code ne retire d'animal aujourd'hui ; en ajouter un (mort, despawn) doit retirer aussi l'entrée de `animal_index`. En test, `Game::assert_animal_index` compare l'index à un recalcul complet.
+Tout retrait d'animal (mort, despawn) passe par `remove_animal`. En test, `Game::assert_animal_index` compare l'index à un recalcul complet.
 
 ### Sessions et déconnexions
 
@@ -205,7 +207,7 @@ flowchart TD
 `Game::stream_chunks(conn)` : pour chaque chunk dans le rayon `VIEW_CHUNKS` (3, `crates/shared/src/protocol.rs`) autour du joueur non présent dans `Player.sent`, appelle `world.load`, crée les animaux fraîchement apparus (`place_spawned_animal` : la tuile prévue si elle est libre (`ai::free` : praticable, sans animal ni joueur, donc un animal neuf n'apparaît jamais sous un joueur), sinon la première tuile libre dans un rayon de 2 (`SPAWN_SLIDE`), sinon l'animal est perdu), envoie `ServerMsg::Chunk` et l'ajoute à `sent`. Les chunks à plus de `KEEP_CHUNKS` (= `VIEW_CHUNKS + 1`, partagé avec le client) sont retirés de `sent` ; le client les oublie à la même distance, ils seront renvoyés au retour.
 
 > [!NOTE]
-> Les animaux ne disparaissent jamais d'eux-mêmes. Ils sont simplement gelés quand aucun joueur n'est à moins de `ACTIVE_RADIUS` tuiles (= `VIEW_TILES`, soit environ 2 fois la largeur et 6 fois la hauteur affichées par un terminal 120×40), sauf un animal apprivoisé dont le maître est en ligne (toujours actif, il est téléporté près de lui).
+> Seuls les rôdeurs sans maître disparaissent (au matin, voir « Tick »). Les autres animaux sont simplement gelés quand aucun joueur n'est à moins de `ACTIVE_RADIUS` tuiles (= `VIEW_TILES`, soit environ 2 fois la largeur et 6 fois la hauteur affichées par un terminal 120×40), sauf un animal apprivoisé dont le maître est en ligne (toujours actif, il est téléporté près de lui).
 
 ## IA des animaux (paramétrique)
 

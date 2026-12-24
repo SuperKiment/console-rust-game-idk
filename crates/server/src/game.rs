@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
-use idk_shared::content::{Effect, Item, Species, Tile, player_color_index};
+use idk_shared::content::{Biome, Effect, Item, Species, TILES, Tile, player_color_index};
 use idk_shared::geo::{CHUNK_SIZE, ChunkPos, Dir, Pos};
 use idk_shared::protocol::{
     ClientMsg, EntityId, EntityView, KEEP_CHUNKS, LogKind, LogLine, Look, MAX_CHAT, MAX_HP, ServerMsg,
@@ -56,6 +56,15 @@ const REGROW_RETRY: Duration = Duration::from_secs(10);
 const IRRIGATION_RADIUS: i32 = 3;
 /// Délai avant de pouvoir tondre à nouveau le même animal.
 const SHEAR_COOLDOWN: Duration = Duration::from_secs(300);
+/// Période de vérification des rôdeurs (`Game::prowl`).
+const PROWL_EVERY: Duration = Duration::from_secs(15);
+/// Nombre de rôdeurs sauvages à `PROWL_COUNT_RADIUS` d'un joueur au-delà duquel aucun autre n'apparaît pour lui.
+const MAX_PROWLERS: usize = 2;
+const PROWL_COUNT_RADIUS: i32 = 40;
+/// Distance (min et max inclus) entre le joueur et le rôdeur qui apparaît ; le min vaut pour tous les joueurs.
+const PROWL_DIST: (i32, i32) = (12, 20);
+/// Positions tirées par joueur et par vérification.
+const PROWL_TRIES: u32 = 8;
 /// Sans action pendant cette durée, le joueur passe absent tout seul (comme `/afk`).
 pub(crate) const AFK_AFTER: Duration = Duration::from_secs(5 * 60);
 
@@ -187,6 +196,11 @@ impl Player {
     }
 }
 
+/// Espèce qui rôde la nuit dans au moins un biome (`BiomeDef::prowler`).
+fn is_prowler(species: Species) -> bool {
+    Biome::ALL.iter().any(|b| b.def().prowler == Some(species))
+}
+
 pub struct Animal {
     pub id: EntityId,
     pub species: Species,
@@ -230,6 +244,7 @@ pub struct Game {
     pub world: World,
     pub players: HashMap<ConnId, Player>,
     /// Privé : insertion par [`Game::insert_animal`], déplacement par [`Game::move_animal`],
+    /// retrait par [`Game::remove_animal`],
     /// pour garder `animal_index` cohérent. Lecture par [`Game::animals`].
     animals: HashMap<EntityId, Animal>,
     /// Tuile -> animal qui l'occupe (au plus un par tuile). Rend [`Game::animal_at`] O(1).
@@ -258,6 +273,8 @@ pub struct Game {
     time_offset_ms: u64,
     /// Prochain renvoi de `ServerMsg::Time` à tous.
     next_time: Instant,
+    /// Prochaine vérification des rôdeurs (`prowl`).
+    next_prowl: Instant,
 }
 
 impl Game {
@@ -281,6 +298,7 @@ impl Game {
             motd: None,
             time_offset_ms: 0,
             next_time: Instant::now() + TIME_EVERY,
+            next_prowl: Instant::now(),
         }
     }
 
@@ -363,6 +381,7 @@ impl Game {
         for conn in idle {
             self.set_away(conn);
         }
+        self.prowl(now);
         crate::ai::step(self, now);
         let conns: Vec<ConnId> = self.players.keys().copied().collect();
         for conn in conns {
@@ -1065,6 +1084,76 @@ impl Game {
         }
     }
 
+    /// La nuit, fait apparaître des rôdeurs (`BiomeDef::prowler`) dans le noir autour des joueurs ni
+    /// couchés ni absents ; le jour, retire les rôdeurs sans maître. Cadence : `PROWL_EVERY`.
+    fn prowl(&mut self, now: Instant) {
+        if now < self.next_prowl {
+            return;
+        }
+        self.next_prowl = now + PROWL_EVERY;
+        let wild = |a: &&Animal| a.tamed_by.is_none() && is_prowler(a.species);
+        if !self.is_night(unix_ms_now()) {
+            let gone: Vec<EntityId> = self.animals.values().filter(wild).map(|a| a.id).collect();
+            for id in gone {
+                self.remove_animal(id);
+            }
+            return;
+        }
+        let targets: Vec<Pos> =
+            self.players.values().filter(|p| !p.asleep && !p.away).map(|p| p.pos).collect();
+        for center in targets {
+            let near = self
+                .animals
+                .values()
+                .filter(wild)
+                .filter(|a| a.pos.dist(center) <= PROWL_COUNT_RADIUS)
+                .count();
+            if near < MAX_PROWLERS {
+                self.spawn_prowler(center, now);
+            }
+        }
+    }
+
+    /// Tire `PROWL_TRIES` positions autour de `center` et fait apparaître un rôdeur sur la première
+    /// qui convient : libre, à l'écart de tous les joueurs, dans le noir, dans un biome à rôdeur.
+    fn spawn_prowler(&mut self, center: Pos, now: Instant) {
+        let (min, max) = PROWL_DIST;
+        for _ in 0..PROWL_TRIES {
+            // Point du carré de rayon `d` : un côté, puis une place sur ce côté (coins comptés une fois).
+            let d = min + self.rng.below((max - min + 1) as usize) as i32;
+            let t = self.rng.below(2 * d as usize) as i32 - d;
+            let (dx, dy) = match self.rng.below(4) {
+                0 => (t, -d),
+                1 => (d, t),
+                2 => (-t, d),
+                _ => (-d, -t),
+            };
+            let pos = Pos::new(center.x + dx, center.y + dy);
+            if !crate::ai::free(self, pos) || self.players.values().any(|p| p.pos.dist(pos) < min) {
+                continue;
+            }
+            let Some(species) = self.world.biome(pos).def().prowler else { continue };
+            if self.is_lit(pos) {
+                continue;
+            }
+            self.insert_animal(species, pos, None, false, now);
+            return;
+        }
+    }
+
+    /// Une source lumineuse (`TileDef::light`) éclaire `pos`. Même règle que `is_lit` de la carte du
+    /// client, sans le rayon autour du joueur.
+    pub fn is_lit(&mut self, pos: Pos) -> bool {
+        let r = TILES.iter().map(|t| i32::from(t.light)).max().unwrap_or(0);
+        (-r..=r).any(|dy| {
+            (-r..=r).any(|dx| {
+                let source = Pos::new(pos.x + dx, pos.y + dy);
+                let light = i32::from(self.world.tile(source).def().light);
+                light > 0 && pos.dist(source) <= light
+            })
+        })
+    }
+
     pub(crate) fn set_tile(&mut self, pos: Pos, tile: Tile) {
         self.world.set_tile(pos, tile);
         let cp = pos.chunk();
@@ -1131,6 +1220,14 @@ impl Game {
         self.animal_index.remove(&a.pos);
         a.pos = pos;
         self.animal_index.insert(pos, id);
+    }
+
+    /// Seul point de retrait : l'animal quitte `animals` et `animal_index` ensemble. Les clients
+    /// suivent avec le `ServerMsg::Entities` du tick.
+    pub fn remove_animal(&mut self, id: EntityId) {
+        if let Some(a) = self.animals.remove(&id) {
+            self.animal_index.remove(&a.pos);
+        }
     }
 
     /// Test : retire tous les animaux (ceux du chunk de départ gênent les scénarios).
@@ -3389,5 +3486,121 @@ pub(crate) mod tests {
         throw_east(&mut g, now + ms(20));
         assert_eq!(g.players[&1].pos, Pos::new(o.x + 2, o.y));
         assert_eq!(g.players[&2].hp, MAX_HP - 2, "bob est à 6 tuiles après le déplacement");
+    }
+
+    /// Alice seule dans la nuit, au centre d'un carré d'herbe de `biome` qui couvre la couronne d'apparition.
+    fn prowl_setup(biome: Biome, now: Instant) -> (Game, Pos) {
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.set_hour(21);
+        let o = g.players[&1].pos;
+        for y in -PROWL_DIST.1..=PROWL_DIST.1 {
+            for x in -PROWL_DIST.1..=PROWL_DIST.1 {
+                let p = Pos::new(o.x + x, o.y + y);
+                g.world.set_tile(p, Tile::Grass);
+                g.world.set_biome(p, biome);
+            }
+        }
+        (g, o)
+    }
+
+    /// Joue `n` vérifications d'apparition, espacées de `PROWL_EVERY`.
+    fn prowls(g: &mut Game, now: Instant, n: u32) {
+        for i in 1..=n {
+            g.prowl(now + PROWL_EVERY * i);
+        }
+    }
+
+    #[test]
+    fn wolf_appears_in_the_forest_at_night() {
+        let now = Instant::now();
+        let (mut g, o) = prowl_setup(Biome::Forest, now);
+        prowls(&mut g, now, 1);
+        assert_eq!(g.animals().len(), 1);
+        let wolf = g.animals().values().next().unwrap();
+        assert_eq!((wolf.species, wolf.tamed_by.as_deref()), (Species::Wolf, None));
+        assert!((PROWL_DIST.0..=PROWL_DIST.1).contains(&wolf.pos().dist(o)), "{:?}", wolf.pos());
+        g.assert_animal_index();
+    }
+
+    #[test]
+    fn no_wolf_in_the_plains_by_day_or_for_a_sleeper() {
+        let now = Instant::now();
+        let (mut g, _) = prowl_setup(Biome::Plains, now);
+        prowls(&mut g, now, 5);
+        assert!(g.animals().is_empty(), "plaine");
+
+        let (mut g, _) = prowl_setup(Biome::Forest, now);
+        g.set_hour(12);
+        prowls(&mut g, now, 5);
+        assert!(g.animals().is_empty(), "jour");
+
+        let (mut g, _) = prowl_setup(Biome::Forest, now);
+        g.players.get_mut(&1).unwrap().asleep = true;
+        prowls(&mut g, now, 5);
+        assert!(g.animals().is_empty(), "joueur couché");
+
+        let (mut g, _) = prowl_setup(Biome::Forest, now);
+        g.players.get_mut(&1).unwrap().away = true;
+        prowls(&mut g, now, 5);
+        assert!(g.animals().is_empty(), "joueur absent");
+    }
+
+    #[test]
+    fn no_wolf_on_a_lit_tile() {
+        let now = Instant::now();
+        let (mut g, o) = prowl_setup(Biome::Forest, now);
+        // Des feux (rayon 8) tous les 16 : toute la couronne est éclairée.
+        for y in [-16, 0, 16] {
+            for x in [-16, 0, 16] {
+                g.world.set_tile(Pos::new(o.x + x, o.y + y), Tile::Campfire);
+            }
+        }
+        prowls(&mut g, now, 10);
+        assert!(g.animals().is_empty());
+    }
+
+    #[test]
+    fn no_more_than_two_wolves_around_a_lone_player() {
+        let now = Instant::now();
+        let (mut g, _) = prowl_setup(Biome::Taiga, now);
+        prowls(&mut g, now, 10);
+        assert_eq!(g.animals().len(), MAX_PROWLERS);
+        g.assert_animal_index();
+    }
+
+    #[test]
+    fn wolves_leave_in_the_morning() {
+        let now = Instant::now();
+        let (mut g, o) = prowl_setup(Biome::Tundra, now);
+        let cow = g.insert_animal(Species::Cow, o.step(Dir::East), None, false, now).unwrap();
+        // Par `tick`, pour vérifier le branchement.
+        g.tick(now + PROWL_EVERY);
+        g.tick(now + PROWL_EVERY * 2);
+        let wolves = |g: &Game| g.animals().values().filter(|a| a.species == Species::Wolf).count();
+        assert_eq!(wolves(&g), 2);
+        g.set_hour(7);
+        g.tick(now + PROWL_EVERY * 3);
+        assert_eq!(wolves(&g), 0);
+        assert!(g.animals().contains_key(&cow), "les autres animaux restent");
+        g.assert_animal_index();
+    }
+
+    #[test]
+    fn light_stops_at_the_source_radius() {
+        let mut g = Game::new(World::new(5));
+        let o = Pos::new(0, 0);
+        for y in -12..=12 {
+            for x in -12..=12 {
+                g.world.set_tile(Pos::new(x, y), Tile::Grass);
+            }
+        }
+        assert!(!g.is_lit(o));
+        g.world.set_tile(o, Tile::Torch);
+        assert!(g.is_lit(Pos::new(5, 0)));
+        assert!(g.is_lit(Pos::new(-5, 5)));
+        assert!(!g.is_lit(Pos::new(6, 0)));
+        assert!(!g.is_lit(Pos::new(0, -6)));
     }
 }
