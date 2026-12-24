@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use idk_shared::content::{Effect, Tile};
+use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityId, LogKind};
 
@@ -34,6 +34,9 @@ const BREED_COOLDOWN: Duration = Duration::from_secs(300);
 const BREED_RANGE: i32 = 3;
 /// Un chunk qui compte déjà autant d'animaux n'en accueille plus de nouveau-né.
 const MAX_ANIMALS_PER_CHUNK: usize = 8;
+
+/// Délai entre une morsure et l'action suivante de l'animal, en millisecondes.
+const BITE_DELAY_MS: u32 = 1500;
 
 /// Immobilité minimale de l'errance d'un animal sauvage la nuit (il dort).
 const SLEEP_IDLE: f32 = 0.95;
@@ -102,6 +105,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     let owner = a.tamed_by.as_ref().and_then(|n| players.iter().find(|(p, _)| p == n)).map(|(_, p)| *p);
     // Maître déconnecté : l'animal reste à lui, il ne retombe pas dans les comportements sauvages.
     let owner_offline = a.tamed_by.is_some() && owner.is_none();
+    let staying = a.staying;
     let scared = a.scared_until.is_some_and(|t| t > now);
     let nearest = players.iter().map(|(_, p)| *p).min_by_key(|p| p.dist(pos));
     let threat = game
@@ -117,10 +121,12 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         .map(|p| p.pos)
         .min_by_key(|p| p.dist(pos));
     let mut delay = ai.step_ms;
+    let hunts = night && a.tamed_by.is_none() && !scared && ai.hunt_radius > 0;
+    let hunted = if hunts { prey(game, pos, ai.hunt_radius, def.food) } else { None };
 
     let intent = match (owner, nearest) {
         // Reste demandé par le maître : aucun mouvement, ni errance ni téléportation.
-        _ if a.staying => None,
+        _ if staying => None,
         (Some(o), _) if o.dist(pos) > TELEPORT_DIST => {
             teleport_near(game, id, o);
             None
@@ -135,6 +141,19 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         (None, _) if scared => {
             delay = ai.step_ms / 2;
             nearest.and_then(|n| n.dir_to(pos)).or_else(|| wander(game, 0.0))
+        }
+        // chasse : approche en restant dans le noir, mord au contact
+        _ if let Some((conn, target)) = hunted => {
+            if (target.x - pos.x).abs() + (target.y - pos.y).abs() <= 1 {
+                delay = BITE_DELAY_MS;
+                let label = game.animals()[&id].label();
+                if game.hurt(conn, ai.bite, now) {
+                    game.tell(conn, LogKind::Info, format!("{label} bites you!"));
+                }
+                None
+            } else {
+                pos.dir_to(target).filter(|d| !game.is_lit(pos.step(*d)))
+            }
         }
         // rayon 0 = jamais, même joueur sur la tuile de l'animal (les joueurs le traversent)
         // ne fuit pas un joueur qui porte son aliment (sinon impossible à nourrir)
@@ -157,7 +176,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         _ => wander(game, wander_idle(ai.idle, night)),
     };
     if let Some(dir) = intent {
-        try_step(game, id, dir);
+        try_step(game, id, dir, hunted.is_some());
     }
 
     let a = &game.animals()[&id];
@@ -181,6 +200,23 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     game.animal_mut(id).next_step = now + Duration::from_millis((delay as f32 * jitter) as u64);
 }
 
+/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent, sans
+/// `food` dans son sac et dans le noir. `None` si le chasseur est lui-même éclairé.
+fn prey(game: &mut Game, pos: Pos, radius: i32, food: Item) -> Option<(ConnId, Pos)> {
+    let mut near: Vec<(ConnId, Pos)> = game
+        .players
+        .iter()
+        .filter(|(_, p)| p.pos.dist(pos) <= radius && !p.asleep && !p.away)
+        .filter(|(_, p)| !p.inventory.iter().any(|&(i, c)| i == food && c > 0))
+        .map(|(c, p)| (*c, p.pos))
+        .collect();
+    if near.is_empty() || game.is_lit(pos) {
+        return None;
+    }
+    near.sort_by_key(|(_, p)| p.dist(pos));
+    near.into_iter().find(|(_, p)| !game.is_lit(*p))
+}
+
 /// Immobilité d'errance d'un animal sauvage : au moins `SLEEP_IDLE` la nuit.
 fn wander_idle(idle: f32, night: bool) -> f32 {
     if night { idle.max(SLEEP_IDLE) } else { idle }
@@ -194,8 +230,8 @@ pub(crate) fn free(game: &mut Game, pos: Pos) -> bool {
     game.world.tile(pos).def().walkable && game.animal_at(pos).is_none() && !game.player_at(pos)
 }
 
-/// Steps in `dir`, or sidesteps when blocked.
-fn try_step(game: &mut Game, id: EntityId, dir: Dir) {
+/// Steps in `dir`, or sidesteps when blocked. `in_dark` : n'entre pas sur une tuile éclairée.
+fn try_step(game: &mut Game, id: EntityId, dir: Dir, in_dark: bool) {
     let pos = game.animals()[&id].pos();
     // Côtés perpendiculaires à `dir`, dans un ordre aléatoire pour ne pas biaiser le contournement.
     let [l, r] = match dir {
@@ -213,7 +249,9 @@ fn try_step(game: &mut Game, id: EntityId, dir: Dir) {
                 && game.animal_at(p).is_none()
                 && !game.player_at(p))
     };
-    if let Some(d) = options.into_iter().find(|d| can_enter(game, pos.step(*d))) {
+    if let Some(d) =
+        options.into_iter().find(|d| can_enter(game, pos.step(*d)) && !(in_dark && game.is_lit(pos.step(*d))))
+    {
         game.move_animal(id, pos.step(d));
         game.animal_mut(id).facing = d;
     }
@@ -290,8 +328,8 @@ mod tests {
     use super::*;
     use crate::game::{Event, unix_now};
     use crate::world::World;
-    use idk_shared::content::{Item, Species};
-    use idk_shared::protocol::{ClientMsg, ServerMsg};
+    use idk_shared::content::Species;
+    use idk_shared::protocol::{ClientMsg, MAX_HP, ServerMsg};
     use tokio::sync::mpsc::Receiver;
 
     /// A game with one player on a cleared 41x41 grass field, and one animal at `offset`.
@@ -333,7 +371,7 @@ mod tests {
         let (mut g, duck, _rx, _now) = setup(Species::Duck, (5, 5));
         surround(&mut g, duck, Tile::Water);
         // Un seul pas : une fois sur l'eau, la berge d'herbe voisine est aussi libre.
-        try_step(&mut g, duck, Dir::North);
+        try_step(&mut g, duck, Dir::North, false);
         let p = g.animals()[&duck].pos();
         assert_eq!(g.world.tile(p), Tile::Water);
         g.assert_animal_index();
@@ -344,7 +382,7 @@ mod tests {
         let (mut g, cow, _rx, _now) = setup(Species::Cow, (5, 5));
         let start = surround(&mut g, cow, Tile::Water);
         for d in [Dir::North, Dir::East, Dir::South, Dir::West] {
-            try_step(&mut g, cow, d);
+            try_step(&mut g, cow, d, false);
         }
         assert_eq!(g.animals()[&cow].pos(), start);
     }
@@ -354,7 +392,7 @@ mod tests {
         let (mut g, duck, _rx, _now) = setup(Species::Duck, (5, 5));
         let start = surround(&mut g, duck, Tile::DeepWater);
         for d in [Dir::North, Dir::East, Dir::South, Dir::West] {
-            try_step(&mut g, duck, d);
+            try_step(&mut g, duck, d, false);
         }
         assert_eq!(g.animals()[&duck].pos(), start);
     }
@@ -508,7 +546,7 @@ mod tests {
             let pos = g.animals()[&cow].pos();
             g.world.set_tile(pos.step(Dir::North), Tile::Wall);
             g.world.set_tile(pos.step(Dir::West), Tile::Wall);
-            try_step(&mut g, cow, Dir::North);
+            try_step(&mut g, cow, Dir::North, false);
             assert_eq!(g.animals()[&cow].pos(), pos.step(Dir::East), "seed {seed_offset}");
         }
     }
@@ -819,5 +857,114 @@ mod tests {
         breed(&mut g, now);
         assert_eq!(g.animals().len(), total);
         assert!(g.animals()[&a].fed_until.is_some(), "parents stay fed");
+    }
+
+    /// La nuit, un loup à `dx` tuiles à l'est d'alice.
+    fn wolf_night(dx: i32) -> (Game, EntityId, Receiver<ServerMsg>, Instant) {
+        let (mut g, id, rx, now) = setup(Species::Wolf, (dx, 0));
+        g.set_hour(21);
+        (g, id, rx, now)
+    }
+
+    fn wolf_dist(g: &Game, id: EntityId) -> i32 {
+        g.animals()[&id].pos().dist(g.players[&1].pos)
+    }
+
+    #[test]
+    fn wolf_approaches_then_bites_in_the_dark() {
+        let (mut g, id, mut rx, now) = wolf_night(8);
+        while rx.try_recv().is_ok() {}
+        let mut at = now;
+        while g.players[&1].hp == MAX_HP {
+            assert!(at < now + Duration::from_secs(10), "jamais mordu, loup à {}", wolf_dist(&g, id));
+            step(&mut g, at);
+            at += Duration::from_millis(50);
+        }
+        assert_eq!(g.players[&1].hp, MAX_HP - 2);
+        assert_eq!(wolf_dist(&g, id), 1);
+        let bitten = std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|m| matches!(m, ServerMsg::Log(l) if l.text == "The wolf bites you!"));
+        assert!(bitten);
+        // Pas de seconde morsure avant le délai (1500 ms, gigue de -25 %).
+        for i in 0..20 {
+            step(&mut g, at + Duration::from_millis(i * 50));
+        }
+        assert_eq!(g.players[&1].hp, MAX_HP - 2);
+    }
+
+    #[test]
+    fn wolf_does_not_bite_an_ineligible_player() {
+        type Prepare = fn(&mut Game);
+        let cases: [(&str, Prepare); 5] = [
+            ("de jour", |g| g.set_hour(12)),
+            ("éclairé", |g| {
+                let p = g.players[&1].pos.step(Dir::West);
+                g.world.set_tile(p, Tile::Torch);
+            }),
+            ("couché", |g| g.players.get_mut(&1).unwrap().asleep = true),
+            ("absent", |g| g.players.get_mut(&1).unwrap().away = true),
+            ("poisson", |g| g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, 1)]),
+        ];
+        for (case, prepare) in cases {
+            for dx in [1, 8] {
+                let (mut g, _, _rx, now) = wolf_night(dx);
+                prepare(&mut g);
+                run(&mut g, now, 30);
+                assert_eq!(g.players[&1].hp, MAX_HP, "{case}, départ à {dx}");
+            }
+        }
+    }
+
+    #[test]
+    fn hunting_wolf_stays_out_of_the_light() {
+        // Torche entre le loup et alice, qui reste dans le noir (à 6 tuiles de la torche).
+        let (mut g, id, _rx, now) = wolf_night(10);
+        let o = g.players[&1].pos;
+        let torch = Pos::new(o.x + 6, o.y);
+        g.world.set_tile(torch, Tile::Torch);
+        // Loup dans le noir juste au nord de la lumière : il la contourne sans y entrer.
+        g.move_animal(id, Pos::new(o.x + 6, o.y - 6));
+        for i in 0..400 {
+            step(&mut g, now + Duration::from_millis(i * 50));
+            let p = g.animals()[&id].pos();
+            assert!(!g.is_lit(p), "loup éclairé en {p:?}");
+        }
+    }
+
+    #[test]
+    fn scared_wolf_runs_from_its_prey() {
+        let (mut g, id, _rx, now) = wolf_night(2);
+        g.animal_mut(id).scared_until = Some(now + SCARED_FOR);
+        run(&mut g, now, 3);
+        assert_eq!(g.players[&1].hp, MAX_HP);
+        assert!(wolf_dist(&g, id) > 6, "{}", wolf_dist(&g, id));
+    }
+
+    #[test]
+    fn two_wolves_bite_at_most_once_per_second() {
+        let (mut g, _, _rx, now) = wolf_night(1);
+        let o = g.players[&1].pos;
+        g.insert_animal(Species::Wolf, o.step(Dir::West), None, false, now).unwrap();
+        let (mut hp, mut last) = (MAX_HP, None::<Instant>);
+        for i in 0..80 {
+            let at = now + Duration::from_millis(i * 50);
+            step(&mut g, at);
+            let new = g.players[&1].hp;
+            if new != hp {
+                assert_eq!(hp - new, 2);
+                assert!(last.is_none_or(|t| at - t >= Duration::from_secs(1)));
+                (hp, last) = (new, Some(at));
+            }
+        }
+        assert!(hp <= MAX_HP - 4, "deux morsures au moins : {hp}");
+    }
+
+    #[test]
+    fn cow_at_night_does_not_hunt() {
+        let (mut g, id, _rx, now) = setup(Species::Cow, (3, 0));
+        g.set_hour(21);
+        run(&mut g, now, 30);
+        assert_eq!(g.players[&1].hp, MAX_HP);
+        assert!(g.animals().contains_key(&id));
     }
 }
