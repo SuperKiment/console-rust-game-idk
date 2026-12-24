@@ -149,9 +149,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
             if (target.x - pos.x).abs() + (target.y - pos.y).abs() <= 1 {
                 delay = BITE_DELAY_MS;
                 let label = game.animals()[&id].label();
-                if game.hurt(conn, ai.bite, now) {
-                    game.tell(conn, LogKind::Info, format!("{label} bites you!"));
-                }
+                game.hurt(conn, ai.bite, now, &[(conn, format!("{label} bites you!"))]);
                 None
             } else {
                 pos.dir_to(target).filter(|d| !game.is_lit(pos.step(*d)))
