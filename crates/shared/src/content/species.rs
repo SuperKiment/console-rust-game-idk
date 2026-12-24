@@ -24,6 +24,8 @@ pub struct Ai {
     pub bite: u8,
     /// La nuit, chasse les joueurs dans le noir à cette distance ou moins (animal sans maître ; 0 = jamais).
     pub hunt_radius: i32,
+    /// Apprivoisé, fait détaler les chasseurs proches.
+    pub guards: bool,
 }
 
 const AI: Ai = Ai {
@@ -37,6 +39,7 @@ const AI: Ai = Ai {
     grazes: false,
     bite: 0,
     hunt_radius: 0,
+    guards: false,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -68,7 +71,7 @@ content_table! {
         },
         Dog => SpeciesDef {
             name: "dog", glyph: glyph('d', 'd', "🐕"), fg: Rgb(205, 150, 90),
-            ai: Ai { step_ms: 300, idle: 0.3, curious_radius: 6, tameable: true, sound_chance: 0.02, ..AI },
+            ai: Ai { step_ms: 300, idle: 0.3, curious_radius: 6, tameable: true, sound_chance: 0.02, guards: true, ..AI },
             sounds: &["Woof!", "Arf arf!"],
             pet: &["The dog wags its tail.", "The dog licks your hand."],
             food: Item::Berry,

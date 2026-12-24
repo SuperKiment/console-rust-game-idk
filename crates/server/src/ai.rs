@@ -35,6 +35,8 @@ const BREED_RANGE: i32 = 3;
 /// Un chunk qui compte déjà autant d'animaux n'en accueille plus de nouveau-né.
 const MAX_ANIMALS_PER_CHUNK: usize = 8;
 
+/// Un gardien (`Ai::guards`) fait détaler les chasseurs sauvages à cette distance ou moins.
+const GUARD_RADIUS: i32 = 5;
 /// Délai entre une morsure et l'action suivante de l'animal, en millisecondes.
 const BITE_DELAY_MS: u32 = 1500;
 
@@ -181,6 +183,9 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
 
     let a = &game.animals()[&id];
     let (pos, label, wild) = (a.pos(), a.label(), a.tamed_by.is_none());
+    if ai.guards && owner.is_some() {
+        guard(game, pos, &label, now);
+    }
     if ai.grazes && wild && game.world.tile(pos) == Tile::Wheat {
         game.set_tile(pos, Tile::Sprout);
         game.schedule_regrow(pos, now);
@@ -198,6 +203,26 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     // ±25 % jitter so herds do not move in lockstep.
     let jitter = 0.75 + game.rng.below(51) as f32 / 100.0;
     game.animal_mut(id).next_step = now + Duration::from_millis((delay as f32 * jitter) as u64);
+}
+
+/// Le gardien `label`, en `pos`, effraie les chasseurs sauvages proches. Un chasseur déjà effrayé est
+/// ignoré : la durée de l'effroi (`SCARED_FOR`) sert de délai entre deux aboiements.
+fn guard(game: &mut Game, pos: Pos, label: &str, now: Instant) {
+    let near: Vec<(EntityId, &str)> = game
+        .animals()
+        .values()
+        .filter(|a| a.tamed_by.is_none() && a.species.def().ai.hunt_radius > 0)
+        .filter(|a| a.pos().dist(pos) <= GUARD_RADIUS && a.scared_until.is_none_or(|t| t <= now))
+        .map(|a| (a.id, a.species.def().name))
+        .collect();
+    let Some(&(_, name)) = near.first() else { return };
+    for (id, _) in near {
+        let a = game.animal_mut(id);
+        a.scared_until = Some(now + SCARED_FOR);
+        a.next_step = now;
+    }
+    game.effect(pos, Effect::Sound);
+    game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} barks at the {name}."));
 }
 
 /// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent, sans
@@ -966,5 +991,67 @@ mod tests {
         run(&mut g, now, 30);
         assert_eq!(g.players[&1].hp, MAX_HP);
         assert!(g.animals().contains_key(&id));
+    }
+
+    /// Chien d'alice (`owner`) à 1 tuile au sud d'elle, prié de rester ou non, loup à `dx` tuiles à l'est du chien, la nuit.
+    fn dog_and_wolf(
+        dx: i32,
+        owner: Option<&str>,
+        staying: bool,
+    ) -> (Game, EntityId, Receiver<ServerMsg>, Instant) {
+        let (mut g, dog, mut rx, now) = setup(Species::Dog, (0, 1));
+        g.set_hour(21);
+        let d = g.animal_mut(dog);
+        d.tamed_by = owner.map(str::to_string);
+        d.staying = staying;
+        let p = g.animals()[&dog].pos();
+        let wolf = g.insert_animal(Species::Wolf, Pos::new(p.x + dx, p.y), None, false, now).unwrap();
+        // Seul le chien agit au premier pas.
+        g.animal_mut(wolf).next_step = now + Duration::from_secs(60);
+        while rx.try_recv().is_ok() {}
+        (g, wolf, rx, now)
+    }
+
+    fn barks(rx: &mut Receiver<ServerMsg>) -> usize {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|m| matches!(m, ServerMsg::Log(l) if l.text == "The dog barks at the wolf."))
+            .count()
+    }
+
+    #[test]
+    fn tamed_dog_scares_wolves_within_five_tiles() {
+        // `staying` : le chien ne bouge pas, la distance est exacte.
+        for (case, dx, owner, scared) in [
+            ("à 5", 5, Some("alice"), true),
+            ("à 6", 6, Some("alice"), false),
+            ("maître hors ligne", 5, Some("bob"), false),
+            ("sauvage", 5, None, false),
+        ] {
+            let (mut g, wolf, mut rx, now) = dog_and_wolf(dx, owner, true);
+            step(&mut g, now);
+            assert_eq!(g.animals()[&wolf].scared_until, scared.then(|| now + SCARED_FOR), "{case}");
+            assert_eq!(barks(&mut rx), usize::from(scared), "{case}");
+        }
+    }
+
+    #[test]
+    fn following_dog_guards_and_barks_once_per_scare() {
+        let (mut g, wolf, mut rx, now) = dog_and_wolf(3, Some("alice"), false);
+        step(&mut g, now);
+        assert!(g.animals()[&wolf].scared_until.is_some());
+        // Loup enfermé à portée : un seul aboiement tant qu'il est effrayé, un autre ensuite.
+        surround(&mut g, wolf, Tile::Wall);
+        run(&mut g, now, 7);
+        assert_eq!(barks(&mut rx), 1);
+        run(&mut g, now + SCARED_FOR, 2);
+        assert_eq!(barks(&mut rx), 1);
+    }
+
+    #[test]
+    fn dog_protects_its_owner_from_a_wolf() {
+        let (mut g, wolf, _rx, now) = dog_and_wolf(4, Some("alice"), false);
+        g.animal_mut(wolf).next_step = now;
+        run(&mut g, now, 8);
+        assert_eq!(g.players[&1].hp, MAX_HP);
     }
 }
