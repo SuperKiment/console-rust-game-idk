@@ -20,6 +20,10 @@ pub struct Ai {
     pub swims: bool,
     /// Mange le blé mûr sur lequel il marche (animal sans maître).
     pub grazes: bool,
+    /// Points de vie retirés par une morsure (0 = ne mord pas).
+    pub bite: u8,
+    /// La nuit, chasse les joueurs dans le noir à cette distance ou moins (animal sans maître ; 0 = jamais).
+    pub hunt_radius: i32,
 }
 
 const AI: Ai = Ai {
@@ -31,6 +35,8 @@ const AI: Ai = Ai {
     sound_chance: 0.01,
     swims: false,
     grazes: false,
+    bite: 0,
+    hunt_radius: 0,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -142,7 +148,7 @@ content_table! {
         },
         Wolf => SpeciesDef {
             name: "wolf", glyph: glyph('w', 'w', "🐺"), fg: Rgb(150, 155, 165),
-            ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, ..AI },
+            ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, bite: 2, hunt_radius: 10, ..AI },
             sounds: &["Awooo!", "Grrr."],
             pet: &["The wolf sniffs your hand and growls softly.", "The wolf lets you touch its fur, watching you."],
             food: Item::Fish,
