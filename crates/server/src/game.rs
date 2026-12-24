@@ -88,9 +88,14 @@ pub fn unix_ms_now() -> u64 {
 pub const MAX_STACK: u16 = 999;
 /// Messages en attente par joueur hors ligne ; au-delà, le plus ancien est retiré.
 pub const MAX_MAIL: usize = 20;
-/// Recettes du feu de camp : (ingrédients, résultat). La première que le sac couvre est cuisinée.
-const RECIPES: &[(&[(Item, u16)], Item)] =
-    &[(&[(Item::Wheat, 2)], Item::Bread), (&[(Item::Fish, 1)], Item::GrilledFish)];
+/// Recettes du feu de camp : (ingrédients, résultat), du plat le plus riche au plus simple. `e` cuisine la
+/// première que le sac couvre, `/cook <plat>` en choisit une.
+const RECIPES: &[(&[(Item, u16)], Item)] = &[
+    (&[(Item::Wheat, 2), (Item::Milk, 1), (Item::Egg, 1)], Item::Cake),
+    (&[(Item::Wheat, 2)], Item::Bread),
+    (&[(Item::Fish, 1)], Item::GrilledFish),
+    (&[(Item::Egg, 1)], Item::FriedEgg),
+];
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
@@ -872,7 +877,7 @@ impl Game {
                 }
             }
         } else if self.world.tile(target) == Tile::Campfire {
-            self.cook(conn, target);
+            self.cook(conn, target, None);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
             // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
@@ -901,15 +906,26 @@ impl Game {
         }
     }
 
-    /// Cuisine au feu de camp en `fire` : première recette de `RECIPES` que le sac couvre.
-    fn cook(&mut self, conn: ConnId, fire: Pos) {
+    /// Cuisine au feu de camp en `fire` : la recette de `wanted`, ou à défaut la première de `RECIPES` que
+    /// le sac couvre.
+    pub(crate) fn cook(&mut self, conn: ConnId, fire: Pos, wanted: Option<Item>) {
+        let recipe = wanted.and_then(|w| RECIPES.iter().find(|r| r.1 == w));
+        if let (Some(dish), None) = (wanted, recipe) {
+            self.tell(conn, LogKind::Info, format!("You can't cook {}.", dish.def().name));
+            return;
+        }
+        let candidates = recipe.map_or(RECIPES, std::slice::from_ref);
         let Some(player) = self.players.get_mut(&conn) else { return };
         // Sur une copie du sac : rien n'est consommé si la pile du résultat est pleine.
-        let cooked = RECIPES.iter().find_map(|&(cost, dish)| {
+        let cooked = candidates.iter().find_map(|&(cost, dish)| {
             let mut bag = player.inventory.clone();
             remove_items(&mut bag, cost).then_some((bag, dish))
         });
         let Some((mut bag, dish)) = cooked else {
+            if let Some((cost, _)) = recipe {
+                self.tell(conn, LogKind::Info, format!("You need {}.", cost_text(cost)));
+                return;
+            }
             let list: Vec<String> = RECIPES
                 .iter()
                 .map(|&(cost, dish)| format!("{} ({})", cost_text(cost), dish.def().name))
@@ -1896,16 +1912,24 @@ pub(crate) mod tests {
     fn campfire_without_enough_ingredients_lists_the_recipes() {
         let (mut g, mut rx, _) = campfire_setup(vec![(Item::Wheat, 1)]);
         let msgs = cook(&mut g, &mut rx);
-        assert_eq!(log_texts(&msgs), ["Cook here: 2 wheat (bread), 1 fish (grilled-fish)."]);
+        assert_eq!(
+            log_texts(&msgs),
+            [
+                "Cook here: 2 wheat and 1 milk and 1 egg (cake), 2 wheat (bread), 1 fish (grilled-fish), 1 egg (fried-egg)."
+            ]
+        );
         assert_eq!(g.players[&1].inventory, vec![(Item::Wheat, 1)]);
     }
 
     #[test]
     fn campfire_follows_recipe_order() {
-        let (mut g, mut rx, _) = campfire_setup(vec![(Item::Fish, 1), (Item::Wheat, 2)]);
-        assert_eq!(log_texts(&cook(&mut g, &mut rx)), ["You cook 1 bread."]);
-        assert_eq!(log_texts(&cook(&mut g, &mut rx)), ["You cook 1 grilled-fish."]);
-        assert_eq!(g.players[&1].inventory, vec![(Item::Bread, 1), (Item::GrilledFish, 1)]);
+        let bag = vec![(Item::Egg, 2), (Item::Fish, 1), (Item::Wheat, 4), (Item::Milk, 1)];
+        let (mut g, mut rx, _) = campfire_setup(bag);
+        for dish in ["cake", "bread", "grilled-fish", "fried-egg"] {
+            assert_eq!(log_texts(&cook(&mut g, &mut rx)), [format!("You cook 1 {dish}.")]);
+        }
+        let dishes = [Item::Cake, Item::Bread, Item::GrilledFish, Item::FriedEgg];
+        assert_eq!(g.players[&1].inventory, dishes.map(|d| (d, 1)));
     }
 
     #[test]

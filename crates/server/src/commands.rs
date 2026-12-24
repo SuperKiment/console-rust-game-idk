@@ -53,6 +53,7 @@ pub const COMMANDS: &[Command] = &[
         help: "throw an item ahead, f throws it again",
         run: throw,
     },
+    Command { name: "cook", usage: "cook <dish>", help: "cook a dish at the campfire you face", run: cook },
     Command { name: "eat", usage: "eat [item]", help: "eat to recover health", run: eat },
     Command {
         name: "give",
@@ -600,6 +601,18 @@ fn throw(game: &mut Game, conn: ConnId, args: &str) {
     p.throw_item = item;
     let facing = p.facing;
     game.throw(conn, facing, Instant::now());
+}
+
+/// `/cook <plat>` : cuisine ce plat au feu de camp regardé (touche `e` : première recette possible).
+fn cook(game: &mut Game, conn: ConnId, args: &str) {
+    let mut words = args.split_whitespace();
+    let (Some(word), None) = (words.next(), words.next()) else { return usage(game, conn, "cook") };
+    let Some(dish) = parse_item(game, conn, word) else { return };
+    let Some(fire) = game.players.get(&conn).map(|p| p.pos.step(p.facing)) else { return };
+    if game.world.tile(fire) != Tile::Campfire {
+        return game.tell(conn, LogKind::Info, "Face a campfire to cook.");
+    }
+    game.cook(conn, fire, Some(dish));
 }
 
 /// `/eat [objet]` : sans argument, l'aliment du sac qui rend le plus de PV.
@@ -1462,6 +1475,39 @@ mod tests {
         }
         assert_eq!(g.players[&1].throw_item, Item::Stone);
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
+    }
+
+    #[test]
+    fn cook_makes_the_chosen_dish_only() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Wheat, 2), (Item::Milk, 1), (Item::Egg, 1)];
+        let fire = p.pos.step(p.facing);
+        g.world.set_tile(fire, Tile::Campfire);
+        run(&mut g, 1, "cook BREAD");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You cook 1 bread.");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Milk, 1), (Item::Egg, 1), (Item::Bread, 1)]);
+    }
+
+    #[test]
+    fn cook_refused_consumes_nothing() {
+        let (mut g, mut rxs) = setup();
+        let bag = vec![(Item::Wheat, 2), (Item::Egg, 1), (Item::Fish, 1)];
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = bag.clone();
+        let faced = p.pos.step(p.facing);
+        for (tile, line, expected) in [
+            (Tile::Campfire, "cook cake", "You need 2 wheat and 1 milk and 1 egg."),
+            (Tile::Campfire, "cook wheat", "You can't cook wheat."),
+            (Tile::Campfire, "cook zzz", "Unknown item zzz."),
+            (Tile::Campfire, "cook", "Usage: /cook <dish>"),
+            (Tile::Grass, "cook bread", "Face a campfire to cook."),
+        ] {
+            g.world.set_tile(faced, tile);
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+            assert_eq!(g.players[&1].inventory, bag, "{line}");
+        }
     }
 
     #[test]
