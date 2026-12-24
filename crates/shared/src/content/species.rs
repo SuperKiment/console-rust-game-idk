@@ -42,6 +42,16 @@ const AI: Ai = Ai {
     guards: false,
 };
 
+/// Ce qu'un animal donne avec `x` face à lui, puis de nouveau après un délai côté serveur.
+#[derive(Debug, Clone, Copy)]
+pub struct Shear {
+    pub item: Item,
+    /// Action réussie, à la suite de « You ».
+    pub done: &'static str,
+    /// Message pendant le délai.
+    pub wait: &'static str,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct SpeciesDef {
     pub name: &'static str,
@@ -54,8 +64,8 @@ pub struct SpeciesDef {
     pub pet: &'static [&'static str],
     /// Objet qui le nourrit (interact avec l'objet dans le sac).
     pub food: Item,
-    /// Objet donné quand on le tond (`x` face à lui, délai côté serveur). `None` : rien à tondre.
-    pub shear: Option<Item>,
+    /// Ce qu'il donne avec `x` (tonte, traite, œuf). `None` : rien.
+    pub shear: Option<Shear>,
 }
 
 content_table! {
@@ -67,7 +77,11 @@ content_table! {
             sounds: &["Moo.", "Mooo!"],
             pet: &["The cow looks at you, chewing slowly.", "The cow lets out a happy moo."],
             food: Item::Flower,
-            shear: None,
+            shear: Some(Shear {
+                item: Item::Milk,
+                done: "milk the cow",
+                wait: "The cow has no milk yet.",
+            }),
         },
         Dog => SpeciesDef {
             name: "dog", glyph: glyph('d', 'd', "🐕"), fg: Rgb(205, 150, 90),
@@ -83,7 +97,11 @@ content_table! {
             sounds: &["Baa.", "Baaa!"],
             pet: &["The sheep's wool is soft and warm.", "The sheep bleats contentedly."],
             food: Item::Flower,
-            shear: Some(Item::Fiber),
+            shear: Some(Shear {
+                item: Item::Fiber,
+                done: "shear the sheep",
+                wait: "The sheep's wool has not grown back yet.",
+            }),
         },
         Chicken => SpeciesDef {
             name: "chicken", glyph: glyph('c', 'c', "🐔"), fg: Rgb(250, 230, 160),
@@ -91,7 +109,11 @@ content_table! {
             sounds: &["Cluck.", "Bok bok!"],
             pet: &["The chicken pecks at your fingers.", "The chicken flaps away indignantly."],
             food: Item::Berry,
-            shear: None,
+            shear: Some(Shear {
+                item: Item::Egg,
+                done: "take an egg from the chicken",
+                wait: "The chicken has no egg yet.",
+            }),
         },
         Rabbit => SpeciesDef {
             name: "rabbit", glyph: glyph('r', 'r', "🐇"), fg: Rgb(200, 180, 160),
@@ -190,15 +212,16 @@ mod tests {
     }
 
     #[test]
-    fn only_sheep_can_be_sheared_and_its_item_exists() {
+    fn only_farm_animals_give_an_item_with_x() {
+        use crate::content::Item;
         for (species, def) in Species::ALL.iter().map(|s| (*s, s.def())) {
-            assert_eq!(def.shear.is_some(), species == Species::Sheep, "{}", def.name);
-            if let Some(item) = def.shear {
-                assert!(
-                    crate::content::ITEMS.iter().any(|i| i.name == item.def().name),
-                    "objet inconnu : {item:?}"
-                );
-            }
+            let item = match species {
+                Species::Sheep => Some(Item::Fiber),
+                Species::Cow => Some(Item::Milk),
+                Species::Chicken => Some(Item::Egg),
+                _ => None,
+            };
+            assert_eq!(def.shear.map(|s| s.item), item, "{}", def.name);
         }
     }
 
