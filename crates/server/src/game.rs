@@ -902,19 +902,23 @@ impl Game {
             self.tell(conn, LogKind::Info, "You can't build that.");
             return;
         }
-        // Le pont se pose uniquement sur l'eau peu profonde, la pousse sur l'herbe ou la terre ; le reste,
-        // sur un terrain praticable.
+        // Le pont se pose uniquement sur l'eau peu profonde, la pousse sur l'herbe, la terre ou le sable
+        // irrigué ; le reste, sur un terrain praticable.
         let ground = self.world.tile(target);
         let bad_ground = match tile {
             Tile::Bridge => ground != Tile::Water,
-            Tile::Sprout => !matches!(ground, Tile::Grass | Tile::TallGrass | Tile::Dirt),
+            Tile::Sprout => match ground {
+                Tile::Grass | Tile::TallGrass | Tile::Dirt => false,
+                Tile::Sand => !self.near_water(target),
+                _ => true,
+            },
             _ => !ground.def().walkable,
         };
         let blocked =
             bad_ground || self.animal_at(target).is_some() || self.players.values().any(|p| p.pos == target);
         if blocked {
             let text = if bad_ground && tile == Tile::Sprout {
-                "Seeds need grass or dirt."
+                "Seeds need grass, dirt or sand near water."
             } else {
                 "You can't build there."
             };
@@ -2747,7 +2751,7 @@ pub(crate) mod tests {
         for ground in [Tile::Sand, Tile::Planks, Tile::Water] {
             let (bag, tile, msgs) = build_over(ground, seed.clone(), Tile::Sprout);
             assert_eq!((bag, tile), (seed.clone(), ground), "{ground:?}");
-            assert!(has_log(&msgs, "Seeds need grass or dirt."), "{ground:?} {msgs:?}");
+            assert!(has_log(&msgs, "Seeds need grass, dirt or sand near water."), "{ground:?} {msgs:?}");
         }
         for ground in [Tile::Grass, Tile::Dirt] {
             let (bag, tile, _) = build_over(ground, seed.clone(), Tile::Sprout);
@@ -2771,6 +2775,34 @@ pub(crate) mod tests {
         g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Sprout)), now);
         assert_eq!(g.players[&1].inventory, vec![(Item::Seed, 1)]);
         assert!(has_log(&drain(&mut rx), "You can't build there."));
+    }
+
+    #[test]
+    fn sprout_on_sand_needs_water_within_three_tiles() {
+        for (dx, planted) in [(3, true), (4, false)] {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            let mut rx = join_rx(&mut g, 1, "alice", now);
+            g.clear_animals();
+            g.players.get_mut(&1).unwrap().inventory = vec![(Item::Seed, 1)];
+            let o = grass_field(&mut g);
+            let target = Pos::new(o.x + 1, o.y);
+            g.world.set_tile(target, Tile::Sand);
+            g.world.set_tile(Pos::new(target.x + dx, target.y), Tile::Water);
+            drain(&mut rx);
+            g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Sprout)), now);
+            if !planted {
+                assert_eq!(g.world.tile(target), Tile::Sand);
+                assert_eq!(g.players[&1].inventory, vec![(Item::Seed, 1)], "graine gardée");
+                assert!(has_log(&drain(&mut rx), "Seeds need grass, dirt or sand near water."));
+                continue;
+            }
+            assert!(!g.players[&1].inventory.iter().any(|&(i, _)| i == Item::Seed));
+            g.tick(now + Duration::from_secs(299));
+            assert_eq!(g.world.tile(target), Tile::Sprout);
+            g.tick(now + Duration::from_secs(300));
+            assert_eq!(g.world.tile(target), Tile::Wheat);
+        }
     }
 
     /// Alice sème à l'est d'elle, avec `water` (tuile, décalage depuis la pousse) : la pousse ne doit pas
