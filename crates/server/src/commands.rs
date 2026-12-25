@@ -166,18 +166,27 @@ fn console_kick(game: &mut Game, name: &str) {
     game.leave(conn);
 }
 
+/// Quantité de `/give` : un mot fait de chiffres qui déborde `i64` est saturé ; `None` si ce n'est pas un nombre.
+fn parse_give_count(word: &str) -> Option<i64> {
+    word.parse().ok().or_else(|| {
+        let digits = word.strip_prefix('-').unwrap_or(word);
+        let number = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+        number.then_some(if digits.len() < word.len() { i64::MIN } else { i64::MAX })
+    })
+}
+
 /// `/give <nom> <objet> [n]` : analyse depuis la droite (le nom peut contenir des espaces).
 fn console_give(game: &mut Game, args: &str) {
     const USAGE: &str = "usage: /give <name> <item> [n]";
     let (rest, last) = args.rsplit_once(char::is_whitespace).unwrap_or(("", args));
     // `n` lu en i64 (0 et négatifs reconnus comme nombres) puis ramené à u32 : « pile pleine » refuse proprement un grand n.
-    let (rest, word, n) = match last.parse::<i64>() {
-        Ok(n) if n >= 1 => match rest.trim_end().rsplit_once(char::is_whitespace) {
+    let (rest, word, n) = match parse_give_count(last) {
+        Some(n) if n >= 1 => match rest.trim_end().rsplit_once(char::is_whitespace) {
             Some((name, word)) => (name, word, u32::try_from(n).unwrap_or(u32::MAX)),
             None => return tracing::warn!("{USAGE}"),
         },
-        Ok(_) => return tracing::warn!("n must be at least 1"),
-        Err(_) => (rest, last, 1),
+        Some(_) => return tracing::warn!("n must be at least 1"),
+        None => (rest, last, 1),
     };
     let name = rest.trim();
     if name.is_empty() || word.is_empty() {
@@ -201,6 +210,9 @@ fn console_give(game: &mut Game, args: &str) {
     tracing::info!("gave {n} {item_name} to {player_name}");
 }
 
+/// Valeur absolue maximale des coordonnées de `/tp` (au-delà, les calculs de distance débordent).
+const MAX_COORD: i32 = 1_000_000;
+
 /// `/tp <nom> <x> <y>` : téléporte un joueur en ligne (analyse depuis la droite, le nom peut contenir des espaces).
 fn console_tp(game: &mut Game, args: &str) {
     const USAGE: &str = "usage: /tp <name> <x> <y>";
@@ -209,6 +221,9 @@ fn console_tp(game: &mut Game, args: &str) {
         return tracing::warn!("{USAGE}");
     };
     let (Ok(x), Ok(y)) = (x.parse::<i32>(), y.parse::<i32>()) else { return tracing::warn!("{USAGE}") };
+    if x.unsigned_abs().max(y.unsigned_abs()) > MAX_COORD.unsigned_abs() {
+        return tracing::warn!("x and y must be between -{MAX_COORD} and {MAX_COORD}");
+    }
     let name = name.trim();
     if name.is_empty() {
         return tracing::warn!("{USAGE}");
@@ -817,6 +832,8 @@ mod tests {
             "give dave wood 1",
             "give alice wood 2",
             "give alice wood 99999999999",
+            "give alice wood 99999999999999999999",
+            "give alice wood -99999999999999999999",
             "give alice wood 0",
             "give alice wood -5",
             "give alice",
@@ -858,6 +875,41 @@ mod tests {
         assert_eq!(g.players[&1].pos, before);
         for rx in &mut rxs {
             assert!(drain(rx).is_empty());
+        }
+    }
+
+    #[test]
+    fn console_tp_accepts_coordinates_at_the_limit() {
+        let (mut g, _rxs) = setup();
+        for (x, y) in [(1_000_000, 1_000_000), (-1_000_000, -1_000_000)] {
+            g.world.set_tile(Pos::new(x, y), Tile::Grass);
+            console(&mut g, &format!("tp alice {x} {y}"));
+            assert_eq!(g.players[&1].pos, Pos::new(x, y));
+        }
+    }
+
+    #[test]
+    fn console_tp_refuses_out_of_range_coordinates() {
+        let (mut g, mut rxs) = setup();
+        let before = g.players[&1].pos;
+        for n in [1_000_001, -1_000_001, i32::MAX, i32::MIN] {
+            // Cibles libres : seul le contrôle de borne peut refuser.
+            g.world.set_tile(Pos::new(n, 0), Tile::Grass);
+            g.world.set_tile(Pos::new(0, n), Tile::Grass);
+            console(&mut g, &format!("tp alice {n} 0"));
+            console(&mut g, &format!("tp alice 0 {n}"));
+            assert_eq!(g.players[&1].pos, before, "{n}");
+        }
+        assert!(drain(&mut rxs[0]).is_empty());
+    }
+
+    #[test]
+    fn give_count_saturates_beyond_i64() {
+        assert_eq!(parse_give_count("99999999999999999999"), Some(i64::MAX));
+        assert_eq!(parse_give_count("-99999999999999999999"), Some(i64::MIN));
+        assert_eq!(parse_give_count("-5"), Some(-5));
+        for word in ["wood", "-", "", "9a"] {
+            assert_eq!(parse_give_count(word), None, "{word}");
         }
     }
 
