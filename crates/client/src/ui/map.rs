@@ -23,7 +23,7 @@ pub struct MapStyle<'a> {
     pub particles: bool,
 }
 
-/// Rayon (en tuiles, `Pos::dist`) autour du joueur où la nuit n'assombrit pas la carte.
+/// Rayon (en tuiles, `Pos::dist`) autour du joueur où la nuit n'assombrit pas la carte, sans lumière portée.
 const LIGHT_RADIUS: i32 = 6;
 /// Luminosité de la carte en pleine nuit (19:00 à 05:00).
 const NIGHT_LIGHT: f32 = 0.35;
@@ -87,12 +87,16 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
         }
     }
 
+    // Rayon éclairé autour du joueur, élargi par une lumière portée.
+    let own_light =
+        state.inventory.iter().map(|(i, _)| i32::from(i.def().light)).fold(LIGHT_RADIUS, i32::max);
+
     for row in 0..area.height {
         for col in 0..area.width / tw {
             let p = Pos::new(o.x + col as i32, o.y + row as i32);
             let (x, y) = (area.x + col * tw, area.y + row);
             let light = match phase {
-                Some(ph) if !is_lit(p, center, &sources) => daylight(ph),
+                Some(ph) if !is_lit(p, center, own_light, &sources) => daylight(ph),
                 _ => 1.0,
             };
             let paint = |c: Rgb| paint_base(shade(c, light));
@@ -161,9 +165,9 @@ pub fn render(buf: &mut Buffer, area: Rect, state: &GameState, s: &MapStyle, now
     }
 }
 
-/// Case éclairée la nuit : près du joueur ou d'une source lumineuse `(position, rayon)`.
-fn is_lit(p: Pos, center: Pos, sources: &[(Pos, i32)]) -> bool {
-    p.dist(center) <= LIGHT_RADIUS || sources.iter().any(|&(s, r)| p.dist(s) <= r)
+/// Case éclairée la nuit : à `radius` ou moins du joueur, ou près d'une source lumineuse `(position, rayon)`.
+fn is_lit(p: Pos, center: Pos, radius: i32, sources: &[(Pos, i32)]) -> bool {
+    p.dist(center) <= radius || sources.iter().any(|&(s, r)| p.dist(s) <= r)
 }
 
 /// Luminosité de la carte selon la phase du jour (0 = minuit) : 1,0 de 07:00 à 17:00,
@@ -220,7 +224,11 @@ fn neighbour_mask(state: &GameState, p: Pos, tiles: &[Tile]) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use idk_shared::content::Item;
+    use idk_shared::protocol::ServerMsg;
+
     use super::*;
+    use crate::ui::theme::NORMAL;
 
     fn approx(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
@@ -245,11 +253,40 @@ mod tests {
     fn torch_lights_nearby_cells_at_night() {
         let player = Pos::new(0, 0);
         let torch = [(Pos::new(100, 0), 5)];
-        assert!(is_lit(Pos::new(103, 0), player, &torch));
-        assert!(is_lit(Pos::new(105, 5), player, &torch));
-        assert!(!is_lit(Pos::new(110, 0), player, &torch));
-        assert!(is_lit(Pos::new(6, 0), player, &torch));
-        assert!(!is_lit(Pos::new(7, 0), player, &[]));
+        assert!(is_lit(Pos::new(103, 0), player, LIGHT_RADIUS, &torch));
+        assert!(is_lit(Pos::new(105, 5), player, LIGHT_RADIUS, &torch));
+        assert!(!is_lit(Pos::new(110, 0), player, LIGHT_RADIUS, &torch));
+        assert!(is_lit(Pos::new(6, 0), player, LIGHT_RADIUS, &torch));
+        assert!(!is_lit(Pos::new(7, 0), player, LIGHT_RADIUS, &[]));
+    }
+
+    #[test]
+    fn carried_lantern_widens_the_lit_radius() {
+        let now = Instant::now();
+        let mut state = GameState::default();
+        state.apply(ServerMsg::Welcome { id: 1, name: "bob".into(), seed: 0 }, now);
+        let look = Look::Player { name: "bob".into(), color: 0 };
+        let me = EntityView { id: 1, pos: Pos::new(0, 0), facing: Dir::South, look };
+        state.apply(ServerMsg::Entities(vec![me]), now);
+        state.apply(ServerMsg::Time { day_ms: 0, day_len_ms: 1000 }, now);
+        let style = MapStyle {
+            glyphs: GlyphSet::Ascii,
+            colors: ColorDepth::Truecolor,
+            theme: &NORMAL,
+            particles: true,
+        };
+        // Fond de la case à `dx` tuiles à l'est du joueur, au centre d'une ligne de 41 cases.
+        let bg = |state: &GameState, dx: u16| {
+            let area = Rect::new(0, 0, 41, 1);
+            let mut buf = Buffer::empty(area);
+            render(&mut buf, area, state, &style, now);
+            buf[(20 + dx, 0)].bg
+        };
+        let dark = bg(&state, 10);
+        assert_ne!(bg(&state, 6), dark);
+        state.apply(ServerMsg::Inventory(vec![(Item::Wood, 1), (Item::Lantern, 1)]), now);
+        assert_ne!(bg(&state, 10), dark);
+        assert_eq!(bg(&state, 11), dark);
     }
 
     #[test]

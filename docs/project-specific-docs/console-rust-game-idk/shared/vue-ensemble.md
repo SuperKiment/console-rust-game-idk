@@ -20,7 +20,7 @@ Ne dépend d'aucun autre crate du workspace. Utilisé par `idk-server` et `idk-c
 
 ## Place dans l'ensemble
 
-Source de vérité du contenu (une ligne de table = variante + définition) et du format réseau. Le serveur lit les champs de gameplay (`walkable`, `breaks_into`, `drops`, `tool`, `tool_bonus`, `bonus`, `cost`, `toggles_to`, `regrow`, `light`, `Ai`, `spawns`, `BiomeDef.prowler`, `SpeciesDef.food`, `SpeciesDef.shear`, `ItemDef.damage`, `ItemDef.heal`, `ItemDef.armor`), le client les champs d'affichage (`glyph`, `fg`, `bg`, `light`, `connects`, `BiomeDef.precip`) et `cost` (panneau `you`).
+Source de vérité du contenu (une ligne de table = variante + définition) et du format réseau. Le serveur lit les champs de gameplay (`walkable`, `breaks_into`, `drops`, `tool`, `tool_bonus`, `bonus`, `cost`, `toggles_to`, `regrow`, `light`, `Ai`, `spawns`, `BiomeDef.prowler`, `SpeciesDef.food`, `SpeciesDef.shear`, `ItemDef.damage`, `ItemDef.heal`, `ItemDef.armor`, `ItemDef.light`), le client les champs d'affichage (`glyph`, `fg`, `bg`, `light`, `connects`, `BiomeDef.precip`, `ItemDef.light` pour le rayon autour du joueur) et `cost` (panneau `you`).
 
 ## Tests
 
