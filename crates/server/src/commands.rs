@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
@@ -8,7 +8,10 @@ use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
 use idk_shared::protocol::{LogKind, MAX_HP, ServerMsg};
 
-use crate::game::{ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, clean_chat, remove_items, unix_now};
+use crate::game::{
+    CAMPFIRE, ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, Station, WORKBENCH, clean_chat, remove_items,
+    unix_now,
+};
 
 pub struct Command {
     pub name: &'static str,
@@ -54,6 +57,12 @@ pub const COMMANDS: &[Command] = &[
         run: throw,
     },
     Command { name: "cook", usage: "cook <dish>", help: "cook a dish at the campfire you face", run: cook },
+    Command {
+        name: "craft",
+        usage: "craft <item>",
+        help: "craft a tool at the workbench you face",
+        run: craft,
+    },
     Command { name: "eat", usage: "eat [item]", help: "eat to recover health", run: eat },
     Command {
         name: "give",
@@ -620,14 +629,24 @@ fn throw(game: &mut Game, conn: ConnId, args: &str) {
 
 /// `/cook <plat>` : cuisine ce plat au feu de camp regardé (touche `e` : première recette possible).
 fn cook(game: &mut Game, conn: ConnId, args: &str) {
+    make_at(game, conn, args, &CAMPFIRE);
+}
+
+/// `/craft <objet>` : fabrique cet objet à l'établi regardé.
+fn craft(game: &mut Game, conn: ConnId, args: &str) {
+    make_at(game, conn, args, &WORKBENCH);
+}
+
+fn make_at(game: &mut Game, conn: ConnId, args: &str, station: &Station) {
     let mut words = args.split_whitespace();
-    let (Some(word), None) = (words.next(), words.next()) else { return usage(game, conn, "cook") };
-    let Some(dish) = parse_item(game, conn, word) else { return };
-    let Some(fire) = game.players.get(&conn).map(|p| p.pos.step(p.facing)) else { return };
-    if game.world.tile(fire) != Tile::Campfire {
-        return game.tell(conn, LogKind::Info, "Face a campfire to cook.");
+    let (Some(word), None) = (words.next(), words.next()) else { return usage(game, conn, station.verb) };
+    let Some(item) = parse_item(game, conn, word) else { return };
+    let Some(at) = game.players.get(&conn).map(|p| p.pos.step(p.facing)) else { return };
+    if game.world.tile(at) != station.tile {
+        let text = format!("Face a {} to {}.", station.tile.def().name, station.verb);
+        return game.tell(conn, LogKind::Info, text);
     }
-    game.cook(conn, fire, Some(dish));
+    game.make(conn, station, at, Some(item));
 }
 
 /// `/eat [objet]` : sans argument, l'aliment du sac qui rend le plus de PV.
@@ -1554,6 +1573,43 @@ mod tests {
             (Tile::Campfire, "cook zzz", "Unknown item zzz."),
             (Tile::Campfire, "cook", "Usage: /cook <dish>"),
             (Tile::Grass, "cook bread", "Face a campfire to cook."),
+        ] {
+            g.world.set_tile(faced, tile);
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+            assert_eq!(g.players[&1].inventory, bag, "{line}");
+        }
+    }
+
+    #[test]
+    fn craft_makes_the_chosen_tool() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Wood, 5), (Item::Stone, 6)];
+        let bench = p.pos.step(p.facing);
+        g.world.set_tile(bench, Tile::Workbench);
+        for (line, expected) in [("craft AXE", "You craft 1 axe."), ("craft pickaxe", "You craft 1 pickaxe.")]
+        {
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+        }
+        assert_eq!(g.players[&1].inventory, vec![(Item::Axe, 1), (Item::Pickaxe, 1)]);
+    }
+
+    #[test]
+    fn craft_refused_consumes_nothing() {
+        let (mut g, mut rxs) = setup();
+        let bag = vec![(Item::Wood, 1), (Item::Stone, 3), (Item::Wheat, 2)];
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = bag.clone();
+        let faced = p.pos.step(p.facing);
+        for (tile, line, expected) in [
+            (Tile::Workbench, "craft axe", "You need 2 wood and 3 stone."),
+            (Tile::Workbench, "craft bread", "You can't craft bread."),
+            (Tile::Workbench, "craft zzz", "Unknown item zzz."),
+            (Tile::Workbench, "craft", "Usage: /craft <item>"),
+            (Tile::Campfire, "craft axe", "Face a workbench to craft."),
+            (Tile::Workbench, "cook bread", "Face a campfire to cook."),
         ] {
             g.world.set_tile(faced, tile);
             run(&mut g, 1, line);

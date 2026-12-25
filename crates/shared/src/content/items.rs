@@ -29,6 +29,8 @@ content_table! {
         Egg => ItemDef { name: "egg", glyph: glyph('0', '⬯', "🥚"), fg: Rgb(245, 225, 190), damage: 0, heal: 1 },
         FriedEgg => ItemDef { name: "fried-egg", glyph: glyph('9', '◉', "🍳"), fg: Rgb(250, 215, 90), damage: 0, heal: 3 },
         Cake => ItemDef { name: "cake", glyph: glyph('&', '▣', "🍰"), fg: Rgb(245, 200, 210), damage: 0, heal: 10 },
+        Axe => ItemDef { name: "axe", glyph: glyph('7', '¬', "🪓"), fg: Rgb(180, 180, 190), damage: 0, heal: 0 },
+        Pickaxe => ItemDef { name: "pickaxe", glyph: glyph('^', '⊤', "⊤ "), fg: Rgb(150, 160, 175), damage: 0, heal: 0 },
     }
 }
 

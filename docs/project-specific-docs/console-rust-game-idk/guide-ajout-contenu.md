@@ -2,8 +2,8 @@
 | Lignes | Section |
 |---|---|
 | 22-28 | Glyphes |
-| 29-46 | Exemples |
-| 47-49 | Tests de non-régression |
+| 29-48 | Exemples |
+| 49-51 | Tests de non-régression |
 # Ajouter du contenu (tuiles, biomes, animaux, effets, objets)
 
 Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, via la macro `content_table!` (`content/mod.rs`). Une ligne de table génère à la fois la variante d'enum (identifiant réseau et de sauvegarde) et sa définition : impossible de les désynchroniser.
@@ -34,7 +34,9 @@ Nouveau biome : une ligne dans `BIOMES`. Les biomes terrestres partagent la band
 
 Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur, `damage`, `heal`), à la fin de la table. `damage` : PV retirés au joueur touché par un lancer (`Game::throw`) ; 0 = inoffensif, l'objet va alors dans son sac (`Stone` 2, `Wood` 1, les autres 0 ; testé par `only_stone_and_wood_hurt_when_thrown`, à compléter si le nouvel objet blesse). `heal` : PV rendus quand on le mange ; 0 = pas comestible (`Berry`, `Mushroom`, `Fish`, `Egg` 1, `Milk` 2, `FriedEgg` 3, `GrilledFish` 4, `Bread` 5, `Cake` 10, les autres 0 ; testé par `food_heals_and_the_rest_does_not`, à compléter si le nouvel objet se mange ; `/eat` rend ces PV). Pour qu'une tuile le donne quand on la casse, mettre `drops: Some(Item::X)` sur sa ligne de `TILES` : elle doit aussi avoir `breaks_into: Some(_)` (test `dropping_tiles_are_breakable`). Le serveur donne l'objet au joueur qui casse la tuile (`Game::break_tile`, `add_item`) et lui envoie son inventaire (`ServerMsg::Inventory`).
 
-Recette de cuisine : une ligne `(ingrédients, résultat)` dans `RECIPES` (`crates/server/src/game.rs`). Au feu de camp, `Game::cook` prend la première recette de la table que le sac couvre : l'ordre des lignes fait la priorité, du plat le plus riche au plus simple (sinon le plus simple prend toujours ses ingrédients). `/cook <plat>` choisit une recette précise.
+Recette de cuisine : une ligne `(ingrédients, résultat)` dans `RECIPES` (`crates/server/src/game.rs`). Au feu de camp, `Game::make` prend la première recette de la table que le sac couvre : l'ordre des lignes fait la priorité, du plat le plus riche au plus simple (sinon le plus simple prend toujours ses ingrédients). `/cook <plat>` choisit une recette précise.
+
+Recette d'établi : une ligne dans `CRAFTS` (même fichier, même forme que `RECIPES`). `/craft <objet>` la fabrique ; `e` face à l'établi affiche seulement la liste. Une nouvelle station de fabrication est une constante `Station` (tuile, verbe, en-tête, table) comme `CAMPFIRE` et `WORKBENCH`.
 
 Objet en plus : `bonus: Some((Item::X, n))` donne `X` en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n (1 = toujours) ; la tuile doit avoir `breaks_into: Some(_)` et n >= 1 (test `bonus_tiles_are_breakable_with_valid_odds`). `TallGrass` donne ainsi une graine 1 fois sur 3, `Wheat` toujours une. Le serveur le tire dans `break_tile` (`Game.rng`) ; `build` ne le donne pas.
 

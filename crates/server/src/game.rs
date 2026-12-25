@@ -96,6 +96,26 @@ const RECIPES: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Fish, 1)], Item::GrilledFish),
     (&[(Item::Egg, 1)], Item::FriedEgg),
 ];
+/// Recettes de l'établi, même forme que `RECIPES` ; `/craft <objet>` en choisit une.
+const CRAFTS: &[(&[(Item, u16)], Item)] = &[
+    (&[(Item::Wood, 2), (Item::Stone, 3)], Item::Axe),
+    (&[(Item::Wood, 3), (Item::Stone, 3)], Item::Pickaxe),
+];
+
+/// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
+pub(crate) struct Station {
+    pub(crate) tile: Tile,
+    /// Verbe des messages, aussi le nom de la commande de chat.
+    pub(crate) verb: &'static str,
+    /// Début de la liste des recettes.
+    header: &'static str,
+    recipes: &'static [(&'static [(Item, u16)], Item)],
+}
+
+pub(crate) const CAMPFIRE: Station =
+    Station { tile: Tile::Campfire, verb: "cook", header: "Cook here", recipes: RECIPES };
+pub(crate) const WORKBENCH: Station =
+    Station { tile: Tile::Workbench, verb: "craft", header: "Craft here", recipes: CRAFTS };
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
@@ -876,8 +896,11 @@ impl Game {
                     self.broadcast_log(LogKind::System, format!("{name} goes to bed ({n}/{total} asleep)."));
                 }
             }
-        } else if self.world.tile(target) == Tile::Campfire {
-            self.cook(conn, target, None);
+        } else if self.world.tile(target) == CAMPFIRE.tile {
+            self.make(conn, &CAMPFIRE, target, None);
+        } else if self.world.tile(target) == WORKBENCH.tile {
+            // Jamais de fabrication avec `e` : rien n'est consommé par erreur.
+            self.list_recipes(conn, &WORKBENCH);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
             // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
@@ -906,41 +929,47 @@ impl Game {
         }
     }
 
-    /// Cuisine au feu de camp en `fire` : la recette de `wanted`, ou à défaut la première de `RECIPES` que
-    /// le sac couvre.
-    pub(crate) fn cook(&mut self, conn: ConnId, fire: Pos, wanted: Option<Item>) {
-        let recipe = wanted.and_then(|w| RECIPES.iter().find(|r| r.1 == w));
-        if let (Some(dish), None) = (wanted, recipe) {
-            self.tell(conn, LogKind::Info, format!("You can't cook {}.", dish.def().name));
+    /// Fabrique à la `station` en `at` : la recette de `wanted`, ou à défaut la première de la table que le
+    /// sac couvre.
+    pub(crate) fn make(&mut self, conn: ConnId, station: &Station, at: Pos, wanted: Option<Item>) {
+        let verb = station.verb;
+        let recipe = wanted.and_then(|w| station.recipes.iter().find(|r| r.1 == w));
+        if let (Some(item), None) = (wanted, recipe) {
+            self.tell(conn, LogKind::Info, format!("You can't {verb} {}.", item.def().name));
             return;
         }
-        let candidates = recipe.map_or(RECIPES, std::slice::from_ref);
+        let candidates = recipe.map_or(station.recipes, std::slice::from_ref);
         let Some(player) = self.players.get_mut(&conn) else { return };
         // Sur une copie du sac : rien n'est consommé si la pile du résultat est pleine.
-        let cooked = candidates.iter().find_map(|&(cost, dish)| {
+        let made = candidates.iter().find_map(|&(cost, item)| {
             let mut bag = player.inventory.clone();
-            remove_items(&mut bag, cost).then_some((bag, dish))
+            remove_items(&mut bag, cost).then_some((bag, item))
         });
-        let Some((mut bag, dish)) = cooked else {
+        let Some((mut bag, item)) = made else {
             if let Some((cost, _)) = recipe {
                 self.tell(conn, LogKind::Info, format!("You need {}.", cost_text(cost)));
                 return;
             }
-            let list: Vec<String> = RECIPES
-                .iter()
-                .map(|&(cost, dish)| format!("{} ({})", cost_text(cost), dish.def().name))
-                .collect();
-            self.tell(conn, LogKind::Info, format!("Cook here: {}.", list.join(", ")));
+            self.list_recipes(conn, station);
             return;
         };
-        if !add_item(&mut bag, dish) {
-            self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", dish.def().name));
+        if !add_item(&mut bag, item) {
+            self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
             return;
         }
         player.inventory = bag;
         self.send_inventory(conn);
-        self.effect(fire, Effect::Dust);
-        self.tell(conn, LogKind::Info, format!("You cook 1 {}.", dish.def().name));
+        self.effect(at, Effect::Dust);
+        self.tell(conn, LogKind::Info, format!("You {verb} 1 {}.", item.def().name));
+    }
+
+    fn list_recipes(&self, conn: ConnId, station: &Station) {
+        let list: Vec<String> = station
+            .recipes
+            .iter()
+            .map(|&(cost, item)| format!("{} ({})", cost_text(cost), item.def().name))
+            .collect();
+        self.tell(conn, LogKind::Info, format!("{}: {}.", station.header, list.join(", ")));
     }
 
     fn build(&mut self, conn: ConnId, target: Pos, tile: Tile, now: Instant) {
@@ -1938,6 +1967,19 @@ pub(crate) mod tests {
         let bag = vec![(Item::Wheat, 2), (Item::Fish, 1), (Item::Bread, MAX_STACK)];
         let (mut g, mut rx, _) = campfire_setup(bag.clone());
         assert_eq!(log_texts(&cook(&mut g, &mut rx)), ["Your bag is full of bread."]);
+        assert_eq!(g.players[&1].inventory, bag);
+    }
+
+    #[test]
+    fn interact_with_workbench_lists_the_recipes_and_consumes_nothing() {
+        let bag = vec![(Item::Wood, 5), (Item::Stone, 6)];
+        let (mut g, mut rx, fire) = campfire_setup(bag.clone());
+        g.world.set_tile(fire, Tile::Workbench);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), Instant::now());
+        assert_eq!(
+            log_texts(&drain(&mut rx)),
+            ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe)."]
+        );
         assert_eq!(g.players[&1].inventory, bag);
     }
 
