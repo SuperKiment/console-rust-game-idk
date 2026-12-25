@@ -45,6 +45,11 @@ pub fn ruin_chest(corner: Pos) -> Pos {
     Pos::new(corner.x + 3, corner.y + 2)
 }
 
+/// Case du panneau (`?` du dessin) d'une ruine de coin nord-ouest `corner`.
+pub fn ruin_sign(corner: Pos) -> Pos {
+    Pos::new(corner.x + 5, corner.y + 4)
+}
+
 impl Generator {
     pub fn new(seed: u64) -> Self {
         Self { seed }
@@ -274,6 +279,7 @@ mod tests {
                 }
             }
             assert_eq!(out.tiles[ruin_chest(corner).local_index()], Tile::Chest);
+            assert_eq!(out.tiles[ruin_sign(corner).local_index()], Tile::Sign);
             for (_, p) in out.spawns {
                 assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
             }

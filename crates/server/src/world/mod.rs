@@ -15,6 +15,8 @@ pub use generator::Generator;
 
 /// Longueur maximale (en caractères) du texte d'un panneau.
 pub const MAX_SIGN: usize = 120;
+/// Portée, en chunks, de la recherche de la ruine suivante.
+const NEXT_RUIN_CHUNKS: i32 = 12;
 
 pub struct Chunk {
     pub tiles: Vec<Tile>,
@@ -23,7 +25,7 @@ pub struct Chunk {
     pub modified: bool,
     /// Animals generated with the chunk, not yet handed to the game.
     pending_spawns: Vec<(Species, Pos)>,
-    /// Coin nord-ouest de la ruine générée dans ce chunk (le butin est posé par [`World::load`]).
+    /// Coin nord-ouest de la ruine générée dans ce chunk (butin et texte du panneau posés par [`World::load`]).
     ruin: Option<Pos>,
 }
 
@@ -53,8 +55,8 @@ impl World {
         }
     }
 
-    /// Makes sure a chunk exists and, the first time it is called for it, fills its ruin chest and
-    /// hands over its animals.
+    /// Makes sure a chunk exists and, the first time it is called for it, fills its ruin (chest
+    /// and sign) and hands over its animals.
     pub fn load(&mut self, cp: ChunkPos) -> Vec<(Species, Pos)> {
         self.chunk(cp);
         let fresh = self.spawned.insert(cp);
@@ -62,13 +64,34 @@ impl World {
             return Vec::new();
         }
         let chunk = self.chunks.get_mut(&cp).expect("generated above");
-        // Pas de `set_tile` : le chunk reste non modifié, seuls `chests` et `spawned` sont sauvegardés.
-        if let Some(chest) = chunk.ruin.map(generator::ruin_chest)
-            && chunk.tiles[chest.local_index()] == Tile::Chest
-        {
-            self.chests.entry(chest).or_insert_with(|| self.generator.ruin_loot(cp));
+        let spawns = std::mem::take(&mut chunk.pending_spawns);
+        // Pas de `set_tile` : le chunk reste non modifié, seuls `chests`, `signs` et `spawned` sont sauvegardés.
+        if let Some(corner) = chunk.ruin {
+            let (chest, sign) = (generator::ruin_chest(corner), generator::ruin_sign(corner));
+            let has_sign = chunk.tiles[sign.local_index()] == Tile::Sign;
+            if chunk.tiles[chest.local_index()] == Tile::Chest {
+                self.chests.entry(chest).or_insert_with(|| self.generator.ruin_loot(cp));
+            }
+            if has_sign && !self.signs.contains_key(&sign) {
+                let text = match self.next_ruin(sign) {
+                    Some(p) => format!("Another ruin lies {} tiles {}.", sign.dist(p), sign.compass(p)),
+                    None => "Nothing but wind beyond these walls.".to_string(),
+                };
+                self.set_sign(sign, text);
+            }
         }
-        std::mem::take(&mut chunk.pending_spawns)
+        spawns
+    }
+
+    /// Coffre de la ruine la plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins, dont le chunk n'a
+    /// jamais été chargé.
+    fn next_ruin(&self, from: Pos) -> Option<Pos> {
+        let (c, r) = (from.chunk(), NEXT_RUIN_CHUNKS);
+        (-r..=r)
+            .flat_map(|dy| (-r..=r).map(move |dx| ChunkPos::new(c.x + dx, c.y + dy)))
+            .filter(|cp| !self.spawned.contains(cp))
+            .filter_map(|cp| self.generator.ruin(cp).map(generator::ruin_chest))
+            .min_by_key(|p| p.dist(from))
     }
 
     /// The chunk, generated if needed (its animals wait in `pending_spawns` until [`World::load`]).
@@ -220,6 +243,43 @@ mod tests {
         w.chest_mut(chest).clear();
         w.load(cp);
         assert_eq!(w.chest(chest), Some(&vec![]), "un coffre vidé ne se remplit pas de nouveau");
+    }
+
+    #[test]
+    fn ruin_sign_points_to_the_nearest_unexplored_ruin() {
+        let (cp, chest) = ruin_chunk();
+        let sign = generator::ruin_sign(Generator::new(5).ruin(cp).unwrap());
+        let mut w = World::new(5);
+        w.load(cp);
+        let first = w.next_ruin(sign).expect("une ruine à portée");
+        assert_ne!(first, chest);
+        assert_eq!(w.tile(first), Tile::Chest, "la ruine désignée existe");
+        let text = format!("Another ruin lies {} tiles {}.", sign.dist(first), sign.compass(first));
+        assert_eq!(w.sign(sign), Some(text.as_str()));
+        assert_eq!(w.modified_chunks().count(), 0);
+
+        // Même panneau, mais la première ruine est déjà explorée : il en désigne une autre, plus loin.
+        let mut w = World::new(5);
+        w.load(first.chunk());
+        w.load(cp);
+        let second = w.next_ruin(sign).expect("une autre ruine à portée");
+        assert_ne!(second, first);
+        assert!(sign.dist(second) >= sign.dist(first));
+        let text = format!("Another ruin lies {} tiles {}.", sign.dist(second), sign.compass(second));
+        assert_eq!(w.sign(sign), Some(text.as_str()));
+    }
+
+    #[test]
+    fn ruin_sign_without_any_unexplored_ruin_says_so() {
+        let (cp, _) = ruin_chunk();
+        let r = NEXT_RUIN_CHUNKS;
+        let around = (-r..=r)
+            .flat_map(|dy| (-r..=r).map(move |dx| ChunkPos::new(cp.x + dx, cp.y + dy)))
+            .filter(|c| *c != cp);
+        let mut w = World::restore(5, [], around);
+        w.load(cp);
+        let sign = generator::ruin_sign(Generator::new(5).ruin(cp).unwrap());
+        assert_eq!(w.sign(sign), Some("Nothing but wind beyond these walls."));
     }
 
     #[test]
