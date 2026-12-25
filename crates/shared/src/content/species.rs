@@ -173,7 +173,7 @@ content_table! {
         },
         Wolf => SpeciesDef {
             name: "wolf", glyph: glyph('w', 'w', "🐺"), fg: Rgb(150, 155, 165),
-            ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, bite: 2, hunt_radius: 10, ..AI },
+            ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, bite: 2, hunt_radius: 16, ..AI },
             sounds: &["Awooo!", "Grrr."],
             pet: &["The wolf sniffs your hand and growls softly.", "The wolf lets you touch its fur, watching you."],
             food: Item::Fish,
