@@ -832,6 +832,13 @@ mod tests {
         let mut g = Game::from_save(sample(), now);
         let (cp, chest) = load_a_ruin(&mut g);
         let loot = g.world.chest(chest).cloned();
+        let signs = |g: &Game| {
+            let mut signs: Vec<_> = g.world.signs().map(|(p, t)| (p, t.to_string())).collect();
+            signs.sort_by_key(|(p, _)| (p.x, p.y));
+            signs
+        };
+        let written = signs(&g);
+        assert!(written.iter().any(|(p, _)| p.chunk() == cp), "le panneau de la ruine a un texte");
         let data = g.to_save();
         assert!(data.chunks.is_empty(), "the ruin chunk is not modified");
         let dir = temp_dir("ruin-loot");
@@ -841,6 +848,7 @@ mod tests {
         assert_eq!(back.world.chest(chest).cloned(), loot);
         back.world.load(cp);
         assert_eq!(back.world.chest(chest).cloned(), loot);
+        assert_eq!(signs(&back), written);
     }
 
     #[test]

@@ -114,9 +114,9 @@ L'établi (`b`, 4 bois + 2 pierres) sert à fabriquer des outils, un bouclier et
 
 ## Ruines
 
-Environ un chunk sur 20 porte une ruine de 7 cases sur 7 (aucune quand un coin ou le centre tombe dans un lac, sur une rive, en montagne ou sur un sommet) : des murs en partie écroulés, un sol de gravier, un panneau vierge et un coffre. Le coffre contient 3 objets différents parmi : bois (5 à 15), pierre (5 à 15), graine (2 à 6), pain (1 à 3), gâteau (1), fer (1 à 3). `e` liste le contenu, `/take <objet> [n]` le prend. Le coffre n'est rempli qu'une fois : vidé, il le reste. Murs, panneau et coffre vide se cassent avec `x` comme ceux des joueurs.
+Environ un chunk sur 20 porte une ruine de 7 cases sur 7 (aucune quand un coin ou le centre tombe dans un lac, sur une rive, en montagne ou sur un sommet) : des murs en partie écroulés, un sol de gravier, un panneau et un coffre. Le coffre contient 3 objets différents parmi : bois (5 à 15), pierre (5 à 15), graine (2 à 6), pain (1 à 3), gâteau (1), fer (1 à 3). `e` liste le contenu, `/take <objet> [n]` le prend. Le coffre n'est rempli qu'une fois : vidé, il le reste. Le panneau (`e`) indique la ruine inexplorée la plus proche au moment de la découverte (« Another ruin lies 118 tiles NE. »), de quoi aller de ruine en ruine ; s'il n'y en a aucune à 12 chunks ou moins : « Nothing but wind beyond these walls. ». Son texte ne change plus ensuite. Murs, panneau et coffre vide se cassent avec `x` comme ceux des joueurs.
 
-Dans un monde créé avant les ruines, elles apparaissent dans les chunks jamais modifiés ; là où un joueur est déjà passé à proximité, leur coffre est vide.
+Dans un monde créé avant les ruines, elles apparaissent dans les chunks jamais modifiés ; là où un joueur est déjà passé à proximité, leur coffre est vide et leur panneau vierge.
 
 ## Points de vie
 
