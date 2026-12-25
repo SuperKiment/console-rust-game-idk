@@ -101,6 +101,7 @@ const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Wood, 2), (Item::Stone, 3)], Item::Axe),
     (&[(Item::Wood, 3), (Item::Stone, 3)], Item::Pickaxe),
     (&[(Item::Iron, 3), (Item::Wood, 2)], Item::Shield),
+    (&[(Item::Iron, 2), (Item::Fiber, 1)], Item::Lantern),
 ];
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
@@ -1988,7 +1989,8 @@ pub(crate) mod tests {
         assert_eq!(
             log_texts(&drain(&mut rx)),
             ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
-                 3 iron and 2 wood (shield)."]
+                 3 iron and 2 wood (shield), \
+                 2 iron and 1 fiber (lantern)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }

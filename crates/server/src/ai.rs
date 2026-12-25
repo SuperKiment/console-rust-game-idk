@@ -243,13 +243,14 @@ fn guard(game: &mut Game, pos: Pos, label: &str, now: Instant) {
     game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} barks at the {name}."));
 }
 
-/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent et dans
-/// le noir. `None` si le chasseur est lui-même éclairé.
+/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent, sans
+/// lumière dans son sac (`ItemDef::light`) et dans le noir. `None` si le chasseur est lui-même éclairé.
 fn prey(game: &mut Game, pos: Pos, radius: i32) -> Option<(ConnId, Pos)> {
     let mut near: Vec<(ConnId, Pos)> = game
         .players
         .iter()
         .filter(|(_, p)| p.pos.dist(pos) <= radius && !p.asleep && !p.away)
+        .filter(|(_, p)| !p.inventory.iter().any(|(i, _)| i.def().light > 0))
         .map(|(c, p)| (*c, p.pos))
         .collect();
     if near.is_empty() || game.is_lit(pos) {
@@ -977,7 +978,7 @@ mod tests {
     #[test]
     fn wolf_does_not_bite_an_ineligible_player() {
         type Prepare = fn(&mut Game);
-        let cases: [(&str, Prepare); 4] = [
+        let cases: [(&str, Prepare); 5] = [
             ("de jour", |g| g.set_hour(12)),
             ("éclairé", |g| {
                 let p = g.players[&1].pos.step(Dir::West);
@@ -985,6 +986,7 @@ mod tests {
             }),
             ("couché", |g| g.players.get_mut(&1).unwrap().asleep = true),
             ("absent", |g| g.players.get_mut(&1).unwrap().away = true),
+            ("porte une lanterne", |g| g.players.get_mut(&1).unwrap().inventory = vec![(Item::Lantern, 1)]),
         ];
         for (case, prepare) in cases {
             for dx in [1, 8] {

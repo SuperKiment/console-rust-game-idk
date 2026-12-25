@@ -11,30 +11,33 @@ pub struct ItemDef {
     pub heal: u8,
     /// PV retirés de chaque coup reçu tant qu'il est dans le sac, 0 = aucune protection.
     pub armor: u8,
+    /// Rayon éclairé la nuit autour de son porteur, qui n'est plus une proie ; 0 = n'éclaire pas.
+    pub light: u8,
 }
 
 content_table! {
     /// Kind of an item. Discriminants are the wire/save format: append new rows at the end.
     Item: ItemDef => ITEMS {
-        Wood => ItemDef { name: "wood", glyph: glyph('=', '≡', "🪵"), fg: Rgb(150, 110, 70), damage: 1, heal: 0, armor: 0 },
-        Stone => ItemDef { name: "stone", glyph: glyph('o', '●', "🪨"), fg: Rgb(160, 150, 140), damage: 2, heal: 0, armor: 0 },
-        Fiber => ItemDef { name: "fiber", glyph: glyph('%', '§', "🌾"), fg: Rgb(110, 180, 80), damage: 0, heal: 0, armor: 0 },
-        Flower => ItemDef { name: "flower", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90), damage: 0, heal: 0, armor: 0 },
-        Berry => ItemDef { name: "berry", glyph: glyph(':', '•', "🫐"), fg: Rgb(200, 60, 90), damage: 0, heal: 1, armor: 0 },
-        Mushroom => ItemDef { name: "mushroom", glyph: glyph('?', 'τ', "🍄"), fg: Rgb(200, 160, 120), damage: 0, heal: 1, armor: 0 },
-        Fish => ItemDef { name: "fish", glyph: glyph('>', '∝', "🐟"), fg: Rgb(120, 170, 220), damage: 0, heal: 1, armor: 0 },
-        Seed => ItemDef { name: "seed", glyph: glyph('.', '∵', "∵ "), fg: Rgb(190, 170, 90), damage: 0, heal: 0, armor: 0 },
-        Wheat => ItemDef { name: "wheat", glyph: glyph('Y', 'ψ', "ψψ"), fg: Rgb(230, 200, 90), damage: 0, heal: 0, armor: 0 },
-        Bread => ItemDef { name: "bread", glyph: glyph('D', '◗', "🍞"), fg: Rgb(210, 160, 90), damage: 0, heal: 5, armor: 0 },
-        GrilledFish => ItemDef { name: "grilled-fish", glyph: glyph('<', '∞', "🍣"), fg: Rgb(220, 140, 80), damage: 0, heal: 4, armor: 0 },
-        Milk => ItemDef { name: "milk", glyph: glyph('u', '∪', "🥛"), fg: Rgb(240, 240, 230), damage: 0, heal: 2, armor: 0 },
-        Egg => ItemDef { name: "egg", glyph: glyph('0', '⬯', "🥚"), fg: Rgb(245, 225, 190), damage: 0, heal: 1, armor: 0 },
-        FriedEgg => ItemDef { name: "fried-egg", glyph: glyph('9', '◉', "🍳"), fg: Rgb(250, 215, 90), damage: 0, heal: 3, armor: 0 },
-        Cake => ItemDef { name: "cake", glyph: glyph('&', '▣', "🍰"), fg: Rgb(245, 200, 210), damage: 0, heal: 10, armor: 0 },
-        Axe => ItemDef { name: "axe", glyph: glyph('7', '¬', "🪓"), fg: Rgb(180, 180, 190), damage: 0, heal: 0, armor: 0 },
-        Pickaxe => ItemDef { name: "pickaxe", glyph: glyph('^', '⊤', "⊤ "), fg: Rgb(150, 160, 175), damage: 0, heal: 0, armor: 0 },
-        Iron => ItemDef { name: "iron", glyph: glyph('I', '▬', "▬▬"), fg: Rgb(200, 205, 215), damage: 0, heal: 0, armor: 0 },
-        Shield => ItemDef { name: "shield", glyph: glyph(')', '◊', "◊ "), fg: Rgb(120, 150, 200), damage: 0, heal: 0, armor: 1 },
+        Wood => ItemDef { name: "wood", glyph: glyph('=', '≡', "🪵"), fg: Rgb(150, 110, 70), damage: 1, heal: 0, armor: 0, light: 0 },
+        Stone => ItemDef { name: "stone", glyph: glyph('o', '●', "🪨"), fg: Rgb(160, 150, 140), damage: 2, heal: 0, armor: 0, light: 0 },
+        Fiber => ItemDef { name: "fiber", glyph: glyph('%', '§', "🌾"), fg: Rgb(110, 180, 80), damage: 0, heal: 0, armor: 0, light: 0 },
+        Flower => ItemDef { name: "flower", glyph: glyph('*', '✿', "🌼"), fg: Rgb(235, 200, 90), damage: 0, heal: 0, armor: 0, light: 0 },
+        Berry => ItemDef { name: "berry", glyph: glyph(':', '•', "🫐"), fg: Rgb(200, 60, 90), damage: 0, heal: 1, armor: 0, light: 0 },
+        Mushroom => ItemDef { name: "mushroom", glyph: glyph('?', 'τ', "🍄"), fg: Rgb(200, 160, 120), damage: 0, heal: 1, armor: 0, light: 0 },
+        Fish => ItemDef { name: "fish", glyph: glyph('>', '∝', "🐟"), fg: Rgb(120, 170, 220), damage: 0, heal: 1, armor: 0, light: 0 },
+        Seed => ItemDef { name: "seed", glyph: glyph('.', '∵', "∵ "), fg: Rgb(190, 170, 90), damage: 0, heal: 0, armor: 0, light: 0 },
+        Wheat => ItemDef { name: "wheat", glyph: glyph('Y', 'ψ', "ψψ"), fg: Rgb(230, 200, 90), damage: 0, heal: 0, armor: 0, light: 0 },
+        Bread => ItemDef { name: "bread", glyph: glyph('D', '◗', "🍞"), fg: Rgb(210, 160, 90), damage: 0, heal: 5, armor: 0, light: 0 },
+        GrilledFish => ItemDef { name: "grilled-fish", glyph: glyph('<', '∞', "🍣"), fg: Rgb(220, 140, 80), damage: 0, heal: 4, armor: 0, light: 0 },
+        Milk => ItemDef { name: "milk", glyph: glyph('u', '∪', "🥛"), fg: Rgb(240, 240, 230), damage: 0, heal: 2, armor: 0, light: 0 },
+        Egg => ItemDef { name: "egg", glyph: glyph('0', '⬯', "🥚"), fg: Rgb(245, 225, 190), damage: 0, heal: 1, armor: 0, light: 0 },
+        FriedEgg => ItemDef { name: "fried-egg", glyph: glyph('9', '◉', "🍳"), fg: Rgb(250, 215, 90), damage: 0, heal: 3, armor: 0, light: 0 },
+        Cake => ItemDef { name: "cake", glyph: glyph('&', '▣', "🍰"), fg: Rgb(245, 200, 210), damage: 0, heal: 10, armor: 0, light: 0 },
+        Axe => ItemDef { name: "axe", glyph: glyph('7', '¬', "🪓"), fg: Rgb(180, 180, 190), damage: 0, heal: 0, armor: 0, light: 0 },
+        Pickaxe => ItemDef { name: "pickaxe", glyph: glyph('^', '⊤', "⊤ "), fg: Rgb(150, 160, 175), damage: 0, heal: 0, armor: 0, light: 0 },
+        Iron => ItemDef { name: "iron", glyph: glyph('I', '▬', "▬▬"), fg: Rgb(200, 205, 215), damage: 0, heal: 0, armor: 0, light: 0 },
+        Shield => ItemDef { name: "shield", glyph: glyph(')', '◊', "◊ "), fg: Rgb(120, 150, 200), damage: 0, heal: 0, armor: 1, light: 0 },
+        Lantern => ItemDef { name: "lantern", glyph: glyph('!', '¤', "🏮"), fg: Rgb(255, 200, 90), damage: 0, heal: 0, armor: 0, light: 10 },
     }
 }
 
@@ -127,6 +130,14 @@ mod tests {
         for item in Item::ALL {
             let armor = u8::from(matches!(item, Item::Shield));
             assert_eq!(item.def().armor, armor, "{}", item.def().name);
+        }
+    }
+
+    #[test]
+    fn only_the_lantern_is_a_carried_light() {
+        for item in Item::ALL {
+            let light = if matches!(item, Item::Lantern) { 10 } else { 0 };
+            assert_eq!(item.def().light, light, "{}", item.def().name);
         }
     }
 
