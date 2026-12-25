@@ -1,9 +1,10 @@
 //! Procedural chunk generation, driven entirely by the biome table.
 
-use idk_shared::content::{Biome, Species, Tile};
+use idk_shared::content::{Biome, Item, Species, Tile};
 use idk_shared::geo::{CHUNK_AREA, CHUNK_SIZE, ChunkPos, Pos};
 
 use super::noise::fbm;
+use crate::game::Inventory;
 use crate::rng::{Rng, hash2};
 
 pub struct Generator {
@@ -15,6 +16,33 @@ pub struct Generated {
     pub biomes: Vec<Biome>,
     /// Animals to create the first time this chunk exists.
     pub spawns: Vec<(Species, Pos)>,
+    /// Coin nord-ouest de la ruine du chunk, si elle existe.
+    pub ruin: Option<Pos>,
+}
+
+/// Dessin d'une ruine, ligne par ligne (`.` = terrain laissé tel quel).
+const RUIN: [&str; 7] = ["##.####", "#,,,,,#", "#,,$,,.", ".,,,,,#", "#,,,,?#", "#,,,,,.", "##.#.##"];
+/// Côté d'une ruine, en cases.
+const RUIN_SIZE: i32 = RUIN.len() as i32;
+/// Un chunk sur `RUIN_ODDS` reçoit une ruine.
+const RUIN_ODDS: u64 = 20;
+/// Biomes d'eau et de relief : ni les coins ni le centre d'une ruine n'y tombent.
+const NO_RUIN_BIOMES: &[Biome] = &[Biome::DeepLake, Biome::Lake, Biome::Shore, Biome::Mountain, Biome::Peak];
+/// Butin possible d'un coffre de ruine : (objet, minimum, maximum).
+const LOOT: &[(Item, u16, u16)] = &[
+    (Item::Wood, 5, 15),
+    (Item::Stone, 5, 15),
+    (Item::Seed, 2, 6),
+    (Item::Bread, 1, 3),
+    (Item::Cake, 1, 1),
+    (Item::Iron, 1, 3),
+];
+/// Nombre de lignes différentes de `LOOT` dans un coffre.
+const LOOT_LINES: usize = 3;
+
+/// Case du coffre (`$` du dessin) d'une ruine de coin nord-ouest `corner`.
+pub fn ruin_chest(corner: Pos) -> Pos {
+    Pos::new(corner.x + 3, corner.y + 2)
 }
 
 impl Generator {
@@ -43,10 +71,48 @@ impl Generator {
         unreachable!("weights sum to total")
     }
 
+    /// Hachage du chunk dont dérivent la présence, la position et le butin de sa ruine.
+    fn ruin_hash(&self, cp: ChunkPos) -> u64 {
+        hash2(self.seed ^ 0x2019, cp.x, cp.y)
+    }
+
+    /// Coin nord-ouest de la ruine du chunk `cp`, s'il en a une. Elle tient entière dans le chunk.
+    pub fn ruin(&self, cp: ChunkPos) -> Option<Pos> {
+        let h = self.ruin_hash(cp);
+        if !h.is_multiple_of(RUIN_ODDS) {
+            return None;
+        }
+        let span = (CHUNK_SIZE - RUIN_SIZE + 1) as u64;
+        let o = cp.origin();
+        let corner = Pos::new(o.x + ((h >> 16) % span) as i32, o.y + ((h >> 40) % span) as i32);
+        let end = RUIN_SIZE - 1;
+        [(0, 0), (end, 0), (0, end), (end, end), (end / 2, end / 2)]
+            .iter()
+            .all(|(dx, dy)| !NO_RUIN_BIOMES.contains(&self.biome(Pos::new(corner.x + dx, corner.y + dy))))
+            .then_some(corner)
+    }
+
+    /// Butin du coffre de la ruine du chunk `cp` : `LOOT_LINES` objets différents.
+    pub fn ruin_loot(&self, cp: ChunkPos) -> Inventory {
+        let mut rng = Rng::new(self.ruin_hash(cp));
+        let mut table = LOOT.to_vec();
+        (0..LOOT_LINES)
+            .map(|_| {
+                let (item, min, max) = table.swap_remove(rng.below(table.len()));
+                (item, min + rng.below((max - min + 1) as usize) as u16)
+            })
+            .collect()
+    }
+
     pub fn generate(&self, cp: ChunkPos) -> Generated {
         let biomes: Vec<Biome> = (0..CHUNK_AREA).map(|i| self.biome(cp.tile_pos(i))).collect();
-        let tiles: Vec<Tile> =
+        let mut tiles: Vec<Tile> =
             biomes.iter().enumerate().map(|(i, b)| self.tile(cp.tile_pos(i), *b)).collect();
+        // Avant les animaux : aucun n'apparaît dans un mur.
+        let ruin = self.ruin(cp);
+        if let Some(corner) = ruin {
+            draw_ruin(&mut tiles, corner);
+        }
 
         let mut rng = Rng::new(hash2(self.seed ^ 0x5BA3, cp.x, cp.y));
         let mut spawns = Vec::new();
@@ -65,14 +131,21 @@ impl Generator {
                 }
             }
         }
-        Generated { tiles, biomes, spawns }
+        Generated { tiles, biomes, spawns, ruin }
+    }
+
+    /// `p` est dans le carré d'une ruine.
+    fn in_ruin(&self, p: Pos) -> bool {
+        self.ruin(p.chunk())
+            .is_some_and(|c| (c.x..c.x + RUIN_SIZE).contains(&p.x) && (c.y..c.y + RUIN_SIZE).contains(&p.y))
     }
 
     /// Walkable tile near the origin where new players appear, preferably in a welcoming biome.
     pub fn spawn_point(&self) -> Pos {
         let ok = |p: Pos, biomes: &[Biome]| {
             let b = self.biome(p);
-            biomes.contains(&b) && self.tile(p, b).def().walkable
+            // `tile` ignore les ruines : on écarte leur carré entier.
+            biomes.contains(&b) && self.tile(p, b).def().walkable && !self.in_ruin(p)
         };
         let land: Vec<Biome> =
             Biome::ALL.iter().copied().filter(|b| b.def().elevation.0 >= LAND_MIN).collect();
@@ -89,6 +162,22 @@ impl Generator {
             }
         }
         Pos::default()
+    }
+}
+
+/// Pose le dessin `RUIN` sur les tuiles du chunk qui contient `corner`.
+fn draw_ruin(tiles: &mut [Tile], corner: Pos) {
+    for (dy, row) in (0..).zip(RUIN) {
+        for (dx, c) in (0..).zip(row.chars()) {
+            let tile = match c {
+                '#' => Tile::Wall,
+                ',' => Tile::Gravel,
+                '$' => Tile::Chest,
+                '?' => Tile::Sign,
+                _ => continue,
+            };
+            tiles[Pos::new(corner.x + dx, corner.y + dy).local_index()] = tile;
+        }
     }
 }
 
@@ -120,6 +209,16 @@ mod tests {
     }
 
     #[test]
+    fn spawn_point_is_never_inside_a_ruin() {
+        // Graines où la recherche sans ruines tombait sur un mur (689) ou dans l'enceinte (1368).
+        for seed in [689, 1368] {
+            let g = Generator::new(seed);
+            let p = g.spawn_point();
+            assert!(!g.in_ruin(p), "graine {seed} : apparition {p:?} dans une ruine");
+        }
+    }
+
+    #[test]
     fn every_biome_appears_somewhere() {
         // Coarse survey across a few seeds: catches thresholds that make a biome unreachable.
         let mut seen = std::collections::HashSet::new();
@@ -133,6 +232,70 @@ mod tests {
         }
         let missing: Vec<_> = Biome::ALL.iter().filter(|b| !seen.contains(b)).map(|b| b.def().name).collect();
         assert!(missing.is_empty(), "unreachable biomes: {missing:?}");
+    }
+
+    /// Coins des ruines trouvées sur 2000 chunks autour de (0, 0).
+    fn ruins(g: &Generator) -> Vec<(ChunkPos, Pos)> {
+        (-20..20)
+            .flat_map(|y| (-25..25).map(move |x| ChunkPos::new(x, y)))
+            .filter_map(|cp| g.ruin(cp).map(|corner| (cp, corner)))
+            .collect()
+    }
+
+    #[test]
+    fn ruins_are_deterministic_and_seed_dependent() {
+        let a = ruins(&Generator::new(5));
+        assert_eq!(a, ruins(&Generator::new(5)));
+        assert_ne!(a, ruins(&Generator::new(6)));
+    }
+
+    #[test]
+    fn ruins_are_whole_and_dry() {
+        let g = Generator::new(5);
+        let found = ruins(&g);
+        assert!((20..=100).contains(&found.len()), "1 chunk sur 20 au plus : {}", found.len());
+        for (cp, corner) in found {
+            let out = g.generate(cp);
+            assert_eq!(out.ruin, Some(corner));
+            for (dy, row) in (0..).zip(RUIN) {
+                for (dx, c) in (0..).zip(row.chars()) {
+                    let p = Pos::new(corner.x + dx, corner.y + dy);
+                    assert_eq!(p.chunk(), cp, "la ruine tient dans son chunk");
+                    let tile = out.tiles[p.local_index()];
+                    let expected = match c {
+                        '#' => Tile::Wall,
+                        ',' => Tile::Gravel,
+                        '$' => Tile::Chest,
+                        '?' => Tile::Sign,
+                        _ => g.tile(p, g.biome(p)),
+                    };
+                    assert_eq!(tile, expected, "{p:?}");
+                    assert!(!matches!(tile, Tile::Water | Tile::DeepWater), "eau en {p:?}");
+                }
+            }
+            assert_eq!(out.tiles[ruin_chest(corner).local_index()], Tile::Chest);
+            for (_, p) in out.spawns {
+                assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ruin_loot_is_three_different_items_within_bounds() {
+        let g = Generator::new(5);
+        let mut seen = std::collections::HashSet::new();
+        for (cp, _) in ruins(&g) {
+            let loot = g.ruin_loot(cp);
+            assert_eq!(loot, g.ruin_loot(cp));
+            let items: std::collections::HashSet<_> = loot.iter().map(|(item, _)| *item).collect();
+            assert_eq!((loot.len(), items.len()), (3, 3), "{loot:?}");
+            for (item, n) in loot {
+                let (_, min, max) = LOOT.iter().find(|line| line.0 == item).expect("objet de la table");
+                assert!((*min..=*max).contains(&n), "{item:?} x{n}");
+                seen.insert(item);
+            }
+        }
+        assert_eq!(seen.len(), LOOT.len(), "toute la table sort");
     }
 
     /// FNV-1a 64 bits maison : sortie garantie stable (contrairement à `DefaultHasher`).

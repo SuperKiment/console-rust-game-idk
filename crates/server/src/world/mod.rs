@@ -23,6 +23,8 @@ pub struct Chunk {
     pub modified: bool,
     /// Animals generated with the chunk, not yet handed to the game.
     pending_spawns: Vec<(Species, Pos)>,
+    /// Coin nord-ouest de la ruine générée dans ce chunk (le butin est posé par [`World::load`]).
+    ruin: Option<Pos>,
 }
 
 pub struct World {
@@ -51,12 +53,22 @@ impl World {
         }
     }
 
-    /// Makes sure a chunk exists and hands over its animals the first time it is called for it.
+    /// Makes sure a chunk exists and, the first time it is called for it, fills its ruin chest and
+    /// hands over its animals.
     pub fn load(&mut self, cp: ChunkPos) -> Vec<(Species, Pos)> {
         self.chunk(cp);
         let fresh = self.spawned.insert(cp);
+        if !fresh {
+            return Vec::new();
+        }
         let chunk = self.chunks.get_mut(&cp).expect("generated above");
-        if fresh { std::mem::take(&mut chunk.pending_spawns) } else { Vec::new() }
+        // Pas de `set_tile` : le chunk reste non modifié, seuls `chests` et `spawned` sont sauvegardés.
+        if let Some(chest) = chunk.ruin.map(generator::ruin_chest)
+            && chunk.tiles[chest.local_index()] == Tile::Chest
+        {
+            self.chests.entry(chest).or_insert_with(|| self.generator.ruin_loot(cp));
+        }
+        std::mem::take(&mut chunk.pending_spawns)
     }
 
     /// The chunk, generated if needed (its animals wait in `pending_spawns` until [`World::load`]).
@@ -66,7 +78,7 @@ impl World {
             let g = generator.generate(cp);
             // A chunk whose animals were created before a restart regenerates without them.
             let pending_spawns = if spawned.contains(&cp) { Vec::new() } else { g.spawns };
-            Chunk { tiles: g.tiles, biomes: g.biomes, modified: false, pending_spawns }
+            Chunk { tiles: g.tiles, biomes: g.biomes, modified: false, pending_spawns, ruin: g.ruin }
         })
     }
 
@@ -152,8 +164,10 @@ impl World {
         let mut w = World::new(seed);
         w.spawned.extend(spawned);
         for (cp, tiles) in modified {
-            let biomes = w.generator.generate(cp).biomes;
-            w.chunks.insert(cp, Chunk { tiles, biomes, modified: true, pending_spawns: Vec::new() });
+            let g = w.generator.generate(cp);
+            let chunk =
+                Chunk { tiles, biomes: g.biomes, modified: true, pending_spawns: Vec::new(), ruin: g.ruin };
+            w.chunks.insert(cp, chunk);
         }
         w
     }
@@ -183,6 +197,51 @@ mod tests {
         let cp = ChunkPos::new(0, 0);
         let mut w = World::restore(9, [], [cp]);
         assert!(w.load(cp).is_empty());
+    }
+
+    /// Premier chunk (graine 5) qui porte une ruine, et la case de son coffre.
+    fn ruin_chunk() -> (ChunkPos, Pos) {
+        let g = Generator::new(5);
+        (0..500)
+            .map(|i| ChunkPos::new(i, 0))
+            .find_map(|cp| g.ruin(cp).map(|corner| (cp, generator::ruin_chest(corner))))
+            .expect("some chunk has a ruin")
+    }
+
+    #[test]
+    fn loading_a_ruin_chunk_fills_its_chest_without_marking_it_modified() {
+        let (cp, chest) = ruin_chunk();
+        let mut w = World::new(5);
+        w.tile(chest);
+        assert_eq!(w.chest(chest), None, "le butin est posé par load");
+        w.load(cp);
+        assert_eq!(w.chest(chest), Some(&Generator::new(5).ruin_loot(cp)));
+        assert_eq!(w.modified_chunks().count(), 0);
+        w.chest_mut(chest).clear();
+        w.load(cp);
+        assert_eq!(w.chest(chest), Some(&vec![]), "un coffre vidé ne se remplit pas de nouveau");
+    }
+
+    #[test]
+    fn already_spawned_ruin_chunk_has_an_empty_chest() {
+        let (cp, chest) = ruin_chunk();
+        let mut w = World::restore(5, [], [cp]);
+        w.load(cp);
+        assert_eq!(w.tile(chest), Tile::Chest);
+        assert_eq!(w.chest(chest), None);
+    }
+
+    #[test]
+    fn modified_chunk_never_loaded_gets_loot_only_if_the_chest_is_still_there() {
+        let (cp, chest) = ruin_chunk();
+        let tiles = Generator::new(5).generate(cp).tiles;
+        let mut kept = World::restore(5, [(cp, tiles.clone())], []);
+        kept.load(cp);
+        assert!(kept.chest(chest).is_some());
+        let mut broken = World::restore(5, [(cp, tiles)], []);
+        broken.set_tile(chest, Tile::Grass);
+        broken.load(cp);
+        assert_eq!(broken.chest(chest), None);
     }
 
     #[test]

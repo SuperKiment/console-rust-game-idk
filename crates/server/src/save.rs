@@ -815,6 +815,49 @@ mod tests {
         assert_eq!(g.world.chest(p), None);
     }
 
+    /// Charge des chunks jusqu'à la première ruine : son chunk et la case de son coffre.
+    fn load_a_ruin(g: &mut Game) -> (ChunkPos, Pos) {
+        (0..500)
+            .map(|i| ChunkPos::new(i, 0))
+            .find_map(|cp| {
+                g.world.load(cp);
+                g.world.chests().next().map(|(p, _)| (cp, p))
+            })
+            .expect("some chunk has a ruin")
+    }
+
+    #[test]
+    fn untouched_ruin_loot_roundtrips_through_game_and_file() {
+        let now = Instant::now();
+        let mut g = Game::from_save(sample(), now);
+        let (cp, chest) = load_a_ruin(&mut g);
+        let loot = g.world.chest(chest).cloned();
+        let data = g.to_save();
+        assert!(data.chunks.is_empty(), "the ruin chunk is not modified");
+        let dir = temp_dir("ruin-loot");
+        write(&dir, &data).unwrap();
+        let mut back = Game::from_save(read(&dir).unwrap().unwrap(), now);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(back.world.chest(chest).cloned(), loot);
+        back.world.load(cp);
+        assert_eq!(back.world.chest(chest).cloned(), loot);
+    }
+
+    #[test]
+    fn emptied_ruin_chest_stays_empty_after_reload() {
+        let now = Instant::now();
+        let mut g = Game::from_save(sample(), now);
+        let (cp, chest) = load_a_ruin(&mut g);
+        g.world.chest_mut(chest).clear();
+        let dir = temp_dir("ruin-emptied");
+        write(&dir, &g.to_save()).unwrap();
+        let mut back = Game::from_save(read(&dir).unwrap().unwrap(), now);
+        std::fs::remove_dir_all(&dir).unwrap();
+        back.world.load(cp);
+        assert_eq!(back.world.tile(chest), Tile::Chest);
+        assert_eq!(back.world.chest(chest), None);
+    }
+
     #[test]
     fn mail_roundtrips_through_game_and_file() {
         let now = Instant::now();
