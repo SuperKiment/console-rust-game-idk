@@ -100,6 +100,7 @@ const RECIPES: &[(&[(Item, u16)], Item)] = &[
 const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Wood, 2), (Item::Stone, 3)], Item::Axe),
     (&[(Item::Wood, 3), (Item::Stone, 3)], Item::Pickaxe),
+    (&[(Item::Iron, 3), (Item::Wood, 2)], Item::Shield),
 ];
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
@@ -792,7 +793,8 @@ impl Game {
         }
     }
 
-    /// Retire `damage` points de vie à `conn` et le réveille ; à 0, il s'évanouit. `false`, sans effet,
+    /// Retire `damage` points de vie à `conn`, moins le plus grand `ItemDef::armor` de son sac (au moins 1
+    /// PV perdu), et le réveille ; à 0, il s'évanouit. `false`, sans effet,
     /// si le joueur est inconnu ou si le dernier coup date de moins de `HURT_COOLDOWN`. `logs` : messages
     /// du coup, envoyés seulement s'il porte, avant l'annonce d'un évanouissement.
     pub fn hurt(&mut self, conn: ConnId, damage: u8, now: Instant, logs: &[(ConnId, String)]) -> bool {
@@ -801,7 +803,8 @@ impl Game {
             return false;
         }
         p.last_hurt = Some(now);
-        p.hp = p.hp.saturating_sub(damage);
+        let armor = p.inventory.iter().map(|(item, _)| item.def().armor).max().unwrap_or(0);
+        p.hp = p.hp.saturating_sub(damage.saturating_sub(armor).max(1));
         p.next_heal = now + HEAL_EVERY;
         p.asleep = false;
         let (pos, hp) = (p.pos, p.hp);
@@ -1046,12 +1049,11 @@ impl Game {
                 self.set_tile(target, into);
                 self.schedule_regrow(target, now);
                 let Some(player) = self.players.get_mut(&conn) else { return };
+                let has_tool = def.tool.is_some_and(|tool| player.inventory.iter().any(|&(i, _)| i == tool));
                 match def.drops {
                     Some(item) if add_item(&mut player.inventory, item) => {
                         // Avec l'outil : un objet de plus, s'il tient dans la pile.
-                        let extra =
-                            def.tool.is_some_and(|tool| player.inventory.iter().any(|&(i, _)| i == tool))
-                                && add_item(&mut player.inventory, item);
+                        let extra = has_tool && add_item(&mut player.inventory, item);
                         let n = 1 + u16::from(extra);
                         self.send_inventory(conn);
                         let text = format!("You break the {} and get {n} {}.", def.name, item.def().name);
@@ -1068,9 +1070,11 @@ impl Game {
                         }
                     }
                 }
-                if let Some((item, n)) = def.bonus
-                    && self.rng.below(n as usize) == 0
-                {
+                let tool_bonus = def.tool_bonus.filter(|_| has_tool);
+                for (item, n) in def.bonus.into_iter().chain(tool_bonus) {
+                    if self.rng.below(n as usize) != 0 {
+                        continue;
+                    }
                     let Some(player) = self.players.get_mut(&conn) else { return };
                     if add_item(&mut player.inventory, item) {
                         self.send_inventory(conn);
@@ -1983,7 +1987,8 @@ pub(crate) mod tests {
         g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), Instant::now());
         assert_eq!(
             log_texts(&drain(&mut rx)),
-            ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe)."]
+            ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
+                 3 iron and 2 wood (shield)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
@@ -2306,6 +2311,27 @@ pub(crate) mod tests {
             break_east(&mut g, &mut rx, tile, now);
             assert_eq!(g.players[&1].inventory, vec![(tool, 1), (item, 1)], "{tile:?}");
         }
+    }
+
+    #[test]
+    fn rock_gives_iron_only_with_a_pickaxe() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        for _ in 0..200 {
+            break_east(&mut g, &mut rx, Tile::Rock, now);
+        }
+        assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 200)]);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Pickaxe, 1)];
+        let mut finds = 0;
+        for _ in 0..200 {
+            let logs = break_east(&mut g, &mut rx, Tile::Rock, now);
+            finds += logs.iter().filter(|l| *l == "You also find 1 iron.").count();
+        }
+        let iron = g.players[&1].inventory.iter().find(|(i, _)| *i == Item::Iron).map_or(0, |&(_, n)| n);
+        assert!(iron > 0, "aucun fer en 200 roches");
+        assert_eq!(usize::from(iron), finds);
     }
 
     #[test]
@@ -3251,6 +3277,21 @@ pub(crate) mod tests {
         assert!(drain(&mut rx).is_empty(), "ni message ni effet pendant l'invulnérabilité");
         bump_east(&mut g, now + HURT_COOLDOWN);
         assert_eq!(g.players[&1].hp, MAX_HP - 2);
+    }
+
+    #[test]
+    fn a_shield_softens_each_hit_without_stacking() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        for (shields, damage, lost) in [(0, 2, 2), (1, 2, 1), (1, 1, 1), (0, 3, 3), (1, 3, 2), (2, 3, 2)] {
+            let p = g.players.get_mut(&1).unwrap();
+            p.inventory = if shields == 0 { vec![] } else { vec![(Item::Shield, shields)] };
+            p.hp = MAX_HP;
+            p.last_hurt = None;
+            assert!(g.hurt(1, damage, now, &[]));
+            assert_eq!(g.players[&1].hp, MAX_HP - lost, "{shields} bouclier(s), coup de {damage}");
+        }
     }
 
     #[test]

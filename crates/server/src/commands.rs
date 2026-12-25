@@ -1585,15 +1585,18 @@ mod tests {
     fn craft_makes_the_chosen_tool() {
         let (mut g, mut rxs) = setup();
         let p = g.players.get_mut(&1).unwrap();
-        p.inventory = vec![(Item::Wood, 5), (Item::Stone, 6)];
+        p.inventory = vec![(Item::Wood, 7), (Item::Stone, 6), (Item::Iron, 3)];
         let bench = p.pos.step(p.facing);
         g.world.set_tile(bench, Tile::Workbench);
-        for (line, expected) in [("craft AXE", "You craft 1 axe."), ("craft pickaxe", "You craft 1 pickaxe.")]
-        {
+        for (line, expected) in [
+            ("craft AXE", "You craft 1 axe."),
+            ("craft pickaxe", "You craft 1 pickaxe."),
+            ("craft shield", "You craft 1 shield."),
+        ] {
             run(&mut g, 1, line);
             assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
         }
-        assert_eq!(g.players[&1].inventory, vec![(Item::Axe, 1), (Item::Pickaxe, 1)]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Axe, 1), (Item::Pickaxe, 1), (Item::Shield, 1)]);
     }
 
     #[test]
