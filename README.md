@@ -76,7 +76,11 @@ Options client : `--server`, `--name`, `--incognito`, `--configure` (env `IDK_SE
 | `b` | construire la tuile choisie (mur, porte, portail (2 bois), lit (2 bois, 2 fibres)… : voir `[`, `]`) ; buisson nu (1 baie) : planté, il repousse en buisson à baies ; pont (2 bois) : seulement face à l'eau peu profonde, on marche dessus ; dallage (1 pierre) : sol praticable ; épouvantail (2 bois, 1 blé) : protège le blé mûr à 5 tuiles ou moins (voir « Agriculture ») ; établi (4 bois, 2 pierres) : fabriquer des outils (voir « Établi ») ; fleurs (1 fleur), champignon (1 champignon) : replantés ; pousse de blé (1 graine) : plantée, devient du blé mûr en 10 min ; construire sur une tuile déjà posée (portail ouvert, pont, dallage…) rend son objet, comme `x` |
 | `[`, `]` | choisir la tuile à construire (précédente, suivante, avec bouclage) ; la tuile et son coût s'affichent dans le panneau `you` (`build wall` / `cost 1 stone`, coût en rouge si le sac ne suffit pas) |
 | `p` | signaler sa position à tous (effet sur sa tuile ; chacun lit la distance et la direction, au plus une fois par 2 s) |
+<<<<<<< Updated upstream
 | `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), portail (ouvert ou fermé), lit, planches, clôture, panneau, torche, feu de camp, épouvantail, établi, coffre (vide seulement), fleurs, hautes herbes, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau), dallage (redevient du gravier), pousse de blé (rend la graine), blé mûr (1 blé et 1 graine) : rapporte bois, pierre, fibre, fleur, baie, champignon, graine ou blé ; face à un mouton : le tond, 1 fibre ; face à une vache : la trait, 1 lait (`milk`) ; face à une poule : 1 œuf (`egg`), elle fuit à 2 tuiles sauf d'un joueur qui porte une baie ; une fois toutes les 5 min par animal) |
+=======
+| `x` | casser (arbre, pin (laissent une souche qui repousse en 10 min), souche (rien), roche, cactus, mur, porte (ouverte ou fermée), portail (ouvert ou fermé), lit, planches, clôture, panneau, torche, feu de camp, épouvantail, établi, coffre (vide seulement), fleurs, hautes herbes, buisson à baies, buisson nu (rien), champignon, pont (redevient de l'eau), dallage (redevient du gravier), pousse de blé (rend la graine), blé mûr (1 blé et 1 graine) : rapporte bois, pierre, fibre, fleur, baie, champignon, graine ou blé ; face à un mouton : le tond, 1 fibre ; face à une vache : la trait, 1 lait (`milk`) ; face à une poule : 1 œuf (`egg`), elle fuit à 2 tuiles sauf d'un joueur qui porte une baie ; une fois toutes les 5 min par animal) ; avec une hache dans le sac, un arbre ou un pin rend 2 bois ; avec une pioche, une roche rend 2 pierres (voir « Établi ») |
+>>>>>>> Stashed changes
 | `f` | lancer l'objet choisi (pierre par défaut, choisi avec `/throw`) dans la direction regardée, portée 6 tuiles ; un animal sauvage touché par une pierre ou du bois détale 8 s, un animal apprivoisé esquive |
 | `t`, entrée | chat (entrée envoie, `esc` annule, `↑`/`↓` historique des messages envoyés) |
 | `/` | chat prérempli avec `/` (commande) |
@@ -110,7 +114,11 @@ Face à un feu de camp, `e` cuisine la première recette que le sac couvre, dans
 
 ## Établi
 
+<<<<<<< Updated upstream
 L'établi (`b`, 4 bois + 2 pierres) sert à fabriquer des outils. `e` face à lui affiche seulement la liste des recettes, pour ne rien consommer par erreur. `/craft <objet>` fabrique : une hache (`axe`) pour 2 bois et 3 pierres, une pioche (`pickaxe`) pour 3 bois et 3 pierres. Les outils vont dans le sac ; ils n'ont pas encore d'effet.
+=======
+L'établi (`b`, 4 bois + 2 pierres) sert à fabriquer des outils. `e` face à lui affiche seulement la liste des recettes, pour ne rien consommer par erreur. `/craft <objet>` fabrique : une hache (`axe`) pour 2 bois et 3 pierres, une pioche (`pickaxe`) pour 3 bois et 3 pierres. Les outils vont dans le sac et agissent tant qu'ils y sont, sans s'user : avec la hache, casser un arbre ou un pin rend 2 bois au lieu d'1 ; avec la pioche, casser une roche rend 2 pierres (un mur ou un dallage cassé rend toujours 1 pierre). Si la pile ne peut en recevoir qu'un (998), un seul est reçu.
+>>>>>>> Stashed changes
 
 ## Points de vie
 

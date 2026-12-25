@@ -49,6 +49,15 @@ mod tests {
     }
 
     #[test]
+    fn tool_tiles_have_a_drop() {
+        for t in TILES {
+            if t.tool.is_some() {
+                assert!(t.drops.is_some(), "{} a un outil mais pas de drop", t.name);
+            }
+        }
+    }
+
+    #[test]
     fn buildable_tiles_are_breakable() {
         for t in TILES {
             if !t.cost.is_empty() {
