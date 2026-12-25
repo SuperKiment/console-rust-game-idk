@@ -1048,8 +1048,13 @@ impl Game {
                 let Some(player) = self.players.get_mut(&conn) else { return };
                 match def.drops {
                     Some(item) if add_item(&mut player.inventory, item) => {
+                        // Avec l'outil : un objet de plus, s'il tient dans la pile.
+                        let extra =
+                            def.tool.is_some_and(|tool| player.inventory.iter().any(|&(i, _)| i == tool))
+                                && add_item(&mut player.inventory, item);
+                        let n = 1 + u16::from(extra);
                         self.send_inventory(conn);
-                        let text = format!("You break the {} and get 1 {}.", def.name, item.def().name);
+                        let text = format!("You break the {} and get {n} {}.", def.name, item.def().name);
                         self.tell(conn, LogKind::Info, text);
                     }
                     drops => {
@@ -2267,6 +2272,52 @@ pub(crate) mod tests {
         let logs = break_east(&mut g, &mut rx, Tile::Tree, now);
         assert_eq!(g.players[&1].inventory, vec![(Item::Wood, 1)]);
         assert_eq!(logs, vec!["You break the tree and get 1 wood.".to_string()]);
+    }
+
+    #[test]
+    fn the_right_tool_in_the_bag_gives_one_more() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        for (tool, tile, item) in [
+            (Item::Axe, Tile::Tree, Item::Wood),
+            (Item::Axe, Tile::Pine, Item::Wood),
+            (Item::Pickaxe, Tile::Rock, Item::Stone),
+        ] {
+            g.players.get_mut(&1).unwrap().inventory = vec![(tool, 1)];
+            let logs = break_east(&mut g, &mut rx, tile, now);
+            assert_eq!(g.players[&1].inventory, vec![(tool, 1), (item, 2)], "{tile:?}");
+            let log = format!("You break the {} and get 2 {}.", tile.def().name, item.def().name);
+            assert_eq!(logs, [log]);
+        }
+    }
+
+    #[test]
+    fn a_tool_has_no_effect_on_other_tiles() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        for (tool, tile, item) in
+            [(Item::Axe, Tile::Rock, Item::Stone), (Item::Pickaxe, Tile::Wall, Item::Stone)]
+        {
+            g.players.get_mut(&1).unwrap().inventory = vec![(tool, 1)];
+            break_east(&mut g, &mut rx, tile, now);
+            assert_eq!(g.players[&1].inventory, vec![(tool, 1), (item, 1)], "{tile:?}");
+        }
+    }
+
+    #[test]
+    fn a_tool_on_a_nearly_full_stack_gives_only_what_fits() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Axe, 1), (Item::Wood, MAX_STACK - 1)];
+        let logs = break_east(&mut g, &mut rx, Tile::Tree, now);
+        assert_eq!(logs, ["You break the tree and get 1 wood."]);
+        assert_eq!(g.players[&1].inventory, vec![(Item::Axe, 1), (Item::Wood, MAX_STACK)]);
     }
 
     #[test]
