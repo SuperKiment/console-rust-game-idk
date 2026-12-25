@@ -3,7 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use idk_shared::content::{Effect, Item, Tile};
+use idk_shared::content::{Effect, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityId, LogKind};
 
@@ -41,6 +41,8 @@ const SCARECROW_RADIUS: i32 = 5;
 const GUARD_RADIUS: i32 = 5;
 /// Délai entre une morsure et l'action suivante de l'animal, en millisecondes.
 const BITE_DELAY_MS: u32 = 1500;
+/// Durée pendant laquelle un chasseur qui a volé son aliment à sa proie détale.
+const SNATCH_CALM: Duration = Duration::from_secs(30);
 
 /// Immobilité minimale de l'errance d'un animal sauvage la nuit (il dort).
 const SLEEP_IDLE: f32 = 0.95;
@@ -126,7 +128,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         .min_by_key(|p| p.dist(pos));
     let mut delay = ai.step_ms;
     let hunts = night && a.tamed_by.is_none() && !scared && ai.hunt_radius > 0;
-    let hunted = if hunts { prey(game, pos, ai.hunt_radius, def.food) } else { None };
+    let hunted = if hunts { prey(game, pos, ai.hunt_radius) } else { None };
 
     let intent = match (owner, nearest) {
         // Reste demandé par le maître : aucun mouvement, ni errance ni téléportation.
@@ -146,12 +148,24 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
             delay = ai.step_ms / 2;
             nearest.and_then(|n| n.dir_to(pos)).or_else(|| wander(game, 0.0))
         }
-        // chasse : approche en restant dans le noir, mord au contact
+        // chasse : approche en restant dans le noir ; au contact, vole son aliment et détale, sinon mord
         _ if let Some((conn, target)) = hunted => {
             if (target.x - pos.x).abs() + (target.y - pos.y).abs() <= 1 {
-                delay = BITE_DELAY_MS;
                 let label = game.animals()[&id].label();
-                game.hurt(conn, ai.bite, now, &[(conn, format!("{label} bites you!"))]);
+                let inventory = &mut game.players.get_mut(&conn).expect("player exists").inventory;
+                if remove_items(inventory, &[(def.food, 1)]) {
+                    game.send_inventory(conn);
+                    let food = def.food.def().name;
+                    game.tell(
+                        conn,
+                        LogKind::Info,
+                        format!("{label} snatches a {food} from your bag and runs off."),
+                    );
+                    game.animal_mut(id).scared_until = Some(now + SNATCH_CALM);
+                } else {
+                    delay = BITE_DELAY_MS;
+                    game.hurt(conn, ai.bite, now, &[(conn, format!("{label} bites you!"))]);
+                }
                 None
             } else {
                 path_dir(game, pos, target, ai.hunt_radius)
@@ -229,14 +243,13 @@ fn guard(game: &mut Game, pos: Pos, label: &str, now: Instant) {
     game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} barks at the {name}."));
 }
 
-/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent, sans
-/// `food` dans son sac et dans le noir. `None` si le chasseur est lui-même éclairé.
-fn prey(game: &mut Game, pos: Pos, radius: i32, food: Item) -> Option<(ConnId, Pos)> {
+/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent et dans
+/// le noir. `None` si le chasseur est lui-même éclairé.
+fn prey(game: &mut Game, pos: Pos, radius: i32) -> Option<(ConnId, Pos)> {
     let mut near: Vec<(ConnId, Pos)> = game
         .players
         .iter()
         .filter(|(_, p)| p.pos.dist(pos) <= radius && !p.asleep && !p.away)
-        .filter(|(_, p)| !p.inventory.iter().any(|&(i, c)| i == food && c > 0))
         .map(|(c, p)| (*c, p.pos))
         .collect();
     if near.is_empty() || game.is_lit(pos) {
@@ -379,7 +392,7 @@ mod tests {
     use super::*;
     use crate::game::{Event, unix_now};
     use crate::world::World;
-    use idk_shared::content::Species;
+    use idk_shared::content::{Item, Species};
     use idk_shared::protocol::{ClientMsg, MAX_HP, ServerMsg};
     use tokio::sync::mpsc::Receiver;
 
@@ -964,7 +977,7 @@ mod tests {
     #[test]
     fn wolf_does_not_bite_an_ineligible_player() {
         type Prepare = fn(&mut Game);
-        let cases: [(&str, Prepare); 5] = [
+        let cases: [(&str, Prepare); 4] = [
             ("de jour", |g| g.set_hour(12)),
             ("éclairé", |g| {
                 let p = g.players[&1].pos.step(Dir::West);
@@ -972,7 +985,6 @@ mod tests {
             }),
             ("couché", |g| g.players.get_mut(&1).unwrap().asleep = true),
             ("absent", |g| g.players.get_mut(&1).unwrap().away = true),
-            ("poisson", |g| g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, 1)]),
         ];
         for (case, prepare) in cases {
             for dx in [1, 8] {
@@ -982,6 +994,30 @@ mod tests {
                 assert_eq!(g.players[&1].hp, MAX_HP, "{case}, départ à {dx}");
             }
         }
+    }
+
+    #[test]
+    fn wolf_snatches_one_fish_and_runs_off() {
+        let (mut g, id, mut rx, now) = wolf_night(8);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, 2)];
+        while rx.try_recv().is_ok() {}
+        let mut at = now;
+        while g.players[&1].inventory == [(Item::Fish, 2)] {
+            assert!(at < now + Duration::from_secs(10), "rien de volé, loup à {}", wolf_dist(&g, id));
+            step(&mut g, at);
+            at += Duration::from_millis(50);
+        }
+        let msgs: Vec<ServerMsg> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Inventory(inv) if *inv == [(Item::Fish, 1)])));
+        let text = "The wolf snatches a fish from your bag and runs off.";
+        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Log(l) if l.text == text)));
+        // Il détale pendant `SNATCH_CALM` sans revenir voler ni mordre.
+        for i in 0..200 {
+            step(&mut g, at + Duration::from_millis(i * 50));
+        }
+        assert_eq!(g.players[&1].inventory, [(Item::Fish, 1)]);
+        assert_eq!(g.players[&1].hp, MAX_HP);
+        assert!(wolf_dist(&g, id) > 16, "{}", wolf_dist(&g, id));
     }
 
     #[test]
