@@ -9,12 +9,12 @@
 | 133-150 | — Console de l'hôte (stdin) |
 | 151-160 | — Animaux et index de tuiles |
 | 161-177 | — Sessions et déconnexions |
-| 178-206 | Monde par chunks |
-| 207-213 | — Streaming de chunks |
-| 214-234 | IA des animaux (paramétrique) |
-| 235-242 | — Nourrir et reproduction |
-| 243-275 | Sauvegarde |
-| 276-280 | Docs liées |
+| 178-210 | Monde par chunks |
+| 211-217 | — Streaming de chunks |
+| 218-238 | IA des animaux (paramétrique) |
+| 239-246 | — Nourrir et reproduction |
+| 247-279 | Sauvegarde |
+| 280-284 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -190,18 +190,22 @@ flowchart TD
     P --> R
     E --> R
     R --> L["World::load(cp)"]
-    L --> T["insère cp dans spawned, vide pending_spawns"]
+    L --> F{"première fois pour cp ?"}
+    F -- oui --> T["insère cp dans spawned, remplit le coffre de ruine, vide pending_spawns"]
     T --> Gm["Game crée les Animal"]
+    F -- non --> N["aucun animal, coffre inchangé"]
 ```
 
 - **Génération** (`generator.rs`) : déterministe pour une graine donnée. L'altitude vient de `fbm(seed, x, y, 160.0, 5)`, la température et l'humidité de deux autres champs de bruit ; `Biome::select(altitude, température, humidité)` choisit le biome parmi la table `BIOMES` (bande d'altitude, puis climat le plus proche). La tuile est tirée dans la palette pondérée du biome, par hachage de la position.
+- **Ruines** : `Generator::ruin(cp)` renvoie le coin nord-ouest d'une ruine de 7×7 cases, ou `None`. `hash2(seed ^ 0x2019, cp.x, cp.y)` décide la présence (1 chunk sur `RUIN_ODDS` = 20) et la position (la ruine tient dans le chunk). Aucune ruine si l'un des 4 coins ou le centre est dans `NO_RUIN_BIOMES` (`DeepLake`, `Lake`, `Shore`, `Mountain`, `Peak`). `generate` pose le dessin `RUIN` (`.` = terrain inchangé) avant le tirage des animaux, sans consommer le RNG, et renvoie le coin dans `Generated.ruin`, gardé dans `Chunk.ruin` (aussi pour les chunks restaurés). La ruine vient de la génération : le chunk n'est pas `modified`.
+- **Butin des ruines** : à la première `load` du chunk, si la case du coffre (`ruin_chest(coin)`) est toujours un `Chest`, `chests` reçoit `ruin_loot(cp)` (3 lignes différentes de `LOOT`, tirées d'un `Rng` dérivé du même hachage), sans écraser un contenu existant. Un coffre vidé reste vide : `cp` est dans `spawned`, sauvegardé. Monde antérieur aux ruines : un chunk déjà dans `spawned` a le terrain de la ruine et un coffre vide ; un chunk modifié garde ses tuiles, sans ruine.
 - **Apparitions** : à la génération, on tire les animaux selon `spawns` du biome central du chunk (moyenne par espèce, partie entière plus tirage de la partie fractionnaire). Ils attendent dans `pending_spawns`.
-- **`load(cp)`** : renvoie les animaux une seule fois (première insertion dans `spawned`). Lire une tuile avant n'efface pas les animaux (test `reading_a_tile_does_not_lose_the_chunk_animals`).
-- **`spawned`** : ensemble des chunks dont les animaux ont déjà été créés. Il survit aux redémarrages et évite les doublons : un chunk régénéré après redémarrage n'a plus de `pending_spawns`.
+- **`load(cp)`** : remplit le coffre de ruine et renvoie les animaux une seule fois (première insertion dans `spawned`). Lire une tuile avant n'efface pas les animaux (test `reading_a_tile_does_not_lose_the_chunk_animals`).
+- **`spawned`** : ensemble des chunks déjà chargés une fois (animaux créés, coffre de ruine rempli). Il survit aux redémarrages et évite les doublons : un chunk régénéré après redémarrage n'a plus de `pending_spawns`.
 - **`signs`** : `HashMap<Pos, String>`, texte des panneaux (`sign`, `set_sign` tronqué à `MAX_SIGN` = 120 caractères, `signs()`). `set_tile` supprime l'entrée dès que la nouvelle tuile n'est pas `Tile::Sign`. Sauvegardé dans `SaveData.signs`, réinjecté par `from_save` (pas par `World::restore`).
 - **`chests`** : `HashMap<Pos, Inventory>`, contenu des coffres (`chest`, `chest_mut` crée l'entrée vide, l'appelant garantit `Tile::Chest`, `chests()`). `set_tile` supprime l'entrée dès que la nouvelle tuile n'est pas `Tile::Chest`. Sauvegardé dans `SaveData.chests` (coffres non vides), réinjecté par `from_save`. `break_tile` refuse de casser un coffre non vide (« The chest is not empty. »).
 - **`modified`** : un chunk dont une tuile a changé (`set_tile`) est sauvegardé en entier ; les autres sont régénérés au chargement.
-- **Point d'apparition** (`spawn_point`) : anneaux carrés autour de (0, 0), échantillonnés toutes les 8 tuiles, d'abord dans `Plains` ou `Meadow`, sinon un biome dont l'altitude minimale est ≥ `LAND_MIN` (-0,3, donc hors `shore`), sur une tuile praticable. Calculé une fois (`OnceCell`).
+- **Point d'apparition** (`spawn_point`) : anneaux carrés autour de (0, 0), échantillonnés toutes les 8 tuiles, d'abord dans `Plains` ou `Meadow`, sinon un biome dont l'altitude minimale est ≥ `LAND_MIN` (-0,3, donc hors `shore`), sur une tuile praticable, hors du carré d'une ruine (`in_ruin`). Calculé une fois (`OnceCell`).
 - **Connexion** (`Game::join`, `crates/server/src/game.rs`) : la position de départ (sauvegardée si le joueur était hors ligne, sinon `spawn_point`) est lue dans le monde modifié. Si la tuile n'est plus praticable (mur posé entre-temps), `nearest_walkable` prend la tuile praticable la plus proche (anneaux carrés, rayon max 32). `build` ne protège donc que les joueurs en ligne.
 
 ### Streaming de chunks
@@ -250,7 +254,7 @@ Priorité de décision dans `act` : animal `staying` ne bouge pas du tout (ni er
 | `seed`, `next_id` | graine du monde, prochain identifiant d'entité |
 | `players` | `SavedPlayer { name, pos, facing, inventory, home, last_seen }` (`home: Option<Pos>`, `/sethome` ; `last_seen` : secondes Unix, l'ordre des champs est le format) des joueurs connectés et hors ligne ; à la reconnexion sous le même nom, le joueur reprend sa position, son inventaire et son home (`Game.offline`, qui stocke aussi `last_seen`). `last_seen` est posé à `leave` (`game::unix_now`) ; à la sauvegarde, un joueur en ligne prend l'heure courante, un hors ligne garde la valeur stockée |
 | `chunks` | chunks modifiés uniquement |
-| `spawned` | chunks dont les animaux ont été créés |
+| `spawned` | chunks déjà chargés une fois (animaux créés, coffre de ruine rempli) |
 | `animals` | `(espèce, position, maître, staying, nom)` (`SavedAnimal`) ; de nouveaux identifiants sont attribués au chargement ; deux animaux sur la même tuile : le second est ignoré (avertissement) |
 | `signs` | `(position, texte)` des panneaux (ajouté en v6) ; au chargement (`from_save`, après `World::restore`, via `set_sign`), un texte sur une tuile qui n'est pas un `Sign` est ignoré |
 | `chests` | `(position, contenu)` des coffres non vides (`Inventory`, dernier champ, ajouté en v7) ; `to_save` ignore les coffres vides ; au chargement (`from_save`, via `chest_mut`), un contenu sur une tuile qui n'est pas un `Chest` est ignoré |
