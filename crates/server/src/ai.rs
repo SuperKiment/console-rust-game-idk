@@ -1,6 +1,6 @@
 //! Animal behaviour: one generic routine driven by each species' [`Ai`] parameters.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use idk_shared::content::{Effect, Item, Tile};
@@ -154,7 +154,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
                 game.hurt(conn, ai.bite, now, &[(conn, format!("{label} bites you!"))]);
                 None
             } else {
-                pos.dir_to(target).filter(|d| !game.is_lit(pos.step(*d)))
+                path_dir(game, pos, target, ai.hunt_radius)
             }
         }
         // rayon 0 = jamais, même joueur sur la tuile de l'animal (les joueurs le traversent)
@@ -244,6 +244,28 @@ fn prey(game: &mut Game, pos: Pos, radius: i32, food: Item) -> Option<(ConnId, P
     }
     near.sort_by_key(|(_, p)| p.dist(pos));
     near.into_iter().find(|(_, p)| !game.is_lit(*p))
+}
+
+/// Première direction d'un plus court chemin de `from` à `to` (parcours en largeur), par des cases libres,
+/// dans le noir et à `radius` ou moins de `from`. `to` est l'arrivée même si elle est occupée. `None` sans
+/// chemin.
+fn path_dir(game: &mut Game, from: Pos, to: Pos, radius: i32) -> Option<Dir> {
+    let mut seen = HashSet::from([from]);
+    let mut queue = VecDeque::from([(from, None)]);
+    while let Some((pos, first)) = queue.pop_front() {
+        for d in Dir::ALL {
+            let next = pos.step(d);
+            let first = first.unwrap_or(d);
+            if next == to {
+                return Some(first);
+            }
+            // `free` avant `is_lit`, bien plus coûteux (il lit tout le voisinage).
+            if next.dist(from) <= radius && seen.insert(next) && free(game, next) && !game.is_lit(next) {
+                queue.push_back((next, Some(first)));
+            }
+        }
+    }
+    None
 }
 
 /// Immobilité d'errance d'un animal sauvage : au moins `SLEEP_IDLE` la nuit.
@@ -960,6 +982,31 @@ mod tests {
                 assert_eq!(g.players[&1].hp, MAX_HP, "{case}, départ à {dx}");
             }
         }
+    }
+
+    #[test]
+    fn hunting_wolf_walks_around_a_wall() {
+        // Mur de 7 tuiles entre le loup et alice, passage aux deux bouts.
+        let (mut g, id, _rx, now) = wolf_night(5);
+        let o = g.players[&1].pos;
+        for dy in -3..=3 {
+            g.world.set_tile(Pos::new(o.x + 2, o.y + dy), Tile::Wall);
+        }
+        run(&mut g, now, 20);
+        assert!(g.players[&1].hp < MAX_HP, "jamais mordu, loup à {}", wolf_dist(&g, id));
+    }
+
+    #[test]
+    fn walled_in_player_is_never_bitten() {
+        let (mut g, _, _rx, now) = wolf_night(5);
+        let o = g.players[&1].pos;
+        for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
+            if (dx, dy) != (0, 0) {
+                g.world.set_tile(Pos::new(o.x + dx, o.y + dy), Tile::Wall);
+            }
+        }
+        run(&mut g, now, 30);
+        assert_eq!(g.players[&1].hp, MAX_HP);
     }
 
     #[test]
