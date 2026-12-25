@@ -15,6 +15,8 @@ pub struct TileDef {
     pub drops: Option<Item>,
     /// Objet qui donne 1 `drops` de plus au joueur qui l'a dans son sac (`None` = aucun).
     pub tool: Option<Item>,
+    /// Comme `bonus`, mais seulement si le sac contient `tool` (`None` = rien).
+    pub tool_bonus: Option<(Item, u32)>,
     /// Objet donné en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n
     /// (1 = toujours ; `None` = rien).
     pub bonus: Option<(Item, u32)>,
@@ -40,6 +42,7 @@ const GROUND: TileDef = TileDef {
     breaks_into: None,
     drops: None,
     tool: None,
+    tool_bonus: None,
     bonus: None,
     cost: &[],
     connects: false,
@@ -66,7 +69,7 @@ content_table! {
         Tree => TileDef { name: "tree", glyph: glyph('T', '♣', "🌳"), fg: Rgb(60, 170, 70), breaks_into: Some(Tile::Stump), drops: Some(Item::Wood), tool: Some(Item::Axe), ..OBSTACLE },
         Pine => TileDef { name: "pine", glyph: glyph('A', '♠', "🌲"), fg: Rgb(40, 130, 90), breaks_into: Some(Tile::PineStump), drops: Some(Item::Wood), tool: Some(Item::Axe), ..OBSTACLE },
         Cactus => TileDef { name: "cactus", glyph: glyph('!', '¥', "🌵"), fg: Rgb(110, 180, 80), breaks_into: Some(Tile::Sand), drops: Some(Item::Fiber), ..OBSTACLE },
-        Rock => TileDef { name: "rock", glyph: glyph('^', '▲', "▲▲"), fg: Rgb(160, 150, 140), bg: Some(Rgb(40, 38, 36)), breaks_into: Some(Tile::Gravel), drops: Some(Item::Stone), tool: Some(Item::Pickaxe), ..OBSTACLE },
+        Rock => TileDef { name: "rock", glyph: glyph('^', '▲', "▲▲"), fg: Rgb(160, 150, 140), bg: Some(Rgb(40, 38, 36)), breaks_into: Some(Tile::Gravel), drops: Some(Item::Stone), tool: Some(Item::Pickaxe), tool_bonus: Some((Item::Iron, 6)), ..OBSTACLE },
         Wall => TileDef { name: "wall", glyph: glyph('#', '#', "##"), fg: Rgb(200, 190, 170), bg: Some(Rgb(48, 44, 40)), drops: Some(Item::Stone), cost: &[(Item::Stone, 1)], connects: true, ..OBSTACLE },
         Door => TileDef { name: "door", glyph: glyph('+', '▣', "🚪"), fg: Rgb(170, 110, 60), bg: Some(Rgb(70, 45, 25)), drops: Some(Item::Wood), cost: &[(Item::Wood, 2)], toggles_to: Some(Tile::OpenDoor), ..OBSTACLE },
         OpenDoor => TileDef { name: "open door", glyph: glyph('\'', '▢', "▢ "), fg: Rgb(170, 110, 60), bg: Some(Rgb(70, 45, 25)), breaks_into: Some(Tile::Dirt), drops: Some(Item::Wood), toggles_to: Some(Tile::Door), ..GROUND },
