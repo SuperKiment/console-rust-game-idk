@@ -2,13 +2,8 @@
 | Lignes | Section |
 |---|---|
 | 22-28 | Glyphes |
-<<<<<<< Updated upstream
-| 29-48 | Exemples |
-| 49-51 | Tests de non-régression |
-=======
 | 29-50 | Exemples |
 | 51-53 | Tests de non-régression |
->>>>>>> Stashed changes
 # Ajouter du contenu (tuiles, biomes, animaux, effets, objets)
 
 Tout le contenu est déclaré dans des tables de `crates/shared/src/content/`, via la macro `content_table!` (`content/mod.rs`). Une ligne de table génère à la fois la variante d'enum (identifiant réseau et de sauvegarde) et sa définition : impossible de les désynchroniser.
@@ -42,11 +37,8 @@ Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur, `damage`, `h
 Recette de cuisine : une ligne `(ingrédients, résultat)` dans `RECIPES` (`crates/server/src/game.rs`). Au feu de camp, `Game::make` prend la première recette de la table que le sac couvre : l'ordre des lignes fait la priorité, du plat le plus riche au plus simple (sinon le plus simple prend toujours ses ingrédients). `/cook <plat>` choisit une recette précise.
 
 Recette d'établi : une ligne dans `CRAFTS` (même fichier, même forme que `RECIPES`). `/craft <objet>` la fabrique ; `e` face à l'établi affiche seulement la liste. Une nouvelle station de fabrication est une constante `Station` (tuile, verbe, en-tête, table) comme `CAMPFIRE` et `WORKBENCH`.
-<<<<<<< Updated upstream
-=======
 
 Outil : `tool: Some(Item::X)` donne 1 `drops` de plus au joueur qui a `X` dans son sac quand il casse la tuile (s'il tient dans la pile) ; la tuile doit avoir un `drops` (test `tool_tiles_have_a_drop`). `Tree` et `Pine` : `Axe` ; `Rock` : `Pickaxe`. `build` rend toujours 1 objet de la tuile remplacée.
->>>>>>> Stashed changes
 
 Objet en plus : `bonus: Some((Item::X, n))` donne `X` en plus de `drops` quand un joueur casse la tuile, avec 1 chance sur n (1 = toujours) ; la tuile doit avoir `breaks_into: Some(_)` et n >= 1 (test `bonus_tiles_are_breakable_with_valid_odds`). `TallGrass` donne ainsi une graine 1 fois sur 3, `Wheat` toujours une. Le serveur le tire dans `break_tile` (`Game.rng`) ; `build` ne le donne pas.
 
