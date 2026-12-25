@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use idk_shared::protocol::{LogKind, LogLine};
+use idk_shared::protocol::{LogKind, LogLine, MAX_HP};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -209,7 +209,15 @@ fn draw_bar(f: &mut Frame, app: &App, area: Rect) {
             None => app
                 .state
                 .my_pos()
-                .map(|p| format!(" Ln {}, Col {}{}", editor_coord(p.y), editor_coord(p.x), deps(app)))
+                .map(|p| {
+                    format!(
+                        " Ln {}, Col {}{}{}",
+                        editor_coord(p.y),
+                        editor_coord(p.x),
+                        checks(app),
+                        deps(app)
+                    )
+                })
                 .unwrap_or_default(),
         },
     };
@@ -222,6 +230,14 @@ fn draw_bar(f: &mut Frame, app: &App, area: Rect) {
 /// Coordonnée affichée comme un numéro de ligne/colonne d'éditeur : 1..=10000, jamais négative ni nulle.
 fn editor_coord(v: i32) -> i32 {
     v.rem_euclid(10_000) + 1
+}
+
+/// PV déguisés en vérifications réussies : ` | checks 8/10` (vide à PV pleins ou inconnus).
+fn checks(app: &App) -> String {
+    match app.state.hp {
+        Some(hp) if hp < MAX_HP => format!(" | checks {hp}/{MAX_HP}"),
+        _ => String::new(),
+    }
 }
 
 /// Inventaire déguisé en dépendances : ` | deps: wood=12 stone=3` (vide si le sac l'est).
@@ -356,33 +372,73 @@ mod tests {
         assert!(screen.contains("FINMSG") && screen.contains("derniere"), "{screen}");
     }
 
-    #[test]
-    fn inventory_shows_as_deps_in_the_status_bar() {
-        use idk_shared::content::Item;
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
+    /// App incognito connectée, joueur en (3, 4).
+    fn joined_app() -> App {
+        use idk_shared::protocol::{EntityView, Look, ServerMsg};
         let mut app = App::for_test(Status::Online);
         let now = Instant::now();
-        app.state.apply(idk_shared::protocol::ServerMsg::Welcome { id: 1, name: "bob".into(), seed: 1 }, now);
+        app.state.apply(ServerMsg::Welcome { id: 1, name: "bob".into(), seed: 1 }, now);
         app.state.apply(
-            idk_shared::protocol::ServerMsg::Entities(vec![idk_shared::protocol::EntityView {
+            ServerMsg::Entities(vec![EntityView {
                 id: 1,
                 pos: idk_shared::geo::Pos { x: 3, y: 4 },
                 facing: idk_shared::geo::Dir::South,
-                look: idk_shared::protocol::Look::Player { name: "bob".into(), color: 0 },
+                look: Look::Player { name: "bob".into(), color: 0 },
             }]),
             now,
         );
         app.incognito = true;
-        let draw_screen = |app: &App| {
-            let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
-            term.draw(|f| draw(f, app)).unwrap();
-            term.backend().to_string()
-        };
-        assert!(!draw_screen(&app).contains("deps"));
+        app
+    }
+
+    fn draw_screen(app: &App, width: u16) -> String {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let mut term = Terminal::new(TestBackend::new(width, 40)).unwrap();
+        term.draw(|f| draw(f, app)).unwrap();
+        term.backend().to_string()
+    }
+
+    #[test]
+    fn inventory_shows_as_deps_in_the_status_bar() {
+        use idk_shared::content::Item;
+        let mut app = joined_app();
+        assert!(!draw_screen(&app, 120).contains("deps"));
         app.state.inventory = vec![(Item::Wood, 12), (Item::Stone, 3)];
-        let screen = draw_screen(&app);
+        let screen = draw_screen(&app, 120);
         assert!(screen.contains("Ln 5, Col 4 | deps: wood=12 stone=3"), "{screen}");
         assert!(screen.contains("users"), "{screen}");
+    }
+
+    #[test]
+    fn missing_hp_shows_as_checks_in_the_status_bar() {
+        use idk_shared::content::Item;
+        let mut app = joined_app();
+        app.state.inventory = vec![(Item::Wood, 12)];
+        app.state.hp = Some(8);
+        let screen = draw_screen(&app, 120);
+        assert!(screen.contains("Ln 5, Col 4 | checks 8/10 | deps: wood=12"), "{screen}");
+    }
+
+    #[test]
+    fn full_or_unknown_hp_leaves_the_status_bar_unchanged() {
+        let mut app = joined_app();
+        for hp in [None, Some(MAX_HP)] {
+            app.state.hp = hp;
+            let screen = draw_screen(&app, 120);
+            assert!(screen.contains("Ln 5, Col 4"), "{screen}");
+            assert!(!screen.contains("checks"), "{screen}");
+        }
+    }
+
+    #[test]
+    fn checks_stay_visible_at_80_columns_with_a_full_bag() {
+        use idk_shared::content::Item;
+        let mut app = joined_app();
+        app.state.hp = Some(8);
+        app.state.inventory = Item::ALL.iter().take(15).map(|&item| (item, 99)).collect();
+        assert_eq!(app.state.inventory.len(), 15);
+        let screen = draw_screen(&app, 80);
+        assert!(screen.contains("checks 8/10"), "{screen}");
     }
 }
