@@ -40,6 +40,9 @@ async fn main() -> std::io::Result<()> {
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
+        // Sinon, terminal disparu (SIGHUP) : l'erreur d'écriture part sur stderr, disparu aussi, et `eprintln!`
+        // panique avant la sauvegarde.
+        .log_internal_errors(false)
         .init();
     let args = Args::parse();
     let listener = tokio::net::TcpListener::bind((args.bind.as_str(), args.port)).await?;
@@ -58,11 +61,14 @@ async fn shutdown_signal() {
     let ctrl_c = tokio::signal::ctrl_c();
     #[cfg(unix)]
     {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("install SIGTERM handler");
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+        // Fenêtre du terminal fermée.
+        let mut hangup = signal(SignalKind::hangup()).expect("install SIGHUP handler");
         tokio::select! {
             _ = ctrl_c => {}
             _ = term.recv() => {}
+            _ = hangup.recv() => {}
         }
     }
     #[cfg(not(unix))]

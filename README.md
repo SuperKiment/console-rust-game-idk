@@ -191,6 +191,6 @@ La barre d'état déguise le sac en `deps:` et, seulement quand des points de vi
 
 ## Sauvegarde du monde
 
-Le serveur sauvegarde toutes les 60 s et à l'arrêt (`ctrl-c` ou SIGTERM). En docker, le monde vit dans le volume nommé `world` (`/data`) ; `docker compose down` le garde, `docker compose down -v` le supprime.
+Le serveur sauvegarde toutes les 60 s et à l'arrêt (`ctrl-c`, SIGTERM ou fermeture de la fenêtre du terminal). En docker, le monde vit dans le volume nommé `world` (`/data`) ; `docker compose down` le garde, `docker compose down -v` le supprime.
 
 Copies tournantes : `world.bin.1` (la plus récente) à `world.bin.N`, `N` = `--backups` (défaut 3, 0 = aucune). Rotation au démarrage (après lecture réussie) puis toutes les 10 autosaves (10 min), pas à l'arrêt. Restauration manuelle : serveur arrêté, copier `world.bin.N` sur `world.bin`. Si `world.bin` est illisible, le serveur refuse de démarrer et indique les copies.
