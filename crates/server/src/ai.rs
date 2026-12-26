@@ -21,7 +21,7 @@ const FOLLOW_DIST: i32 = 2;
 /// Un animal sauvage s'approche d'un joueur qui porte son aliment à cette distance ou moins.
 const LURE_RADIUS: i32 = 6;
 /// Radius within which animal sounds appear in the log (they are always shown as effects).
-const HEAR_RADIUS: i32 = 10;
+pub(crate) const HEAR_RADIUS: i32 = 10;
 /// Une bête dont le maître est hors ligne depuis au moins ce délai (secondes réelles, 7 jours) peut être apprivoisée par un autre.
 const TAME_EXPIRY_SECS: u64 = 7 * 24 * 3600;
 /// Durée pendant laquelle un animal nourri est prêt à se reproduire.
@@ -129,18 +129,20 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     let threat = game
         .players
         .values()
-        .filter(|p| !p.inventory.iter().any(|&(i, c)| i == def.food && c > 0))
+        .filter(|p| !p.inventory.iter().any(|&(i, c)| Some(i) == def.food && c > 0))
         .map(|p| p.pos)
         .min_by_key(|p| p.dist(pos));
     let lure = game
         .players
         .values()
-        .filter(|p| p.inventory.iter().any(|&(i, c)| i == def.food && c > 0))
+        .filter(|p| p.inventory.iter().any(|&(i, c)| Some(i) == def.food && c > 0))
         .map(|p| p.pos)
         .min_by_key(|p| p.dist(pos));
     let mut delay = ai.step_ms;
-    let hunts = night && a.tamed_by.is_none() && !scared && ai.hunt_radius > 0;
-    let hunted = if hunts { prey(game, pos, ai.hunt_radius) } else { None };
+    // Un adversaire (`Ai::hp`) chasse à toute heure, sans rester dans le noir.
+    let hunts = (night || ai.hp > 0) && a.tamed_by.is_none() && !scared && ai.hunt_radius > 0;
+    let keeps_dark = ai.hp == 0;
+    let hunted = if hunts { prey(game, pos, ai.hunt_radius, keeps_dark) } else { None };
 
     let intent = match (owner, nearest) {
         // Reste demandé par le maître : aucun mouvement, ni errance ni téléportation.
@@ -161,14 +163,16 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
             delay = ai.step_ms / 2;
             nearest.and_then(|n| n.dir_to(pos)).or_else(|| wander(game, 0.0))
         }
-        // chasse : approche en restant dans le noir ; au contact, vole son aliment et détale, sinon mord
+        // chasse : approche (dans le noir si `keeps_dark`) ; au contact, vole son aliment et détale, sinon mord
         _ if let Some((conn, target)) = hunted => {
             if (target.x - pos.x).abs() + (target.y - pos.y).abs() <= 1 {
                 let label = game.animals()[&id].label();
                 let inventory = &mut game.players.get_mut(&conn).expect("player exists").inventory;
-                if remove_items(inventory, &[(def.food, 1)]) {
+                if let Some(food) = def.food
+                    && remove_items(inventory, &[(food, 1)])
+                {
                     game.send_inventory(conn);
-                    let food = def.food.def().name;
+                    let food = food.def().name;
                     game.tell(
                         conn,
                         LogKind::Info,
@@ -177,11 +181,12 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
                     game.animal_mut(id).scared_until = Some(now + SNATCH_CALM);
                 } else {
                     delay = BITE_DELAY_MS;
-                    game.hurt(conn, ai.bite, now, &[(conn, format!("{label} bites you!"))]);
+                    let verb = if ai.hp > 0 { "strikes" } else { "bites" };
+                    game.hurt(conn, ai.bite, now, &[(conn, format!("{label} {verb} you!"))]);
                 }
                 None
             } else {
-                path_dir(game, pos, target, ai.hunt_radius)
+                path_dir(game, pos, target, ai.hunt_radius, keeps_dark)
             }
         }
         // rayon 0 = jamais, même joueur sur la tuile de l'animal (les joueurs le traversent)
@@ -205,7 +210,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         _ => wander(game, wander_idle(ai.idle, night)),
     };
     if let Some(dir) = intent {
-        try_step(game, id, dir, hunted.is_some());
+        try_step(game, id, dir, hunted.is_some() && keeps_dark);
     }
 
     let a = &game.animals()[&id];
@@ -242,7 +247,8 @@ fn guard(game: &mut Game, pos: Pos, label: &str, now: Instant) {
     let near: Vec<(EntityId, &str)> = game
         .animals()
         .values()
-        .filter(|a| a.tamed_by.is_none() && a.species.def().ai.hunt_radius > 0)
+        // Un adversaire (`Ai::hp`) ne s'effraie pas.
+        .filter(|a| a.tamed_by.is_none() && a.species.def().ai.hunt_radius > 0 && a.species.def().ai.hp == 0)
         .filter(|a| a.pos().dist(pos) <= GUARD_RADIUS && a.scared_until.is_none_or(|t| t <= now))
         .map(|a| (a.id, a.species.def().name))
         .collect();
@@ -256,27 +262,28 @@ fn guard(game: &mut Game, pos: Pos, label: &str, now: Instant) {
     game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} barks at the {name}."));
 }
 
-/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent, sans
-/// lumière dans son sac (`ItemDef::light`) et dans le noir. `None` si le chasseur est lui-même éclairé.
-fn prey(game: &mut Game, pos: Pos, radius: i32) -> Option<(ConnId, Pos)> {
+/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent. Avec
+/// `keeps_dark`, il faut aussi qu'il soit sans lumière dans son sac (`ItemDef::light`) et dans le noir, et
+/// `None` si le chasseur est lui-même éclairé.
+fn prey(game: &mut Game, pos: Pos, radius: i32, keeps_dark: bool) -> Option<(ConnId, Pos)> {
     let mut near: Vec<(ConnId, Pos)> = game
         .players
         .iter()
         .filter(|(_, p)| p.pos.dist(pos) <= radius && !p.asleep && !p.away)
-        .filter(|(_, p)| !p.inventory.iter().any(|(i, _)| i.def().light > 0))
+        .filter(|(_, p)| !keeps_dark || !p.inventory.iter().any(|(i, _)| i.def().light > 0))
         .map(|(c, p)| (*c, p.pos))
         .collect();
-    if near.is_empty() || game.is_lit(pos) {
+    if near.is_empty() || (keeps_dark && game.is_lit(pos)) {
         return None;
     }
     near.sort_by_key(|(_, p)| p.dist(pos));
-    near.into_iter().find(|(_, p)| !game.is_lit(*p))
+    near.into_iter().find(|(_, p)| !(keeps_dark && game.is_lit(*p)))
 }
 
-/// Première direction d'un plus court chemin de `from` à `to` (parcours en largeur), par des cases libres,
-/// dans le noir et à `radius` ou moins de `from`. `to` est l'arrivée même si elle est occupée. `None` sans
-/// chemin.
-fn path_dir(game: &mut Game, from: Pos, to: Pos, radius: i32) -> Option<Dir> {
+/// Première direction d'un plus court chemin de `from` à `to` (parcours en largeur), par des cases libres à
+/// `radius` ou moins de `from`, et dans le noir avec `keeps_dark`. `to` est l'arrivée même si elle est
+/// occupée. `None` sans chemin.
+fn path_dir(game: &mut Game, from: Pos, to: Pos, radius: i32, keeps_dark: bool) -> Option<Dir> {
     let mut seen = HashSet::from([from]);
     let mut queue = VecDeque::from([(from, None)]);
     while let Some((pos, first)) = queue.pop_front() {
@@ -287,7 +294,11 @@ fn path_dir(game: &mut Game, from: Pos, to: Pos, radius: i32) -> Option<Dir> {
                 return Some(first);
             }
             // `free` avant `is_lit`, bien plus coûteux (il lit tout le voisinage).
-            if next.dist(from) <= radius && seen.insert(next) && free(game, next) && !game.is_lit(next) {
+            if next.dist(from) <= radius
+                && seen.insert(next)
+                && free(game, next)
+                && !(keeps_dark && game.is_lit(next))
+            {
                 queue.push_back((next, Some(first)));
             }
         }
@@ -353,12 +364,13 @@ pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: 
     let (def, pos, tamed_by, label) = (a.species.def(), a.pos(), a.tamed_by.clone(), a.label());
     let (can_eat, fed) = (a.can_eat(now), is_fed(a, now));
     if can_eat
-        && remove_items(&mut game.players.get_mut(&conn).expect("player exists").inventory, &[(def.food, 1)])
+        && let Some(food) = def.food
+        && remove_items(&mut game.players.get_mut(&conn).expect("player exists").inventory, &[(food, 1)])
     {
         game.animal_mut(id).fed_until = Some(now + FED_FOR);
         game.send_inventory(conn);
         game.effect(pos, Effect::Heart);
-        game.tell(conn, LogKind::Info, format!("{label} eats the {}.", def.food.def().name));
+        game.tell(conn, LogKind::Info, format!("{label} eats the {}.", food.def().name));
         return;
     }
     if let Some(line) = game.rng.pick(def.pet) {
@@ -1266,5 +1278,86 @@ mod tests {
         g.animal_mut(wolf).next_step = now;
         run(&mut g, now, 8);
         assert_eq!(g.players[&1].hp, MAX_HP);
+    }
+
+    #[test]
+    fn guardian_strikes_by_day_in_the_light_and_despite_a_lantern() {
+        type Prepare = fn(&mut Game);
+        let cases: [(&str, Prepare); 4] = [
+            ("de jour", |g| g.set_hour(12)),
+            ("de nuit", |g| g.set_hour(21)),
+            ("éclairé", |g| {
+                g.set_hour(21);
+                // Feu (rayon 8) entre les deux : joueur, gardien et chemin sont éclairés.
+                let p = g.players[&1].pos;
+                g.world.set_tile(Pos::new(p.x + 2, p.y - 1), Tile::Campfire);
+            }),
+            ("porte une lanterne", |g| {
+                g.set_hour(21);
+                g.players.get_mut(&1).unwrap().inventory = vec![(Item::Lantern, 1)];
+            }),
+        ];
+        for (case, prepare) in cases {
+            let (mut g, id, mut rx, now) = setup(Species::Guardian, (5, 0));
+            prepare(&mut g);
+            drain_msgs(&mut rx);
+            let mut at = now;
+            while g.players[&1].hp == MAX_HP {
+                assert!(at < now + Duration::from_secs(10), "{case} : jamais frappé");
+                step(&mut g, at);
+                at += Duration::from_millis(50);
+            }
+            assert_eq!(g.players[&1].hp, MAX_HP - 3, "{case}");
+            assert_eq!(g.animals()[&id].pos().dist(g.players[&1].pos), 1, "{case}");
+            assert!(logged(&mut rx, "The guardian strikes you!"), "{case}");
+        }
+    }
+
+    #[test]
+    fn guardian_ignores_a_sleeping_or_away_player() {
+        for (case, asleep, away) in [("couché", true, false), ("absent", false, true)] {
+            let (mut g, id, _rx, now) = setup(Species::Guardian, (3, 0));
+            let p = g.players.get_mut(&1).unwrap();
+            (p.asleep, p.away) = (asleep, away);
+            let pos = g.animals()[&id].pos();
+            run(&mut g, now, 10);
+            assert_eq!(g.animals()[&id].pos(), pos, "{case}");
+            assert_eq!(g.players[&1].hp, MAX_HP, "{case}");
+        }
+    }
+
+    #[test]
+    fn guardian_stands_still_without_prey_in_range() {
+        let (mut g, id, _rx, now) = setup(Species::Guardian, (9, 0));
+        let pos = g.animals()[&id].pos();
+        run(&mut g, now, 30);
+        assert_eq!(g.animals()[&id].pos(), pos);
+        assert_eq!(g.players[&1].hp, MAX_HP);
+    }
+
+    #[test]
+    fn tamed_dog_does_not_scare_the_guardian() {
+        let (mut g, dog, mut rx, now) = setup(Species::Dog, (0, 1));
+        let d = g.animal_mut(dog);
+        d.tamed_by = Some("alice".into());
+        d.staying = true;
+        let p = g.animals()[&dog].pos();
+        let guardian = g.insert_animal(Species::Guardian, Pos::new(p.x + 3, p.y), None, false, now).unwrap();
+        drain_msgs(&mut rx);
+        run(&mut g, now, 5);
+        assert_eq!(g.animals()[&guardian].scared_until, None);
+        assert!(
+            !drain_msgs(&mut rx).iter().any(|m| matches!(m, ServerMsg::Log(l) if l.text.contains("barks")))
+        );
+        assert!(g.players[&1].hp < MAX_HP, "le gardien attaque malgré le chien");
+    }
+
+    #[test]
+    fn guardian_stays_in_the_morning() {
+        let (mut g, id, _rx, now) = setup(Species::Guardian, (9, 0));
+        g.set_hour(12);
+        // Chaque tick espacé d'une minute passe par `Game::prowl`.
+        g.tick(now + Duration::from_secs(60));
+        assert!(g.animals().contains_key(&id));
     }
 }
