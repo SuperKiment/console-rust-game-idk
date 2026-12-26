@@ -15,7 +15,7 @@ pub use generator::Generator;
 
 /// Longueur maximale (en caractères) du texte d'un panneau.
 pub const MAX_SIGN: usize = 120;
-/// Portée, en chunks, de la recherche de la ruine suivante.
+/// Portée, en chunks, des recherches d'un panneau de ruine (ruine suivante, comptoir).
 const NEXT_RUIN_CHUNKS: i32 = 12;
 
 pub struct Chunk {
@@ -73,10 +73,13 @@ impl World {
                 self.chests.entry(chest).or_insert_with(|| self.generator.ruin_loot(cp));
             }
             if has_sign && !self.signs.contains_key(&sign) {
-                let text = match self.next_ruin(sign) {
+                let mut text = match self.next_ruin(sign) {
                     Some(p) => format!("Another ruin lies {} tiles {}.", sign.dist(p), sign.compass(p)),
                     None => "Nothing but wind beyond these walls.".to_string(),
                 };
+                if let Some(p) = self.nearest_outpost(sign) {
+                    text += &format!(" Traders camp {} tiles {}.", sign.dist(p), sign.compass(p));
+                }
                 self.set_sign(sign, text);
             }
         }
@@ -86,12 +89,15 @@ impl World {
     /// Coffre de la ruine la plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins, dont le chunk n'a
     /// jamais été chargé.
     fn next_ruin(&self, from: Pos) -> Option<Pos> {
-        let (c, r) = (from.chunk(), NEXT_RUIN_CHUNKS);
-        (-r..=r)
-            .flat_map(|dy| (-r..=r).map(move |dx| ChunkPos::new(c.x + dx, c.y + dy)))
-            .filter(|cp| !self.spawned.contains(cp))
-            .filter_map(|cp| self.generator.ruin(cp).map(generator::ruin_chest))
-            .min_by_key(|p| p.dist(from))
+        nearest(from, |cp| {
+            let ruin = self.generator.ruin(cp).filter(|_| !self.spawned.contains(&cp));
+            ruin.map(generator::ruin_chest)
+        })
+    }
+
+    /// Étal du comptoir le plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins, chargé ou non.
+    fn nearest_outpost(&self, from: Pos) -> Option<Pos> {
+        nearest(from, |cp| self.generator.outpost(cp).map(generator::outpost_stall))
     }
 
     /// The chunk, generated if needed (its animals wait in `pending_spawns` until [`World::load`]).
@@ -196,6 +202,15 @@ impl World {
     }
 }
 
+/// Case la plus proche de `from` parmi celles que `find` donne aux chunks à [`NEXT_RUIN_CHUNKS`] ou moins.
+fn nearest(from: Pos, find: impl Fn(ChunkPos) -> Option<Pos>) -> Option<Pos> {
+    let (c, r) = (from.chunk(), NEXT_RUIN_CHUNKS);
+    (-r..=r)
+        .flat_map(|dy| (-r..=r).map(move |dx| ChunkPos::new(c.x + dx, c.y + dy)))
+        .filter_map(find)
+        .min_by_key(|p| p.dist(from))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,7 +269,9 @@ mod tests {
         let first = w.next_ruin(sign).expect("une ruine à portée");
         assert_ne!(first, chest);
         assert_eq!(w.tile(first), Tile::Chest, "la ruine désignée existe");
-        let text = format!("Another ruin lies {} tiles {}.", sign.dist(first), sign.compass(first));
+        let camp = w.nearest_outpost(sign).expect("un comptoir à portée");
+        let camp = format!("Traders camp {} tiles {}.", sign.dist(camp), sign.compass(camp));
+        let text = format!("Another ruin lies {} tiles {}. {camp}", sign.dist(first), sign.compass(first));
         assert_eq!(w.sign(sign), Some(text.as_str()));
         assert_eq!(w.modified_chunks().count(), 0);
 
@@ -265,13 +282,14 @@ mod tests {
         let second = w.next_ruin(sign).expect("une autre ruine à portée");
         assert_ne!(second, first);
         assert!(sign.dist(second) >= sign.dist(first));
-        let text = format!("Another ruin lies {} tiles {}.", sign.dist(second), sign.compass(second));
+        let text = format!("Another ruin lies {} tiles {}. {camp}", sign.dist(second), sign.compass(second));
         assert_eq!(w.sign(sign), Some(text.as_str()));
     }
 
     #[test]
-    fn ruin_sign_without_any_unexplored_ruin_says_so() {
-        let (cp, _) = ruin_chunk();
+    fn ruin_sign_without_any_unexplored_ruin_or_camp_says_so() {
+        // Graine 5 : ruine sans aucun comptoir à portée.
+        let cp = ChunkPos::new(19, 11);
         let r = NEXT_RUIN_CHUNKS;
         let around = (-r..=r)
             .flat_map(|dy| (-r..=r).map(move |dx| ChunkPos::new(cp.x + dx, cp.y + dy)))
@@ -280,6 +298,21 @@ mod tests {
         w.load(cp);
         let sign = generator::ruin_sign(Generator::new(5).ruin(cp).unwrap());
         assert_eq!(w.sign(sign), Some("Nothing but wind beyond these walls."));
+    }
+
+    #[test]
+    fn ruin_sign_mentions_the_nearest_camp_even_if_explored() {
+        // Graine 5 : ruine de coin (15, -103) ; tout est exploré à portée, comptoirs compris.
+        let cp = Pos::new(15, -103).chunk();
+        let r = NEXT_RUIN_CHUNKS;
+        let around = (-r..=r)
+            .flat_map(|dy| (-r..=r).map(move |dx| ChunkPos::new(cp.x + dx, cp.y + dy)))
+            .filter(|c| *c != cp);
+        let mut w = World::restore(5, [], around);
+        w.load(cp);
+        let sign = generator::ruin_sign(Generator::new(5).ruin(cp).unwrap());
+        assert_eq!(w.sign(sign), Some("Nothing but wind beyond these walls. Traders camp 123 tiles E."));
+        assert_eq!(w.tile(Pos::new(143, -125)), Tile::Stall, "le comptoir désigné existe");
     }
 
     #[test]

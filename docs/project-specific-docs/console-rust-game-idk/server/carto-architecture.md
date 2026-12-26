@@ -9,12 +9,12 @@
 | 133-150 | — Console de l'hôte (stdin) |
 | 151-160 | — Animaux et index de tuiles |
 | 161-177 | — Sessions et déconnexions |
-| 178-211 | Monde par chunks |
-| 212-218 | — Streaming de chunks |
-| 219-239 | IA des animaux (paramétrique) |
-| 240-247 | — Nourrir et reproduction |
-| 248-280 | Sauvegarde |
-| 281-285 | Docs liées |
+| 178-212 | Monde par chunks |
+| 213-219 | — Streaming de chunks |
+| 220-240 | IA des animaux (paramétrique) |
+| 241-248 | — Nourrir et reproduction |
+| 249-281 | Sauvegarde |
+| 282-286 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -198,15 +198,16 @@ flowchart TD
 
 - **Génération** (`generator.rs`) : déterministe pour une graine donnée. L'altitude vient de `fbm(seed, x, y, 160.0, 5)`, la température et l'humidité de deux autres champs de bruit ; `Biome::select(altitude, température, humidité)` choisit le biome parmi la table `BIOMES` (bande d'altitude, puis climat le plus proche). La tuile est tirée dans la palette pondérée du biome, par hachage de la position.
 - **Ruines** : `Generator::ruin(cp)` renvoie le coin nord-ouest d'une ruine de 7×7 cases, ou `None`. `hash2(seed ^ 0x2019, cp.x, cp.y)` décide la présence (1 chunk sur `RUIN_ODDS` = 20) et la position (la ruine tient dans le chunk). Aucune ruine si l'un des 4 coins ou le centre est dans `NO_RUIN_BIOMES` (`DeepLake`, `Lake`, `Shore`, `Mountain`, `Peak`). `generate` pose le dessin `RUIN` (`.` = terrain inchangé) avant le tirage des animaux, sans consommer le RNG, et renvoie le coin dans `Generated.ruin`, gardé dans `Chunk.ruin` (aussi pour les chunks restaurés). La ruine vient de la génération : le chunk n'est pas `modified`.
+- **Comptoirs** : `Generator::outpost(cp)`, comme `ruin` (tirage commun `site` : position, 4 coins et centre hors `NO_RUIN_BIOMES`) avec `hash2(seed ^ 0x7ADE, cp.x, cp.y)`, 1 chunk sur `OUTPOST_ODDS` = 60, `None` si le chunk a une ruine. `generate` pose le dessin `OUTPOST` (5×5, étal en `outpost_stall(coin)`) avec la même fonction `draw` que les ruines, sans consommer le RNG. `Tile::Stall` : obstacle incassable, sans coût, `light: 5`. Rien n'est sauvegardé ni posé au `load`. Un chunk modifié avant les comptoirs garde ses tuiles, sans comptoir.
 - **Butin des ruines** : à la première `load` du chunk, si la case du coffre (`ruin_chest(coin)`) est toujours un `Chest`, `chests` reçoit `ruin_loot(cp)` (3 lignes différentes de `LOOT`, tirées d'un `Rng` dérivé du même hachage), sans écraser un contenu existant. Un coffre vidé reste vide : `cp` est dans `spawned`, sauvegardé. Monde antérieur aux ruines : un chunk déjà dans `spawned` a le terrain de la ruine et un coffre vide et un panneau vierge ; un chunk modifié garde ses tuiles, sans ruine.
 - **Apparitions** : à la génération, on tire les animaux selon `spawns` du biome central du chunk (moyenne par espèce, partie entière plus tirage de la partie fractionnaire). Ils attendent dans `pending_spawns`.
-- **Panneau des ruines** : au même moment, si la case du panneau (`ruin_sign(coin)`) est toujours un `Sign` sans texte, `signs` reçoit « Another ruin lies {dist} tiles {dir}. » vers le coffre de `next_ruin(panneau)` : ruine la plus proche (`Pos::dist`) à `NEXT_RUIN_CHUNKS` = 12 chunks ou moins, dont le chunk n'est pas dans `spawned`. Aucune : « Nothing but wind beyond these walls. ». Texte figé, sauvegardé avec les panneaux, chunk non modifié.
+- **Panneau des ruines** : au même moment, si la case du panneau (`ruin_sign(coin)`) est toujours un `Sign` sans texte, `signs` reçoit « Another ruin lies {dist} tiles {dir}. » vers le coffre de `next_ruin(panneau)` : ruine la plus proche (`Pos::dist`) à `NEXT_RUIN_CHUNKS` = 12 chunks ou moins, dont le chunk n'est pas dans `spawned`. Aucune : « Nothing but wind beyond these walls. ». Le texte reçoit en plus « Traders camp {dist} tiles {dir}. » vers l'étal de `nearest_outpost(panneau)` : même portée, chunk chargé ou non (calcul commun `nearest`). Texte figé, sauvegardé avec les panneaux, chunk non modifié.
 - **`load(cp)`** : remplit le coffre et le panneau de ruine et renvoie les animaux une seule fois (première insertion dans `spawned`). Lire une tuile avant n'efface pas les animaux (test `reading_a_tile_does_not_lose_the_chunk_animals`).
 - **`spawned`** : ensemble des chunks déjà chargés une fois (animaux créés, coffre et panneau de ruine remplis). Il survit aux redémarrages et évite les doublons : un chunk régénéré après redémarrage n'a plus de `pending_spawns`.
 - **`signs`** : `HashMap<Pos, String>`, texte des panneaux (`sign`, `set_sign` tronqué à `MAX_SIGN` = 120 caractères, `signs()`). `set_tile` supprime l'entrée dès que la nouvelle tuile n'est pas `Tile::Sign`. Sauvegardé dans `SaveData.signs`, réinjecté par `from_save` (pas par `World::restore`).
 - **`chests`** : `HashMap<Pos, Inventory>`, contenu des coffres (`chest`, `chest_mut` crée l'entrée vide, l'appelant garantit `Tile::Chest`, `chests()`). `set_tile` supprime l'entrée dès que la nouvelle tuile n'est pas `Tile::Chest`. Sauvegardé dans `SaveData.chests` (coffres non vides), réinjecté par `from_save`. `break_tile` refuse de casser un coffre non vide (« The chest is not empty. »).
 - **`modified`** : un chunk dont une tuile a changé (`set_tile`) est sauvegardé en entier ; les autres sont régénérés au chargement.
-- **Point d'apparition** (`spawn_point`) : anneaux carrés autour de (0, 0), échantillonnés toutes les 8 tuiles, d'abord dans `Plains` ou `Meadow`, sinon un biome dont l'altitude minimale est ≥ `LAND_MIN` (-0,3, donc hors `shore`), sur une tuile praticable, hors du carré d'une ruine (`in_ruin`). Calculé une fois (`OnceCell`).
+- **Point d'apparition** (`spawn_point`) : anneaux carrés autour de (0, 0), échantillonnés toutes les 8 tuiles, d'abord dans `Plains` ou `Meadow`, sinon un biome dont l'altitude minimale est ≥ `LAND_MIN` (-0,3, donc hors `shore`), sur une tuile praticable, hors du carré d'une ruine ou d'un comptoir (`in_building`). Calculé une fois (`OnceCell`).
 - **Connexion** (`Game::join`, `crates/server/src/game.rs`) : la position de départ (sauvegardée si le joueur était hors ligne, sinon `spawn_point`) est lue dans le monde modifié. Si la tuile n'est plus praticable (mur posé entre-temps), `nearest_walkable` prend la tuile praticable la plus proche (anneaux carrés, rayon max 32). `build` ne protège donc que les joueurs en ligne.
 
 ### Streaming de chunks

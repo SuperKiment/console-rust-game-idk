@@ -93,5 +93,6 @@ content_table! {
         Wheat => TileDef { name: "ripe wheat", glyph: glyph('Y', 'ψ', "🌾"), fg: Rgb(230, 200, 90), breaks_into: Some(Tile::Dirt), drops: Some(Item::Wheat), bonus: Some((Item::Seed, 1)), ..GROUND },
         Scarecrow => TileDef { name: "scarecrow", glyph: glyph('%', '‡', "‡‡"), fg: Rgb(210, 180, 90), drops: Some(Item::Wood), cost: &[(Item::Wood, 2), (Item::Wheat, 1)], ..OBSTACLE },
         Workbench => TileDef { name: "workbench", glyph: glyph('n', '╥', "╥╥"), fg: Rgb(180, 130, 80), drops: Some(Item::Wood), cost: &[(Item::Wood, 4), (Item::Stone, 2)], ..OBSTACLE },
+        Stall => TileDef { name: "stall", glyph: glyph('S', '╦', "🏪"), fg: Rgb(230, 170, 80), bg: Some(Rgb(90, 45, 30)), breaks_into: None, light: 5, ..OBSTACLE },
     }
 }
