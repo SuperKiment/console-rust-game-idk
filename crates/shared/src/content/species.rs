@@ -14,6 +14,8 @@ pub struct Ai {
     pub curious_radius: i32,
     /// Petting it makes it follow the player (the owner petting again toggles follow / stay; `/release` frees it).
     pub tameable: bool,
+    /// Apprivoisable seulement pendant qu'il est nourri : la caresse le fait alors suivre comme `tameable`.
+    pub tame_fed: bool,
     /// Probability per step of making an ambient sound.
     pub sound_chance: f32,
     /// Peut entrer sur l'eau peu profonde (`Tile::Water`).
@@ -34,6 +36,7 @@ const AI: Ai = Ai {
     flee_radius: 0,
     curious_radius: 0,
     tameable: false,
+    tame_fed: false,
     sound_chance: 0.01,
     swims: false,
     grazes: false,
@@ -173,7 +176,7 @@ content_table! {
         },
         Wolf => SpeciesDef {
             name: "wolf", glyph: glyph('w', 'w', "🐺"), fg: Rgb(150, 155, 165),
-            ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, bite: 2, hunt_radius: 16, ..AI },
+            ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, bite: 2, hunt_radius: 16, tame_fed: true, guards: true, ..AI },
             sounds: &["Awooo!", "Grrr."],
             pet: &["The wolf sniffs your hand and growls softly.", "The wolf lets you touch its fur, watching you."],
             food: Item::Fish,
