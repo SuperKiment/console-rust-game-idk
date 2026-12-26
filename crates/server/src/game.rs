@@ -894,6 +894,11 @@ impl Game {
             };
             self.tell(conn, LogKind::Info, text);
         } else if self.world.tile(target) == Tile::Bed {
+            if self.players[&conn].asleep {
+                self.tell(conn, LogKind::Info, "You are already in bed.");
+                self.try_sleep();
+                return;
+            }
             // Comme /sethome : home = position du joueur (le lit est un obstacle).
             let Some(player) = self.players.get_mut(&conn) else { return };
             player.home = Some(player.pos);
@@ -1699,6 +1704,30 @@ pub(crate) mod tests {
         assert!(g.is_night(unix_ms_now()));
         assert!(g.players[&1].asleep);
         assert!(has_log(&drain(&mut rx), "alice goes to bed (1/2 asleep)."));
+    }
+
+    #[test]
+    fn repeated_interact_on_a_bed_announces_once() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut rx) = bed_setup(&mut g, now);
+        let mut rx2 = join_rx(&mut g, 2, "bob", now);
+        drain(&mut rx2);
+        let announces = |rx: &mut Receiver<ServerMsg>| {
+            drain(rx).iter().filter(|m| format!("{m:?}").contains("alice goes to bed")).count()
+        };
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(announces(&mut rx2), 1);
+        let logs = drain(&mut rx);
+        assert!(has_log(&logs, "You are already in bed.") && !has_log(&logs, "Home set"), "{logs:?}");
+        // Levé puis recouché : nouvelle annonce.
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::North)), now);
+        assert!(!g.players[&1].asleep);
+        g.players.get_mut(&1).unwrap().pos = o;
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(announces(&mut rx2), 1);
     }
 
     #[test]
