@@ -1136,11 +1136,11 @@ mod tests {
     fn full_bag_is_compact_and_leaves_room_for_lists() {
         let s = screen_at(&full_bag_app(), 80, 24);
         assert!(s.contains(" bag ") && s.contains("@ bob") && s.contains(" nearby "), "{s}");
-        // Sac de 4 lignes : les 20 objets tiennent en compact, sans nom ni `+N more`
-        for item in Item::ALL {
+        // Sac de 4 lignes : 10 objets en compact, sans nom, puis le reste compté
+        for item in &Item::ALL[..10] {
             assert!(s.contains(&compact_entry(*item, GlyphSet::Unicode)), "{item:?}\n{s}");
         }
-        assert!(!s.contains("wood") && !s.contains("more"), "{s}");
+        assert!(!s.contains("wood") && s.contains(&format!("+{} more", Item::ALL.len() - 10)), "{s}");
     }
 
     #[test]
@@ -1180,7 +1180,7 @@ mod tests {
 
     #[test]
     fn full_bag_is_whole_on_large_terminal() {
-        let s = screen_at(&full_bag_app(), 120, 45);
+        let s = screen_at(&full_bag_app(), 120, 46);
         for item in Item::ALL {
             assert!(s.contains(item.def().name), "{item:?}\n{s}");
         }

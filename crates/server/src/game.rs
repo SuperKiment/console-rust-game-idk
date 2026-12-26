@@ -96,12 +96,15 @@ const RECIPES: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Fish, 1)], Item::GrilledFish),
     (&[(Item::Egg, 1)], Item::FriedEgg),
 ];
+/// Pêche face à l'eau profonde : une prise sur `IRON_CATCH_ODDS` est du fer.
+const IRON_CATCH_ODDS: usize = 6;
 /// Recettes de l'établi, même forme que `RECIPES` ; `/craft <objet>` en choisit une.
 const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Wood, 2), (Item::Stone, 3)], Item::Axe),
     (&[(Item::Wood, 3), (Item::Stone, 3)], Item::Pickaxe),
     (&[(Item::Iron, 3), (Item::Wood, 2)], Item::Shield),
     (&[(Item::Iron, 2), (Item::Fiber, 1)], Item::Lantern),
+    (&[(Item::Wood, 8), (Item::Fiber, 4)], Item::Boat),
 ];
 /// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet>` en fait un.
 const TRADES: &[(&[(Item, u16)], Item)] = &[
@@ -725,7 +728,11 @@ impl Game {
         let target = p.pos.step(dir);
         // Animals step aside: they never block players (a following dog would be a nuisance).
         let tile = self.world.tile(target);
-        let free = tile.def().walkable;
+        // Sur l'eau avec une barque, ou si on y est déjà : sans elle (donnée, lancée), on rentre à la nage.
+        let water = |t: Tile| matches!(t, Tile::Water | Tile::DeepWater);
+        let sails = water(tile)
+            && (p.inventory.iter().any(|&(i, _)| i == Item::Boat) || water(self.world.tile(p.pos)));
+        let free = tile.def().walkable || sails;
         let p = self.players.get_mut(&conn).expect("checked above");
         p.facing = dir;
         p.pending_move = None;
@@ -957,12 +964,18 @@ impl Game {
                 self.tell(conn, LogKind::Info, "Nothing bites.");
                 return;
             }
-            let Some(player) = self.players.get_mut(&conn) else { return };
-            if add_item(&mut player.inventory, Item::Fish) {
-                self.send_inventory(conn);
-                self.tell(conn, LogKind::Info, "You catch a fish.");
+            let deep = self.world.tile(target) == Tile::DeepWater;
+            let (item, text) = if deep && self.rng.below(IRON_CATCH_ODDS) == 0 {
+                (Item::Iron, "You fish up 1 iron.")
             } else {
-                self.tell(conn, LogKind::Info, "Your bag is full of fish.");
+                (Item::Fish, "You catch a fish.")
+            };
+            let Some(player) = self.players.get_mut(&conn) else { return };
+            if add_item(&mut player.inventory, item) {
+                self.send_inventory(conn);
+                self.tell(conn, LogKind::Info, text);
+            } else {
+                self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
             }
         } else {
             let tile = self.world.tile(target).def().name;
@@ -1962,6 +1975,86 @@ pub(crate) mod tests {
         assert!(rain > dry, "pluie {rain} prises, sec {dry} prises");
     }
 
+    /// Sac et journal après 300 prises face à `water`, avec `bag` au départ.
+    fn catch_300(water: Tile, bag: Inventory) -> (Inventory, Vec<ServerMsg>) {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), water);
+        g.players.get_mut(&1).unwrap().inventory = bag;
+        g.rng = Rng::new(42);
+        drain(&mut rx);
+        let (mut catches, mut logs, mut i) = (0, Vec::new(), 0);
+        while catches < 300 {
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + i * FISH_COOLDOWN);
+            i += 1;
+            let msgs = drain(&mut rx);
+            catches += usize::from(!has_log(&msgs, "Nothing bites."));
+            logs.extend(msgs);
+        }
+        (g.players[&1].inventory.clone(), logs)
+    }
+
+    #[test]
+    fn deep_water_sometimes_gives_iron() {
+        let count = |bag: &Inventory, item| bag.iter().find(|e| e.0 == item).map_or(0, |e| e.1);
+        let (bag, _) = catch_300(Tile::Water, vec![]);
+        assert_eq!(bag, [(Item::Fish, 300)]);
+        let (bag, logs) = catch_300(Tile::DeepWater, vec![]);
+        let iron = count(&bag, Item::Iron);
+        assert!((25..=80).contains(&iron), "environ 1 prise sur 6 : {iron}");
+        assert_eq!(count(&bag, Item::Fish), 300 - iron);
+        assert!(has_log(&logs, "You fish up 1 iron."));
+        let (bag, logs) = catch_300(Tile::DeepWater, vec![(Item::Iron, MAX_STACK)]);
+        assert_eq!(count(&bag, Item::Iron), MAX_STACK);
+        assert!(has_log(&logs, "Your bag is full of iron.") && !has_log(&logs, "You fish up"));
+    }
+
+    #[test]
+    fn a_boat_opens_the_water_and_losing_it_leaves_a_way_back() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        let at = |dx| Pos::new(o.x + dx, o.y);
+        for (dx, tile) in [(1, Tile::Water), (2, Tile::DeepWater), (3, Tile::Water)] {
+            g.world.set_tile(at(dx), tile);
+        }
+        let step = |g: &mut Game, dir| {
+            g.try_move(1, dir, now);
+            g.players[&1].pos
+        };
+        assert_eq!(step(&mut g, Dir::East), o, "sans barque, l'eau bloque");
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Boat, 1)];
+        assert_eq!(step(&mut g, Dir::East), at(1));
+        assert_eq!(step(&mut g, Dir::East), at(2));
+        // Barque perdue au milieu : encore sur l'eau, puis à terre, sans retour possible.
+        g.players.get_mut(&1).unwrap().inventory.clear();
+        assert_eq!(step(&mut g, Dir::West), at(1));
+        assert_eq!(step(&mut g, Dir::West), o);
+        assert_eq!(step(&mut g, Dir::East), o);
+    }
+
+    #[test]
+    fn leaving_on_the_water_comes_back_ashore() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let lake = Pos::new(grass_field(&mut g).x + 1, g.players[&1].pos.y);
+        g.world.set_tile(lake, Tile::DeepWater);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Boat, 1)];
+        g.try_move(1, Dir::East, now);
+        assert_eq!(g.players[&1].pos, lake);
+        g.event(Event::Leave(1), now);
+        join(&mut g, 2, "alice", now);
+        let pos = g.players[&2].pos;
+        assert!(g.world.tile(pos).def().walkable && pos.dist(lake) <= 2, "{pos:?}");
+    }
+
     #[test]
     fn fishing_with_full_stack_adds_nothing() {
         let now = Instant::now();
@@ -1969,7 +2062,7 @@ pub(crate) mod tests {
         let mut rx = join_rx(&mut g, 1, "alice", now);
         g.clear_animals();
         let o = grass_field(&mut g);
-        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::DeepWater);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
         g.rng = Rng::new(42);
         g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, MAX_STACK)];
         drain(&mut rx);
@@ -2053,7 +2146,7 @@ pub(crate) mod tests {
             log_texts(&drain(&mut rx)),
             ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
                  3 iron and 2 wood (shield), \
-                 2 iron and 1 fiber (lantern)."]
+                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
