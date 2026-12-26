@@ -181,7 +181,7 @@ La carte explorée (biome de chaque chunk déjà vu, affichée par `m`) est gard
 
 ## Mode incognito
 
-Remplace l'interface par une fausse fenêtre d'éditeur de code (onglets, numéros de ligne, journal façon logs serveur, barre d'état), en niveaux de gris et en ASCII. La connexion et le jeu continuent normalement.
+Remplace l'interface par une fausse fenêtre d'éditeur de code (onglets, numéros de ligne, journal façon logs serveur, barre d'état), en niveaux de gris, avec la carte en ASCII. La connexion et le jeu continuent normalement.
 
 La barre d'état déguise le sac en `deps:` et, seulement quand des points de vie manquent, ceux-ci en `checks 8/10`.
 
