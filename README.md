@@ -120,7 +120,7 @@ Dans un monde créé avant les ruines, elles apparaissent dans les chunks jamais
 
 ## Comptoirs
 
-Environ un chunk sur 60 porte un comptoir : un petit abri de 5 cases sur 5 (murs, plancher, deux torches) avec un étal (`S`) au fond, aux mêmes endroits possibles que les ruines et jamais dans le même chunk. L'étal ne se casse pas et éclaire à 5 tuiles : les loups n'y entrent pas la nuit. Il ne sert pas encore au troc. Murs, plancher et torches se cassent avec `x`. Le panneau d'une ruine peut indiquer le comptoir le plus proche.
+Environ un chunk sur 60 porte un comptoir : un petit abri de 5 cases sur 5 (murs, plancher, deux torches) avec un étal (`S`) au fond, aux mêmes endroits possibles que les ruines et jamais dans le même chunk. L'étal ne se casse pas et éclaire à 5 tuiles : les loups n'y entrent pas la nuit. `e` face à lui liste les échanges, `/trade <objet>` en fait un : 1 graine (`seed`) contre 3 baies, 1 gâteau (`cake`) contre 12 fleurs, 1 fer (`iron`) contre 3 pains, 1 lanterne (`lantern`) contre 4 poissons grillés. Murs, plancher et torches se cassent avec `x`. Le panneau d'une ruine peut indiquer le comptoir le plus proche.
 
 Dans un monde créé avant les comptoirs, ils apparaissent dans les chunks jamais modifiés ; le panneau d'une ruine peut donc désigner un comptoir absent d'un chunk déjà modifié.
 
@@ -168,6 +168,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/throw <objet>` | lance 1 objet de ton sac devant toi (`/throw berry`) et le choisit pour les lancers suivants avec `f` ; refusé si tu n'en as pas |
 | `/cook <plat>` | cuisine ce plat au feu de camp regardé (voir « Agriculture ») ; `e` prend la première recette possible |
 | `/craft <objet>` | fabrique cet objet à l'établi regardé (voir « Établi ») |
+| `/trade <objet>` | échange contre cet objet à l'étal regardé (voir « Comptoirs ») |
 | `/eat [objet]` | mange 1 aliment de ton sac pour regagner des PV (voir « Points de vie ») ; sans objet : le plus nourrissant ; refusé si tes PV sont pleins |
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |

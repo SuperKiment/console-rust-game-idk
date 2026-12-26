@@ -103,21 +103,42 @@ const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Iron, 3), (Item::Wood, 2)], Item::Shield),
     (&[(Item::Iron, 2), (Item::Fiber, 1)], Item::Lantern),
 ];
+/// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet>` en fait un.
+const TRADES: &[(&[(Item, u16)], Item)] = &[
+    (&[(Item::Berry, 3)], Item::Seed),
+    (&[(Item::Flower, 12)], Item::Cake),
+    (&[(Item::Bread, 3)], Item::Iron),
+    (&[(Item::GrilledFish, 4)], Item::Lantern),
+];
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
 pub(crate) struct Station {
     pub(crate) tile: Tile,
     /// Verbe des messages, aussi le nom de la commande de chat.
     pub(crate) verb: &'static str,
+    /// Début du message de réussite.
+    done: &'static str,
     /// Début de la liste des recettes.
     header: &'static str,
     recipes: &'static [(&'static [(Item, u16)], Item)],
 }
 
 pub(crate) const CAMPFIRE: Station =
-    Station { tile: Tile::Campfire, verb: "cook", header: "Cook here", recipes: RECIPES };
-pub(crate) const WORKBENCH: Station =
-    Station { tile: Tile::Workbench, verb: "craft", header: "Craft here", recipes: CRAFTS };
+    Station { tile: Tile::Campfire, verb: "cook", done: "You cook", header: "Cook here", recipes: RECIPES };
+pub(crate) const WORKBENCH: Station = Station {
+    tile: Tile::Workbench,
+    verb: "craft",
+    done: "You craft",
+    header: "Craft here",
+    recipes: CRAFTS,
+};
+pub(crate) const STALL: Station = Station {
+    tile: Tile::Stall,
+    verb: "trade",
+    done: "You trade for",
+    header: "Trade here",
+    recipes: TRADES,
+};
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
@@ -918,9 +939,11 @@ impl Game {
             }
         } else if self.world.tile(target) == CAMPFIRE.tile {
             self.make(conn, &CAMPFIRE, target, None);
-        } else if self.world.tile(target) == WORKBENCH.tile {
+        } else if let Some(station) =
+            [&WORKBENCH, &STALL].into_iter().find(|s| s.tile == self.world.tile(target))
+        {
             // Jamais de fabrication avec `e` : rien n'est consommé par erreur.
-            self.list_recipes(conn, &WORKBENCH);
+            self.list_recipes(conn, station);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
             // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
@@ -980,7 +1003,7 @@ impl Game {
         player.inventory = bag;
         self.send_inventory(conn);
         self.effect(at, Effect::Dust);
-        self.tell(conn, LogKind::Info, format!("You {verb} 1 {}.", item.def().name));
+        self.tell(conn, LogKind::Info, format!("{} 1 {}.", station.done, item.def().name));
     }
 
     fn list_recipes(&self, conn: ConnId, station: &Station) {
@@ -2031,6 +2054,19 @@ pub(crate) mod tests {
             ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
                  3 iron and 2 wood (shield), \
                  2 iron and 1 fiber (lantern)."]
+        );
+        assert_eq!(g.players[&1].inventory, bag);
+    }
+
+    #[test]
+    fn interact_with_stall_lists_the_trades_and_consumes_nothing() {
+        let bag = vec![(Item::Bread, 3)];
+        let (mut g, mut rx, fire) = campfire_setup(bag.clone());
+        g.world.set_tile(fire, Tile::Stall);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), Instant::now());
+        assert_eq!(
+            log_texts(&drain(&mut rx)),
+            ["Trade here: 3 berry (seed), 12 flower (cake), 3 bread (iron), 4 grilled-fish (lantern)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
