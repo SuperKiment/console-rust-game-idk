@@ -26,7 +26,13 @@ const RUIN: [&str; 7] = ["##.####", "#,,,,,#", "#,,$,,.", ".,,,,,#", "#,,,,?#", 
 const RUIN_SIZE: i32 = RUIN.len() as i32;
 /// Un chunk sur `RUIN_ODDS` reçoit une ruine.
 const RUIN_ODDS: u64 = 20;
-/// Biomes d'eau et de relief : ni les coins ni le centre d'une ruine n'y tombent.
+/// Dessin d'un comptoir (abri éclairé avec un étal), même légende que `RUIN`.
+const OUTPOST: [&str; 5] = ["#####", "#=S=#", "#===#", "i===i", ".===."];
+/// Côté d'un comptoir, en cases.
+const OUTPOST_SIZE: i32 = OUTPOST.len() as i32;
+/// Un chunk sur `OUTPOST_ODDS` reçoit un comptoir, sauf s'il porte déjà une ruine.
+const OUTPOST_ODDS: u64 = 60;
+/// Biomes d'eau et de relief : ni les coins ni le centre d'une ruine ou d'un comptoir n'y tombent.
 const NO_RUIN_BIOMES: &[Biome] = &[Biome::DeepLake, Biome::Lake, Biome::Shore, Biome::Mountain, Biome::Peak];
 /// Butin possible d'un coffre de ruine : (objet, minimum, maximum).
 const LOOT: &[(Item, u16, u16)] = &[
@@ -48,6 +54,11 @@ pub fn ruin_chest(corner: Pos) -> Pos {
 /// Case du panneau (`?` du dessin) d'une ruine de coin nord-ouest `corner`.
 pub fn ruin_sign(corner: Pos) -> Pos {
     Pos::new(corner.x + 5, corner.y + 4)
+}
+
+/// Case de l'étal (`S` du dessin) d'un comptoir de coin nord-ouest `corner`.
+pub fn outpost_stall(corner: Pos) -> Pos {
+    Pos::new(corner.x + 2, corner.y + 1)
 }
 
 impl Generator {
@@ -83,14 +94,25 @@ impl Generator {
 
     /// Coin nord-ouest de la ruine du chunk `cp`, s'il en a une. Elle tient entière dans le chunk.
     pub fn ruin(&self, cp: ChunkPos) -> Option<Pos> {
-        let h = self.ruin_hash(cp);
-        if !h.is_multiple_of(RUIN_ODDS) {
+        self.site(cp, self.ruin_hash(cp), RUIN_ODDS, RUIN_SIZE)
+    }
+
+    /// Coin nord-ouest du comptoir du chunk `cp`, s'il en a un. Jamais dans un chunk à ruine.
+    pub fn outpost(&self, cp: ChunkPos) -> Option<Pos> {
+        let h = hash2(self.seed ^ 0x7ADE, cp.x, cp.y);
+        self.site(cp, h, OUTPOST_ODDS, OUTPOST_SIZE).filter(|_| self.ruin(cp).is_none())
+    }
+
+    /// Coin nord-ouest d'un carré de côté `size` tiré du hachage `h` : 1 chunk sur `odds`, hors
+    /// `NO_RUIN_BIOMES`.
+    fn site(&self, cp: ChunkPos, h: u64, odds: u64, size: i32) -> Option<Pos> {
+        if !h.is_multiple_of(odds) {
             return None;
         }
-        let span = (CHUNK_SIZE - RUIN_SIZE + 1) as u64;
+        let span = (CHUNK_SIZE - size + 1) as u64;
         let o = cp.origin();
         let corner = Pos::new(o.x + ((h >> 16) % span) as i32, o.y + ((h >> 40) % span) as i32);
-        let end = RUIN_SIZE - 1;
+        let end = size - 1;
         [(0, 0), (end, 0), (0, end), (end, end), (end / 2, end / 2)]
             .iter()
             .all(|(dx, dy)| !NO_RUIN_BIOMES.contains(&self.biome(Pos::new(corner.x + dx, corner.y + dy))))
@@ -116,7 +138,10 @@ impl Generator {
         // Avant les animaux : aucun n'apparaît dans un mur.
         let ruin = self.ruin(cp);
         if let Some(corner) = ruin {
-            draw_ruin(&mut tiles, corner);
+            draw(&mut tiles, corner, &RUIN);
+        }
+        if let Some(corner) = self.outpost(cp) {
+            draw(&mut tiles, corner, &OUTPOST);
         }
 
         let mut rng = Rng::new(hash2(self.seed ^ 0x5BA3, cp.x, cp.y));
@@ -139,18 +164,20 @@ impl Generator {
         Generated { tiles, biomes, spawns, ruin }
     }
 
-    /// `p` est dans le carré d'une ruine.
-    fn in_ruin(&self, p: Pos) -> bool {
-        self.ruin(p.chunk())
-            .is_some_and(|c| (c.x..c.x + RUIN_SIZE).contains(&p.x) && (c.y..c.y + RUIN_SIZE).contains(&p.y))
+    /// `p` est dans le carré d'une ruine ou d'un comptoir.
+    fn in_building(&self, p: Pos) -> bool {
+        let inside = |corner: Option<Pos>, size: i32| {
+            corner.is_some_and(|c| (c.x..c.x + size).contains(&p.x) && (c.y..c.y + size).contains(&p.y))
+        };
+        inside(self.ruin(p.chunk()), RUIN_SIZE) || inside(self.outpost(p.chunk()), OUTPOST_SIZE)
     }
 
     /// Walkable tile near the origin where new players appear, preferably in a welcoming biome.
     pub fn spawn_point(&self) -> Pos {
         let ok = |p: Pos, biomes: &[Biome]| {
             let b = self.biome(p);
-            // `tile` ignore les ruines : on écarte leur carré entier.
-            biomes.contains(&b) && self.tile(p, b).def().walkable && !self.in_ruin(p)
+            // `tile` ignore les ruines et les comptoirs : on écarte leur carré entier.
+            biomes.contains(&b) && self.tile(p, b).def().walkable && !self.in_building(p)
         };
         let land: Vec<Biome> =
             Biome::ALL.iter().copied().filter(|b| b.def().elevation.0 >= LAND_MIN).collect();
@@ -170,15 +197,18 @@ impl Generator {
     }
 }
 
-/// Pose le dessin `RUIN` sur les tuiles du chunk qui contient `corner`.
-fn draw_ruin(tiles: &mut [Tile], corner: Pos) {
-    for (dy, row) in (0..).zip(RUIN) {
+/// Pose le dessin `rows` (`RUIN` ou `OUTPOST`) sur les tuiles du chunk qui contient `corner`.
+fn draw(tiles: &mut [Tile], corner: Pos, rows: &[&str]) {
+    for (dy, row) in (0..).zip(rows) {
         for (dx, c) in (0..).zip(row.chars()) {
             let tile = match c {
                 '#' => Tile::Wall,
                 ',' => Tile::Gravel,
                 '$' => Tile::Chest,
                 '?' => Tile::Sign,
+                '=' => Tile::Planks,
+                'S' => Tile::Stall,
+                'i' => Tile::Torch,
                 _ => continue,
             };
             tiles[Pos::new(corner.x + dx, corner.y + dy).local_index()] = tile;
@@ -219,7 +249,17 @@ mod tests {
         for seed in [689, 1368] {
             let g = Generator::new(seed);
             let p = g.spawn_point();
-            assert!(!g.in_ruin(p), "graine {seed} : apparition {p:?} dans une ruine");
+            assert!(!g.in_building(p), "graine {seed} : apparition {p:?} dans une ruine");
+        }
+    }
+
+    #[test]
+    fn spawn_point_is_never_inside_an_outpost() {
+        // Graines où la recherche sans comptoirs tombait dans l'un d'eux.
+        for seed in [3373, 3610, 9562] {
+            let g = Generator::new(seed);
+            let p = g.spawn_point();
+            assert!(!g.in_building(p), "graine {seed} : apparition {p:?} dans un comptoir");
         }
     }
 
@@ -280,6 +320,50 @@ mod tests {
             }
             assert_eq!(out.tiles[ruin_chest(corner).local_index()], Tile::Chest);
             assert_eq!(out.tiles[ruin_sign(corner).local_index()], Tile::Sign);
+            for (_, p) in out.spawns {
+                assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
+            }
+        }
+    }
+
+    /// Comptoirs trouvés sur 2000 chunks autour de (0, 0).
+    fn outposts(g: &Generator) -> Vec<(ChunkPos, Pos)> {
+        (-20..20)
+            .flat_map(|y| (-25..25).map(move |x| ChunkPos::new(x, y)))
+            .filter_map(|cp| g.outpost(cp).map(|corner| (cp, corner)))
+            .collect()
+    }
+
+    #[test]
+    fn outposts_are_deterministic_and_seed_dependent() {
+        let a = outposts(&Generator::new(5));
+        assert_eq!(a, outposts(&Generator::new(5)));
+        assert_ne!(a, outposts(&Generator::new(6)));
+    }
+
+    #[test]
+    fn outposts_are_whole_and_never_share_a_chunk_with_a_ruin() {
+        let g = Generator::new(5);
+        let found = outposts(&g);
+        assert!((5..=50).contains(&found.len()), "1 chunk sur 60 au plus : {}", found.len());
+        for (cp, corner) in found {
+            assert_eq!(g.ruin(cp), None);
+            let out = g.generate(cp);
+            for (dy, row) in (0..).zip(OUTPOST) {
+                for (dx, c) in (0..).zip(row.chars()) {
+                    let p = Pos::new(corner.x + dx, corner.y + dy);
+                    assert_eq!(p.chunk(), cp, "le comptoir tient dans son chunk");
+                    let expected = match c {
+                        '#' => Tile::Wall,
+                        '=' => Tile::Planks,
+                        'S' => Tile::Stall,
+                        'i' => Tile::Torch,
+                        _ => g.tile(p, g.biome(p)),
+                    };
+                    assert_eq!(out.tiles[p.local_index()], expected, "{p:?}");
+                }
+            }
+            assert_eq!(out.tiles[outpost_stall(corner).local_index()], Tile::Stall);
             for (_, p) in out.spawns {
                 assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
             }
