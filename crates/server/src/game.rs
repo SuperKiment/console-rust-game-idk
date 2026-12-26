@@ -441,13 +441,24 @@ impl Game {
     // --- connections ---
 
     fn join(&mut self, conn: ConnId, raw_name: &str, tx: Sender<ServerMsg>, now: Instant) {
-        let name = idk_shared::protocol::clean_name(raw_name);
+        let mut name = idk_shared::protocol::clean_name(raw_name);
         // Même nom à la casse près (bob / Bob) : refus, sinon /msg serait ambigu. La chute du tx ferme la connexion.
         if let Some(other) =
             self.players.values().find(|p| p.name != name && p.name.eq_ignore_ascii_case(&name))
         {
             let _ = tx.try_send(ServerMsg::Rejected(format!("name {} is already online", other.name)));
             return;
+        }
+        // Retour avec une autre casse : le joueur reprend son nom d'origine, donc son sac, ses animaux et son
+        // courrier. La clé exacte gagne ; sinon la plus récemment partie.
+        if !self.offline.contains_key(&name)
+            && let Some((original, _)) = self
+                .offline
+                .iter()
+                .filter(|(n, _)| n.eq_ignore_ascii_case(&name))
+                .max_by_key(|(_, (.., last_seen))| *last_seen)
+        {
+            name = original.clone();
         }
         // Même nom déjà connecté (typiquement une session fantôme après coupure réseau) :
         // la nouvelle connexion remplace l'ancienne et reprend son identité, sa position et ses animaux.
@@ -2050,6 +2061,49 @@ pub(crate) mod tests {
         join(&mut g, 3, "bob", now);
         assert_eq!(g.players.len(), 1);
         assert!(g.players.contains_key(&3));
+    }
+
+    #[test]
+    fn returning_with_another_case_restores_the_original_player() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "Alice", now);
+        g.clear_animals();
+        let (id, _) = animal_east(&mut g, Species::Dog, now);
+        g.animal_mut(id).tamed_by = Some("Alice".into());
+        let h = Pos::new(12, -3);
+        let p = g.players.get_mut(&1).unwrap();
+        p.home = Some(h);
+        p.inventory = vec![(Item::Stone, 7)];
+        g.event(Event::Leave(1), now);
+        g.mail.insert("Alice".into(), vec![("bob".into(), "hello".into())]);
+
+        let mut rx = join_rx(&mut g, 2, "alice", now);
+        let msgs = drain(&mut rx);
+        assert!(matches!(&msgs[0], ServerMsg::Welcome { name, .. } if name == "Alice"), "{msgs:?}");
+        assert!(has_log(&msgs, "hello"));
+        let p = &g.players[&2];
+        assert_eq!((p.name.as_str(), p.home), ("Alice", Some(h)));
+        assert_eq!(p.inventory, [(Item::Stone, 7)]);
+        assert!(g.offline.is_empty());
+        drain(&mut rx);
+        crate::commands::run(&mut g, 2, "pets");
+        assert!(!has_log(&drain(&mut rx), "You have no animals."));
+    }
+
+    #[test]
+    fn exact_name_wins_over_another_case_then_the_latest() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let saved = |last_seen| (Pos::new(0, 0), Dir::South, Inventory::new(), None, last_seen);
+        g.offline.insert("bob".into(), saved(1));
+        g.offline.insert("Bob".into(), saved(3));
+        g.offline.insert("BOB".into(), saved(2));
+        join(&mut g, 1, "bob", now);
+        assert_eq!(g.players[&1].name, "bob");
+        g.players.clear();
+        join(&mut g, 2, "bOB", now);
+        assert_eq!(g.players[&2].name, "Bob");
     }
 
     #[test]
