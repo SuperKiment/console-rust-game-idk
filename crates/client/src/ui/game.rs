@@ -117,7 +117,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     let keys_h = keys + 2;
     let [me_area, below_me] =
         Layout::vertical([Constraint::Length(ME_HEIGHT), Constraint::Min(0)]).areas(side);
-    // Sac tronqué (`+N more`) pour laisser LIST_MIN_HEIGHT à online et à nearby ; si la place
+    // Sac compact (puis `+N more`) pour laisser LIST_MIN_HEIGHT à online et à nearby ; si la place
     // ne suffit pas aux trois, il prend ce qu'il faut de toute la hauteur. Masqué sous LIST_MIN_HEIGHT.
     // Hauteur voulue : une ligne par objet (ou `empty`), plus les 2 bordures.
     let wanted = s.inventory.len().max(1) as u16 + 2;
@@ -203,8 +203,7 @@ pub fn draw(f: &mut Frame, app: &App) {
 
     if let Some(bag_area) = bag_area {
         let inner_width = bag_area.width.saturating_sub(2) as usize;
-        let mut lines = bag_lines(app, t, inner_width);
-        truncate_with_more(&mut lines, bag_area.height.saturating_sub(2) as usize, dim);
+        let lines = bag_lines(app, t, inner_width, bag_area.height.saturating_sub(2) as usize);
         f.render_widget(Paragraph::new(lines).block(block("bag")), bag_area);
     }
 
@@ -330,12 +329,16 @@ fn me_offline_lines(offline: bool, last: Option<Pos>, dim: Style, text: Style) -
 }
 
 /// Lignes du panneau « bag » : glyphe, nom, puis compte aligné à droite dans `width` colonnes.
-fn bag_lines(app: &App, t: &Theme, width: usize) -> Vec<Line<'static>> {
+/// Si les objets dépassent les `height` lignes du panneau : affichage compact (`compact_bag_lines`).
+fn bag_lines(app: &App, t: &Theme, width: usize, height: usize) -> Vec<Line<'static>> {
     let g = app.config.glyphs;
     let paint = |c: Rgb| app.config.colors.paint(c);
     let dim = Style::new().fg(paint(t.dim));
     if app.state.inventory.is_empty() {
         return vec![Line::styled("empty", dim)];
+    }
+    if app.state.inventory.len() > height {
+        return compact_bag_lines(app, t, width, height);
     }
     app.state
         .inventory
@@ -359,6 +362,43 @@ fn bag_lines(app: &App, t: &Theme, width: usize) -> Vec<Line<'static>> {
             ])
         })
         .collect()
+}
+
+/// Sac compact : glyphe et compte (`≡12 ●3`), à la suite sur chaque ligne sans couper une entrée.
+/// Si même cela déborde, la dernière ligne devient `+N more` (N = objets cachés).
+fn compact_bag_lines(app: &App, t: &Theme, width: usize, height: usize) -> Vec<Line<'static>> {
+    let g = app.config.glyphs;
+    let paint = |c: Rgb| app.config.colors.paint(c);
+    let dim = Style::new().fg(paint(t.dim));
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    // Nombre d'objets posés sur chaque ligne
+    let mut counts: Vec<usize> = Vec::new();
+    for (item, n) in &app.state.inventory {
+        let def = item.def();
+        let mut buf = [0; 8];
+        let symbol = g.symbol(&def.glyph, &mut buf).to_string();
+        let entry = Line::from(vec![
+            Span::styled(symbol, Style::new().fg(paint(def.fg))),
+            Span::styled(n.to_string(), dim),
+        ]);
+        match (lines.last_mut(), counts.last_mut()) {
+            (Some(line), Some(count)) if line.width() + 1 + entry.width() <= width => {
+                line.push_span(" ");
+                line.spans.extend(entry.spans);
+                *count += 1;
+            }
+            _ => {
+                lines.push(entry);
+                counts.push(1);
+            }
+        }
+    }
+    if lines.len() > height && height > 0 {
+        lines.truncate(height - 1);
+        let shown: usize = counts.iter().take(height - 1).sum();
+        lines.push(Line::styled(format!("+{} more", app.state.inventory.len() - shown), dim));
+    }
+    lines
 }
 
 fn plural(name: &str, n: usize) -> String {
@@ -1059,7 +1099,7 @@ mod tests {
             let mut app = app_with_me();
             app.config.glyphs = GlyphSet::Wide;
             app.state.inventory = vec![(Item::Wood, 12), (Item::Flower, 7)];
-            let lines = bag_lines(&app, &NORMAL, 30);
+            let lines = bag_lines(&app, &NORMAL, 30, 2);
             lines.iter().find(|l| l.to_string().contains(name)).map(|l| l.width()).unwrap()
         };
         assert_eq!(width("wood"), 30);
@@ -1086,18 +1126,56 @@ mod tests {
         app
     }
 
+    /// Entrée compacte attendue (`≡5`) d'un objet en 5 exemplaires.
+    fn compact_entry(item: Item, g: GlyphSet) -> String {
+        let mut buf = [0; 8];
+        format!("{}5", g.symbol(&item.def().glyph, &mut buf))
+    }
+
     #[test]
-    fn full_bag_is_truncated_and_leaves_room_for_lists() {
+    fn full_bag_is_compact_and_leaves_room_for_lists() {
         let s = screen_at(&full_bag_app(), 80, 24);
         assert!(s.contains(" bag ") && s.contains("@ bob") && s.contains(" nearby "), "{s}");
-        // Sac de 4 lignes : un objet, puis le reste compté
-        assert!(s.contains(&format!("+{} more", Item::ALL.len() - 1)), "{s}");
+        // Sac de 4 lignes : les 20 objets tiennent en compact, sans nom ni `+N more`
+        for item in Item::ALL {
+            assert!(s.contains(&compact_entry(*item, GlyphSet::Unicode)), "{item:?}\n{s}");
+        }
+        assert!(!s.contains("wood") && !s.contains("more"), "{s}");
     }
 
     #[test]
     fn full_bag_is_shown_on_small_terminal() {
         let s = screen_at(&full_bag_app(), 60, 18);
-        assert!(s.contains(" bag ") && s.contains("more"), "{s}");
+        assert!(s.contains(" bag ") && s.contains(&compact_entry(Item::Lantern, GlyphSet::Unicode)), "{s}");
+    }
+
+    #[test]
+    fn compact_bag_wraps_between_entries_in_every_glyph_set() {
+        let mut app = full_bag_app();
+        for g in [GlyphSet::Ascii, GlyphSet::Unicode, GlyphSet::Wide] {
+            app.config.glyphs = g;
+            let lines = bag_lines(&app, &NORMAL, 30, 10);
+            assert!(lines.iter().all(|l| l.width() <= 30), "{g:?} {lines:?}");
+            // Chaque ligne est une suite d'entrées entières séparées par une espace
+            let joined: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+            let all: Vec<String> = Item::ALL.iter().map(|i| compact_entry(*i, g)).collect();
+            assert_eq!(joined.join(" "), all.join(" "), "{g:?}");
+        }
+    }
+
+    #[test]
+    fn overflowing_compact_bag_counts_hidden_items() {
+        let mut app = full_bag_app();
+        app.config.glyphs = GlyphSet::Wide;
+        // Entrées de 3 colonnes : 7 par ligne de 30, la 2e ligne compte les 13 autres
+        let lines = bag_lines(&app, &NORMAL, 30, 2);
+        let shown: Vec<String> = Item::ALL[..7].iter().map(|i| compact_entry(*i, GlyphSet::Wide)).collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].to_string(), shown.join(" "));
+        assert_eq!(lines[1].to_string(), format!("+{} more", Item::ALL.len() - 7));
+        let lines = bag_lines(&app, &NORMAL, 30, 1);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].to_string(), format!("+{} more", Item::ALL.len()));
     }
 
     #[test]
