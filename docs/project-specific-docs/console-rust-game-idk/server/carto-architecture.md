@@ -23,7 +23,7 @@
 
 | Fichier | Rôle |
 |---|---|
-| `src/main.rs` | arguments `clap`, journalisation, `TcpListener`, signaux d'arrêt (ctrl-c, SIGTERM) |
+| `src/main.rs` | arguments `clap`, journalisation, `TcpListener`, signaux d'arrêt (ctrl-c, SIGTERM, SIGHUP) |
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
@@ -261,7 +261,7 @@ Priorité de décision dans `act` : animal `staying` ne bouge pas du tout (ni er
 | `chests` | `(position, contenu)` des coffres non vides (`Inventory`, dernier champ, ajouté en v7) ; `to_save` ignore les coffres vides ; au chargement (`from_save`, via `chest_mut`), un contenu sur une tuile qui n'est pas un `Chest` est ignoré |
 | `mail` | `(destinataire, [(expéditeur, texte)])` : `Game.mail`, messages `/msg` en attente pour les joueurs hors ligne, ordre d'envoi conservé (dernier champ, ajouté en v8) ; `to_save` trie par destinataire (fichier déterministe) ; au chargement, une boîte dont le destinataire n'est pas dans `offline` est ignorée et une boîte de plus de `MAX_MAIL` est tronquée aux premiers |
 
-Déclencheurs (`crates/server/src/lib.rs`) : toutes les 60 s (`AUTOSAVE`), `/save` sur la console de l'hôte, et à l'arrêt sur ctrl-c ou SIGTERM (`shutdown_signal` dans `main.rs`). Une erreur d'écriture est journalisée sans arrêter le serveur.
+Déclencheurs (`crates/server/src/lib.rs`) : toutes les 60 s (`AUTOSAVE`), `/save` sur la console de l'hôte, et à l'arrêt sur ctrl-c, SIGTERM ou SIGHUP (fenêtre du terminal fermée ; `shutdown_signal` dans `main.rs`). `log_internal_errors(false)` évite que `tracing` panique quand le terminal a disparu. Une erreur d'écriture est journalisée sans arrêter le serveur.
 
 - **Autosave asynchrone** : `game.to_save()` (clone, rapide) est pris dans la boucle de jeu, puis `save::write` (fsync) part dans `tokio::task::spawn_blocking` : les ticks ne sont plus bloqués par le disque. `run()` garde le `JoinHandle` ; si l'écriture précédente tourne encore (`!is_finished()`), l'autosave (ou le `/save`) est ignoré (« previous save still writing, skipped »), jamais deux écritures en parallèle.
 - **Sauvegarde finale** : synchrone, après avoir attendu (`await`) l'éventuelle écriture d'autosave en cours, pour ne jamais écrire deux fois en même temps dans `world.bin.tmp`. Au démarrage : sauvegarde existante (graine ignorée) sinon nouveau monde avec `--seed` ou une graine tirée de l'horloge.
