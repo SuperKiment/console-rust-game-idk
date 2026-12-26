@@ -28,6 +28,9 @@ pub struct Ai {
     pub hunt_radius: i32,
     /// Apprivoisé, fait détaler les chasseurs proches.
     pub guards: bool,
+    /// Points de vie d'un adversaire destructible (0 = animal, on ne le détruit pas). Un adversaire chasse de
+    /// jour comme de nuit, dans la lumière et malgré une lanterne ; un chien ne l'effraie pas.
+    pub hp: u8,
 }
 
 const AI: Ai = Ai {
@@ -43,6 +46,7 @@ const AI: Ai = Ai {
     bite: 0,
     hunt_radius: 0,
     guards: false,
+    hp: 0,
 };
 
 /// Ce qu'un animal donne avec `x` face à lui, puis de nouveau après un délai côté serveur.
@@ -65,8 +69,8 @@ pub struct SpeciesDef {
     pub sounds: &'static [&'static str],
     /// Reactions to being petted, picked at random.
     pub pet: &'static [&'static str],
-    /// Objet qui le nourrit (interact avec l'objet dans le sac).
-    pub food: Item,
+    /// Objet qui le nourrit (interact avec l'objet dans le sac). `None` : ne mange rien.
+    pub food: Option<Item>,
     /// Ce qu'il donne avec `x` (tonte, traite, œuf). `None` : rien.
     pub shear: Option<Shear>,
 }
@@ -79,7 +83,7 @@ content_table! {
             ai: Ai { step_ms: 1400, idle: 0.7, grazes: true, ..AI },
             sounds: &["Moo.", "Mooo!"],
             pet: &["The cow looks at you, chewing slowly.", "The cow lets out a happy moo."],
-            food: Item::Flower,
+            food: Some(Item::Flower),
             shear: Some(Shear {
                 item: Item::Milk,
                 done: "milk the cow",
@@ -91,7 +95,7 @@ content_table! {
             ai: Ai { step_ms: 300, idle: 0.3, curious_radius: 6, tameable: true, sound_chance: 0.02, guards: true, ..AI },
             sounds: &["Woof!", "Arf arf!"],
             pet: &["The dog wags its tail.", "The dog licks your hand."],
-            food: Item::Berry,
+            food: Some(Item::Berry),
             shear: None,
         },
         Sheep => SpeciesDef {
@@ -99,7 +103,7 @@ content_table! {
             ai: Ai { step_ms: 1100, idle: 0.6, grazes: true, ..AI },
             sounds: &["Baa.", "Baaa!"],
             pet: &["The sheep's wool is soft and warm.", "The sheep bleats contentedly."],
-            food: Item::Flower,
+            food: Some(Item::Flower),
             shear: Some(Shear {
                 item: Item::Fiber,
                 done: "shear the sheep",
@@ -111,7 +115,7 @@ content_table! {
             ai: Ai { step_ms: 450, idle: 0.5, flee_radius: 2, sound_chance: 0.02, grazes: true, ..AI },
             sounds: &["Cluck.", "Bok bok!"],
             pet: &["The chicken pecks at your fingers.", "The chicken flaps away indignantly."],
-            food: Item::Berry,
+            food: Some(Item::Berry),
             shear: Some(Shear {
                 item: Item::Egg,
                 done: "take an egg from the chicken",
@@ -123,7 +127,7 @@ content_table! {
             ai: Ai { step_ms: 250, idle: 0.6, flee_radius: 5, sound_chance: 0.0, grazes: true, ..AI },
             sounds: &[],
             pet: &["The rabbit twitches its nose.", "The rabbit freezes, then relaxes."],
-            food: Item::Flower,
+            food: Some(Item::Flower),
             shear: None,
         },
         Cat => SpeciesDef {
@@ -131,7 +135,7 @@ content_table! {
             ai: Ai { step_ms: 500, idle: 0.7, curious_radius: 3, tameable: true, sound_chance: 0.01, ..AI },
             sounds: &["Meow.", "Mrrp?"],
             pet: &["The cat purrs.", "The cat rubs against your leg."],
-            food: Item::Fish,
+            food: Some(Item::Fish),
             shear: None,
         },
         Pig => SpeciesDef {
@@ -139,7 +143,7 @@ content_table! {
             ai: Ai { step_ms: 1200, idle: 0.6, sound_chance: 0.015, ..AI },
             sounds: &["Oink.", "Snort!"],
             pet: &["The pig snuffles happily.", "The pig rolls over for a belly rub."],
-            food: Item::Mushroom,
+            food: Some(Item::Mushroom),
             shear: None,
         },
         Duck => SpeciesDef {
@@ -147,7 +151,7 @@ content_table! {
             ai: Ai { step_ms: 600, idle: 0.5, flee_radius: 2, sound_chance: 0.02, swims: true, ..AI },
             sounds: &["Quack.", "Quack quack!"],
             pet: &["The duck waddles around you.", "The duck quacks and shakes its feathers."],
-            food: Item::Berry,
+            food: Some(Item::Berry),
             shear: None,
         },
         Goat => SpeciesDef {
@@ -155,7 +159,7 @@ content_table! {
             ai: Ai { step_ms: 400, idle: 0.5, flee_radius: 3, sound_chance: 0.01, grazes: true, ..AI },
             sounds: &["Maaa.", "Meh-eh-eh!"],
             pet: &["The goat nibbles at your sleeve.", "The goat butts your hand gently."],
-            food: Item::Fiber,
+            food: Some(Item::Fiber),
             shear: None,
         },
         Fox => SpeciesDef {
@@ -163,7 +167,7 @@ content_table! {
             ai: Ai { step_ms: 300, idle: 0.5, flee_radius: 6, sound_chance: 0.005, ..AI },
             sounds: &["Yip!", "Ack-ack-ack!"],
             pet: &["The fox sniffs your hand warily.", "The fox lets you touch it, then darts back."],
-            food: Item::Berry,
+            food: Some(Item::Berry),
             shear: None,
         },
         Lizard => SpeciesDef {
@@ -171,7 +175,7 @@ content_table! {
             ai: Ai { step_ms: 250, idle: 0.7, flee_radius: 4, sound_chance: 0.005, ..AI },
             sounds: &["Tss.", "Tsss-tsk!"],
             pet: &["The lizard freezes, then lets you stroke its back.", "The lizard flicks its tongue at you."],
-            food: Item::Fiber,
+            food: Some(Item::Fiber),
             shear: None,
         },
         Wolf => SpeciesDef {
@@ -179,7 +183,15 @@ content_table! {
             ai: Ai { step_ms: 350, idle: 0.4, flee_radius: 4, sound_chance: 0.01, bite: 2, hunt_radius: 16, tame_fed: true, guards: true, ..AI },
             sounds: &["Awooo!", "Grrr."],
             pet: &["The wolf sniffs your hand and growls softly.", "The wolf lets you touch its fur, watching you."],
-            food: Item::Fish,
+            food: Some(Item::Fish),
+            shear: None,
+        },
+        Guardian => SpeciesDef {
+            name: "guardian", glyph: glyph('G', 'Ω', "🗿"), fg: Rgb(170, 175, 165),
+            ai: Ai { step_ms: 400, idle: 1.0, sound_chance: 0.0, bite: 3, hunt_radius: 8, hp: 16, ..AI },
+            sounds: &[],
+            pet: &["The guardian does not even look at you."],
+            food: None,
             shear: None,
         },
     }
@@ -203,13 +215,13 @@ mod tests {
     fn every_species_food_is_obtainable() {
         use crate::content::Tile;
         for s in SPECIES.iter() {
+            let Some(food) = s.food else { continue };
             // Le poisson ne tombe d'aucune tuile : il se pêche face à l'eau (serveur, `e`).
-            let fished = s.food == crate::content::Item::Fish;
+            let fished = food == crate::content::Item::Fish;
             assert!(
-                fished || Tile::ALL.iter().any(|t| t.def().drops == Some(s.food)),
-                "nourriture introuvable pour {} : {:?}",
+                fished || Tile::ALL.iter().any(|t| t.def().drops == Some(food)),
+                "nourriture introuvable pour {} : {food:?}",
                 s.name,
-                s.food
             );
         }
     }

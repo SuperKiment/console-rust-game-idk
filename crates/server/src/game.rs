@@ -86,6 +86,8 @@ pub fn unix_ms_now() -> u64 {
 
 /// Taille maximale d'une pile d'objets. Au-delà, l'objet est perdu.
 pub const MAX_STACK: u16 = 999;
+/// Fers trouvés dans les débris d'un adversaire détruit.
+const RUBBLE_IRON: u16 = 2;
 /// Messages en attente par joueur hors ligne ; au-delà, le plus ancien est retiré.
 pub const MAX_MAIL: usize = 20;
 /// Recettes du feu de camp : (ingrédients, résultat), du plat le plus riche au plus simple. `e` cuisine la
@@ -273,6 +275,8 @@ pub struct Animal {
     pub next_shear: Instant,
     /// Effrayé par un projectile jusqu'à cet instant : il détale (`ai::act`). Non sauvegardé.
     pub scared_until: Option<Instant>,
+    /// Points de vie restants d'un adversaire (`Ai::hp` à la création ; 0 pour un animal). Non sauvegardé.
+    pub hp: u8,
 }
 
 impl Animal {
@@ -808,12 +812,13 @@ impl Game {
     }
 
     /// `item` atteint l'animal `id` : son aliment le nourrit (comme `ai::pet`). Sinon un objet qui blesse
-    /// fait détaler un animal sauvage, un animal apprivoisé l'esquive ; les autres n'ont pas d'effet.
+    /// retire des PV à un adversaire (`Ai::hp`) et le détruit à 0, ou fait détaler un animal sauvage ; un
+    /// animal apprivoisé l'esquive ; les autres n'ont pas d'effet.
     fn throw_hits_animal(&mut self, conn: ConnId, id: EntityId, item: Item, now: Instant) {
         let a = &self.animals[&id];
         let (def, pos, mut label) = (a.species.def(), a.pos, a.label());
         let (name, harmful) = (item.def().name, item.def().damage > 0);
-        if item == def.food && a.can_eat(now) {
+        if Some(item) == def.food && a.can_eat(now) {
             self.animal_mut(id).fed_until = Some(now + crate::ai::FED_FOR);
             self.effect(pos, Effect::Heart);
             self.tell(conn, LogKind::Info, format!("{label} eats the {name}."));
@@ -824,13 +829,44 @@ impl Game {
             if a.name.is_none() {
                 label[..1].make_ascii_lowercase();
             }
-            self.tell(conn, LogKind::Info, format!("Your {name} hits {label}."));
-            if harmful {
+            if def.ai.hp == 0 {
+                self.tell(conn, LogKind::Info, format!("Your {name} hits {label}."));
+                if harmful {
+                    let a = self.animal_mut(id);
+                    a.scared_until = Some(now + crate::ai::SCARED_FOR);
+                    a.next_step = now;
+                }
+            } else if harmful {
                 let a = self.animal_mut(id);
-                a.scared_until = Some(now + crate::ai::SCARED_FOR);
-                a.next_step = now;
+                a.hp = a.hp.saturating_sub(item.def().damage);
+                let hp = a.hp;
+                let text = format!("Your {name} chips {label} ({hp}/{}).", def.ai.hp);
+                self.tell(conn, LogKind::Info, text);
+                if hp == 0 {
+                    self.destroy_foe(conn, id);
+                }
+            } else {
+                self.tell(conn, LogKind::Info, format!("Your {name} bounces off {label}."));
             }
         }
+    }
+
+    /// L'adversaire `id` tombe en poussière ; `conn`, auteur du dernier coup, trouve `RUBBLE_IRON` fers (ce
+    /// qui tient dans la pile).
+    fn destroy_foe(&mut self, conn: ConnId, id: EntityId) {
+        let a = &self.animals[&id];
+        let (pos, name) = (a.pos, a.species.def().name);
+        self.remove_animal(id);
+        self.effect(pos, Effect::Dust);
+        self.log_near(pos, crate::ai::HEAR_RADIUS, LogKind::Info, format!("The {name} crumbles to dust."));
+        let Some(player) = self.players.get_mut(&conn) else { return };
+        let found = (0..RUBBLE_IRON).filter(|_| add_item(&mut player.inventory, Item::Iron)).count();
+        if found == 0 {
+            self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", Item::Iron.def().name));
+            return;
+        }
+        self.send_inventory(conn);
+        self.tell(conn, LogKind::Info, format!("You find {found} iron in the rubble."));
     }
 
     /// Retire `damage` points de vie à `conn`, moins le plus grand `ItemDef::armor` de son sac (au moins 1
@@ -1329,6 +1365,7 @@ impl Game {
                 next_breed: now,
                 next_shear: now,
                 scared_until: None,
+                hp: species.def().ai.hp,
             },
         );
         self.animal_index.insert(pos, id);
@@ -3940,6 +3977,86 @@ pub(crate) mod tests {
             assert_eq!((a.scared_until, a.next_step), (None, next));
             assert_eq!(log_texts(&drain(&mut rx)), [text]);
         }
+    }
+
+    /// Lance `n` pierres vers l'est avec `conn`, chacune après le délai de la précédente.
+    fn stone_volley(g: &mut Game, conn: ConnId, from: Instant, n: u32) {
+        for i in 0..n {
+            g.event(Event::Msg(conn, ClientMsg::Throw(Dir::East)), from + THROW_COOLDOWN * i);
+        }
+    }
+
+    #[test]
+    fn seven_stones_do_not_destroy_the_guardian() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (guardian, _, mut rx) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 7)];
+        stone_volley(&mut g, 1, now, 7);
+        let a = &g.animals()[&guardian];
+        assert_eq!((a.hp, a.scared_until), (2, None));
+        let msgs = drain(&mut rx);
+        assert_eq!(log_texts(&msgs)[0], "Your stone chips the guardian (14/16).");
+        assert_eq!(log_texts(&msgs)[6], "Your stone chips the guardian (2/16).");
+    }
+
+    #[test]
+    fn eighth_stone_destroys_the_guardian_and_pays_the_last_thrower() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (guardian, pos, mut alice) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
+        let mut bob = join_rx(&mut g, 2, "bob", now);
+        let o = g.players[&1].pos;
+        let p = g.players.get_mut(&2).unwrap();
+        (p.pos, p.inventory) = (o, vec![(Item::Stone, 1)]);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 7)];
+        stone_volley(&mut g, 1, now, 7);
+        drain(&mut alice);
+        drain(&mut bob);
+        stone_volley(&mut g, 2, now, 1);
+        assert!(!g.animals().contains_key(&guardian));
+        g.assert_animal_index();
+        assert!(g.players[&1].inventory.is_empty());
+        assert_eq!(g.players[&2].inventory, [(Item::Iron, 2)]);
+        let msgs = drain(&mut bob);
+        assert!(dusts(&msgs).contains(&pos));
+        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Inventory(i) if *i == [(Item::Iron, 2)])));
+        assert_eq!(
+            log_texts(&msgs),
+            [
+                "Your stone chips the guardian (0/16).",
+                "The guardian crumbles to dust.",
+                "You find 2 iron in the rubble."
+            ]
+        );
+        assert_eq!(log_texts(&drain(&mut alice)), ["The guardian crumbles to dust."]);
+    }
+
+    #[test]
+    fn guardian_rubble_respects_the_iron_stack() {
+        for (held, text) in
+            [(MAX_STACK - 1, "You find 1 iron in the rubble."), (MAX_STACK, "Your bag is full of iron.")]
+        {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            let (guardian, _, mut rx) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
+            g.animal_mut(guardian).hp = 1;
+            g.players.get_mut(&1).unwrap().inventory.push((Item::Iron, held));
+            throw_east(&mut g, now);
+            assert_eq!(g.players[&1].inventory, [(Item::Iron, MAX_STACK)]);
+            assert_eq!(log_texts(&drain(&mut rx)).last(), Some(&text));
+        }
+    }
+
+    #[test]
+    fn harmless_item_bounces_off_the_guardian() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (guardian, _, mut rx) = throw_at_animal(&mut g, Species::Guardian, Item::Berry, now);
+        throw_east(&mut g, now);
+        let a = &g.animals()[&guardian];
+        assert_eq!((a.hp, a.scared_until, a.fed_until), (16, None, None));
+        assert_eq!(log_texts(&drain(&mut rx)), ["Your berry bounces off the guardian."]);
     }
 
     #[test]

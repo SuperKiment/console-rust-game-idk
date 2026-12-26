@@ -161,6 +161,10 @@ impl Generator {
                 }
             }
         }
+        // Le gardien de la ruine, après les animaux et sans consommer `rng` : leur tirage ne change pas.
+        if let Some(corner) = ruin {
+            spawns.push((Species::Guardian, Pos::new(corner.x + 3, corner.y + 3)));
+        }
         Generated { tiles, biomes, spawns, ruin }
     }
 
@@ -320,6 +324,8 @@ mod tests {
             }
             assert_eq!(out.tiles[ruin_chest(corner).local_index()], Tile::Chest);
             assert_eq!(out.tiles[ruin_sign(corner).local_index()], Tile::Sign);
+            let guardian = (Species::Guardian, Pos::new(corner.x + 3, corner.y + 3));
+            assert_eq!(out.spawns.last(), Some(&guardian), "un gardien par ruine, après les animaux");
             for (_, p) in out.spawns {
                 assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
             }
@@ -364,7 +370,8 @@ mod tests {
                 }
             }
             assert_eq!(out.tiles[outpost_stall(corner).local_index()], Tile::Stall);
-            for (_, p) in out.spawns {
+            for (species, p) in out.spawns {
+                assert_ne!(species, Species::Guardian, "pas de gardien hors des ruines");
                 assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
             }
         }
