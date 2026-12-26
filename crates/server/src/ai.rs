@@ -7,7 +7,7 @@ use idk_shared::content::{Effect, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityId, LogKind};
 
-use crate::game::{ConnId, Game, VIEW_TILES, remove_items};
+use crate::game::{Animal, ConnId, Game, VIEW_TILES, remove_items};
 
 /// Animals farther than this from every player are frozen (except tamed ones whose owner is online). Equal to the streaming radius (96 tiles),
 /// already about 2 times the width and 6 times the height a 120x40 terminal shows (±43 to ±58 tiles
@@ -68,11 +68,21 @@ pub fn step(game: &mut Game, now: Instant) {
     breed(game, now);
 }
 
+/// Son dernier repas dure encore.
+fn is_fed(a: &Animal, now: Instant) -> bool {
+    a.fed_until.is_some_and(|t| t > now)
+}
+
 /// Pour chaque paire d'animaux nourris de même espèce à portée, fait naître un petit à côté du premier parent.
+/// Les chasseurs (`Ai::hunt_radius`) ne se reproduisent pas : le petit naîtrait sauvage et mordrait.
 /// Parcours par ids triés (déterministe) ; un animal fait au plus une paire par appel.
 fn breed(game: &mut Game, now: Instant) {
-    let mut fed: Vec<EntityId> =
-        game.animals().values().filter(|a| a.fed_until.is_some_and(|t| t > now)).map(|a| a.id).collect();
+    let mut fed: Vec<EntityId> = game
+        .animals()
+        .values()
+        .filter(|a| is_fed(a, now) && a.species.def().ai.hunt_radius == 0)
+        .map(|a| a.id)
+        .collect();
     fed.sort_unstable();
     let mut done = HashSet::new();
     for (i, &a) in fed.iter().enumerate() {
@@ -113,6 +123,8 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     let owner_offline = a.tamed_by.is_some() && owner.is_none();
     let staying = a.staying;
     let scared = a.scared_until.is_some_and(|t| t > now);
+    // Chasseur sauvage en train de manger : il ne chasse, ne vole ni ne fuit.
+    let eating = a.tamed_by.is_none() && ai.hunt_radius > 0 && is_fed(a, now);
     let nearest = players.iter().map(|(_, p)| *p).min_by_key(|p| p.dist(pos));
     let threat = game
         .players
@@ -143,6 +155,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         }
         (Some(_), _) => wander(game, 0.85),
         (None, _) if owner_offline => wander(game, 0.85),
+        _ if eating => None,
         // touché par un projectile : détale, même d'un joueur qui porte son aliment
         (None, _) if scared => {
             delay = ai.step_ms / 2;
@@ -330,6 +343,7 @@ fn teleport_near(game: &mut Game, id: EntityId, target: Pos) {
 
 /// A player pets an animal: a reaction; tameable animals start following them, and the owner's pets toggle follow / stay.
 /// An animal whose owner has been offline for [`TAME_EXPIRY_SECS`] (or is unknown) is taken over by the petter.
+/// Une espèce `tame_fed` ne s'apprivoise que pendant qu'elle est nourrie.
 /// Si le joueur a l'aliment de l'espèce dans son sac et que l'animal n'est ni déjà nourri ni en délai après une naissance,
 /// il le nourrit à la place (pas de caresse) : voir [`breed`].
 /// `now` et `unix_now`: temps courant (paramètres pour que les tests simulent l'horloge).
@@ -337,7 +351,7 @@ pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: 
     let me = game.players[&conn].name.clone();
     let a = &game.animals()[&id];
     let (def, pos, tamed_by, label) = (a.species.def(), a.pos(), a.tamed_by.clone(), a.label());
-    let can_eat = a.can_eat(now);
+    let (can_eat, fed) = (a.can_eat(now), is_fed(a, now));
     if can_eat
         && remove_items(&mut game.players.get_mut(&conn).expect("player exists").inventory, &[(def.food, 1)])
     {
@@ -356,7 +370,7 @@ pub fn pet(game: &mut Game, conn: ConnId, id: EntityId, now: Instant, unix_now: 
         game.tell(conn, LogKind::Animal, text);
     }
     game.effect(pos, Effect::Heart);
-    if !def.ai.tameable {
+    if !(def.ai.tameable || tamed_by.is_some() || (def.ai.tame_fed && fed)) {
         return;
     }
     let msg = match tamed_by {
@@ -1020,6 +1034,98 @@ mod tests {
         assert_eq!(g.players[&1].inventory, [(Item::Fish, 1)]);
         assert_eq!(g.players[&1].hp, MAX_HP);
         assert!(wolf_dist(&g, id) > 16, "{}", wolf_dist(&g, id));
+        // Un vol ne nourrit pas : la caresse n'apprivoise pas.
+        assert_eq!(g.animals()[&id].fed_until, None);
+        g.players.get_mut(&1).unwrap().inventory.clear();
+        pet(&mut g, 1, id, at, unix_now());
+        assert_eq!(g.animals()[&id].tamed_by, None);
+    }
+
+    /// La nuit, un loup à `dx` tuiles à l'est d'alice, à qui elle vient de lancer son seul poisson.
+    fn fed_wolf(dx: i32) -> (Game, EntityId, Receiver<ServerMsg>, Instant) {
+        let (mut g, id, rx, now) = wolf_night(dx);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, 1)];
+        g.players.get_mut(&1).unwrap().throw_item = Item::Fish;
+        g.event(Event::Msg(1, ClientMsg::Throw(Dir::East)), now);
+        assert!(g.animals()[&id].fed_until.is_some());
+        (g, id, rx, now)
+    }
+
+    fn logged(rx: &mut Receiver<ServerMsg>, text: &str) -> bool {
+        drain_msgs(rx).iter().any(|m| matches!(m, ServerMsg::Log(l) if l.text == text))
+    }
+
+    #[test]
+    fn petting_a_wolf_eating_a_thrown_fish_tames_it() {
+        let (mut g, id, mut rx, now) = fed_wolf(1);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(g.animals()[&id].tamed_by.as_deref(), Some("alice"));
+        assert!(logged(&mut rx, "The wolf will follow you now."));
+        // Une fois apprivoisé, plus besoin qu'il mange pour basculer suit / reste.
+        pet(&mut g, 1, id, now + FED_FOR, unix_now());
+        assert!(g.animals()[&id].staying);
+        assert!(logged(&mut rx, "The wolf stays here."));
+    }
+
+    #[test]
+    fn a_wolf_that_has_finished_eating_cannot_be_tamed() {
+        let (mut g, id, _rx, now) = fed_wolf(1);
+        pet(&mut g, 1, id, now + FED_FOR, unix_now());
+        assert_eq!(g.animals()[&id].tamed_by, None);
+    }
+
+    #[test]
+    fn fed_wild_wolf_stays_still_and_does_not_bite() {
+        // Au contact (mordrait), proche (fuirait en plein jour), et effrayé (détalerait).
+        for (dx, hour, scared) in [(1, 21, false), (3, 21, false), (2, 12, false), (2, 21, true)] {
+            let (mut g, id, _rx, now) = fed_wolf(dx);
+            g.set_hour(hour);
+            g.animal_mut(id).scared_until = scared.then_some(now + SCARED_FOR);
+            let pos = g.animals()[&id].pos();
+            run(&mut g, now, 30);
+            assert_eq!(g.players[&1].hp, MAX_HP, "{dx} {hour} {scared}");
+            assert_eq!(g.animals()[&id].pos(), pos, "{dx} {hour} {scared}");
+        }
+    }
+
+    #[test]
+    fn two_fed_wolves_make_no_cub() {
+        let (mut g, id, _rx, now) = setup(Species::Wolf, (1, 0));
+        let o = g.players[&1].pos;
+        let other = g.insert_animal(Species::Wolf, o.step(Dir::West), None, false, now).unwrap();
+        for wolf in [id, other] {
+            g.animal_mut(wolf).fed_until = Some(now + FED_FOR);
+        }
+        breed(&mut g, now);
+        assert_eq!(g.animals().len(), 2);
+    }
+
+    #[test]
+    fn tamed_wolf_scares_a_wild_wolf() {
+        let (mut g, id, mut rx, now) = wolf_night(1);
+        g.animal_mut(id).tamed_by = Some("alice".into());
+        let o = g.players[&1].pos;
+        let wild = g.insert_animal(Species::Wolf, Pos::new(o.x - 3, o.y), None, false, now).unwrap();
+        run(&mut g, now, 2);
+        assert!(g.animals()[&wild].scared_until.is_some());
+        assert_eq!(g.players[&1].hp, MAX_HP);
+        assert!(logged(&mut rx, "The wolf barks at the wolf."));
+    }
+
+    #[test]
+    fn tamed_wolf_stays_in_the_morning_until_released() {
+        let (mut g, id, _rx, now) = wolf_night(1);
+        g.animal_mut(id).tamed_by = Some("alice".into());
+        g.set_hour(12);
+        // Chaque tick espacé d'une minute passe par `Game::prowl`.
+        g.tick(now + Duration::from_secs(60));
+        assert!(g.animals().contains_key(&id), "apprivoisé : reste au matin");
+        g.move_animal(id, g.players[&1].pos.step(Dir::East));
+        g.players.get_mut(&1).unwrap().facing = Dir::East;
+        g.event(Event::Msg(1, ClientMsg::Chat("/release".into())), now + Duration::from_secs(61));
+        assert_eq!(g.animals()[&id].tamed_by, None);
+        g.tick(now + Duration::from_secs(120));
+        assert!(!g.animals().contains_key(&id), "relâché de jour : disparaît");
     }
 
     #[test]
