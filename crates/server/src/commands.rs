@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
@@ -9,8 +9,8 @@ use idk_shared::geo::Pos;
 use idk_shared::protocol::{LogKind, MAX_HP, ServerMsg};
 
 use crate::game::{
-    CAMPFIRE, ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, Station, WORKBENCH, clean_chat, remove_items,
-    unix_now,
+    CAMPFIRE, ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, STALL, Station, WORKBENCH, clean_chat,
+    remove_items, unix_now,
 };
 
 pub struct Command {
@@ -62,6 +62,12 @@ pub const COMMANDS: &[Command] = &[
         usage: "craft <item>",
         help: "craft a tool at the workbench you face",
         run: craft,
+    },
+    Command {
+        name: "trade",
+        usage: "trade <item>",
+        help: "trade for an item at the stall you face",
+        run: trade,
     },
     Command { name: "eat", usage: "eat [item]", help: "eat to recover health", run: eat },
     Command {
@@ -635,6 +641,11 @@ fn cook(game: &mut Game, conn: ConnId, args: &str) {
 /// `/craft <objet>` : fabrique cet objet à l'établi regardé.
 fn craft(game: &mut Game, conn: ConnId, args: &str) {
     make_at(game, conn, args, &WORKBENCH);
+}
+
+/// `/trade <objet>` : échange contre cet objet à l'étal regardé.
+fn trade(game: &mut Game, conn: ConnId, args: &str) {
+    make_at(game, conn, args, &STALL);
 }
 
 fn make_at(game: &mut Game, conn: ConnId, args: &str, station: &Station) {
@@ -1585,18 +1596,20 @@ mod tests {
     fn craft_makes_the_chosen_tool() {
         let (mut g, mut rxs) = setup();
         let p = g.players.get_mut(&1).unwrap();
-        p.inventory = vec![(Item::Wood, 7), (Item::Stone, 6), (Item::Iron, 3)];
+        p.inventory = vec![(Item::Wood, 15), (Item::Stone, 6), (Item::Iron, 3), (Item::Fiber, 4)];
         let bench = p.pos.step(p.facing);
         g.world.set_tile(bench, Tile::Workbench);
         for (line, expected) in [
             ("craft AXE", "You craft 1 axe."),
             ("craft pickaxe", "You craft 1 pickaxe."),
             ("craft shield", "You craft 1 shield."),
+            ("craft boat", "You craft 1 boat."),
         ] {
             run(&mut g, 1, line);
             assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
         }
-        assert_eq!(g.players[&1].inventory, vec![(Item::Axe, 1), (Item::Pickaxe, 1), (Item::Shield, 1)]);
+        let tools = [Item::Axe, Item::Pickaxe, Item::Shield, Item::Boat];
+        assert_eq!(g.players[&1].inventory, tools.map(|t| (t, 1)));
     }
 
     #[test]
@@ -1613,6 +1626,39 @@ mod tests {
             (Tile::Workbench, "craft", "Usage: /craft <item>"),
             (Tile::Campfire, "craft axe", "Face a workbench to craft."),
             (Tile::Workbench, "cook bread", "Face a campfire to cook."),
+        ] {
+            g.world.set_tile(faced, tile);
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+            assert_eq!(g.players[&1].inventory, bag, "{line}");
+        }
+    }
+
+    #[test]
+    fn trade_gives_the_item_for_its_price() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Bread, 4)];
+        let stall = p.pos.step(p.facing);
+        g.world.set_tile(stall, Tile::Stall);
+        run(&mut g, 1, "trade iron");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You trade for 1 iron.");
+        assert_eq!(g.players[&1].inventory, vec![(Item::Bread, 1), (Item::Iron, 1)]);
+    }
+
+    #[test]
+    fn trade_refused_consumes_nothing() {
+        let (mut g, mut rxs) = setup();
+        let bag = vec![(Item::Bread, 2), (Item::Berry, 3), (Item::Seed, MAX_STACK)];
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = bag.clone();
+        let faced = p.pos.step(p.facing);
+        for (tile, line, expected) in [
+            (Tile::Stall, "trade iron", "You need 3 bread."),
+            (Tile::Stall, "trade wood", "You can't trade wood."),
+            (Tile::Stall, "trade seed", "Your bag is full of seed."),
+            (Tile::Stall, "trade", "Usage: /trade <item>"),
+            (Tile::Workbench, "trade iron", "Face a stall to trade."),
         ] {
             g.world.set_tile(faced, tile);
             run(&mut g, 1, line);

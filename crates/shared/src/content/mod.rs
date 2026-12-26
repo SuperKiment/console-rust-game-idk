@@ -159,7 +159,8 @@ mod tests {
 
     #[test]
     fn light_tiles_are_buildable() {
-        for t in TILES.iter().filter(|t| t.light > 0) {
+        // Exception : l'étal d'un comptoir, seulement généré.
+        for t in TILES.iter().filter(|t| t.light > 0 && t.name != Tile::Stall.def().name) {
             assert!(!t.cost.is_empty(), "{}: tuile lumineuse non constructible", t.name);
         }
     }

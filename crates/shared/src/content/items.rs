@@ -38,6 +38,7 @@ content_table! {
         Iron => ItemDef { name: "iron", glyph: glyph('I', '▬', "▬▬"), fg: Rgb(200, 205, 215), damage: 0, heal: 0, armor: 0, light: 0 },
         Shield => ItemDef { name: "shield", glyph: glyph(')', '◊', "◊ "), fg: Rgb(120, 150, 200), damage: 0, heal: 0, armor: 1, light: 0 },
         Lantern => ItemDef { name: "lantern", glyph: glyph('!', '¤', "🏮"), fg: Rgb(255, 200, 90), damage: 0, heal: 0, armor: 0, light: 10 },
+        Boat => ItemDef { name: "boat", glyph: glyph('U', '⌣', "🛶"), fg: Rgb(170, 120, 70), damage: 0, heal: 0, armor: 0, light: 0 },
     }
 }
 

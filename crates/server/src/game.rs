@@ -96,12 +96,22 @@ const RECIPES: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Fish, 1)], Item::GrilledFish),
     (&[(Item::Egg, 1)], Item::FriedEgg),
 ];
+/// Pêche face à l'eau profonde : une prise sur `IRON_CATCH_ODDS` est du fer.
+const IRON_CATCH_ODDS: usize = 6;
 /// Recettes de l'établi, même forme que `RECIPES` ; `/craft <objet>` en choisit une.
 const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Wood, 2), (Item::Stone, 3)], Item::Axe),
     (&[(Item::Wood, 3), (Item::Stone, 3)], Item::Pickaxe),
     (&[(Item::Iron, 3), (Item::Wood, 2)], Item::Shield),
     (&[(Item::Iron, 2), (Item::Fiber, 1)], Item::Lantern),
+    (&[(Item::Wood, 8), (Item::Fiber, 4)], Item::Boat),
+];
+/// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet>` en fait un.
+const TRADES: &[(&[(Item, u16)], Item)] = &[
+    (&[(Item::Berry, 3)], Item::Seed),
+    (&[(Item::Flower, 12)], Item::Cake),
+    (&[(Item::Bread, 3)], Item::Iron),
+    (&[(Item::GrilledFish, 4)], Item::Lantern),
 ];
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
@@ -109,15 +119,29 @@ pub(crate) struct Station {
     pub(crate) tile: Tile,
     /// Verbe des messages, aussi le nom de la commande de chat.
     pub(crate) verb: &'static str,
+    /// Début du message de réussite.
+    done: &'static str,
     /// Début de la liste des recettes.
     header: &'static str,
     recipes: &'static [(&'static [(Item, u16)], Item)],
 }
 
 pub(crate) const CAMPFIRE: Station =
-    Station { tile: Tile::Campfire, verb: "cook", header: "Cook here", recipes: RECIPES };
-pub(crate) const WORKBENCH: Station =
-    Station { tile: Tile::Workbench, verb: "craft", header: "Craft here", recipes: CRAFTS };
+    Station { tile: Tile::Campfire, verb: "cook", done: "You cook", header: "Cook here", recipes: RECIPES };
+pub(crate) const WORKBENCH: Station = Station {
+    tile: Tile::Workbench,
+    verb: "craft",
+    done: "You craft",
+    header: "Craft here",
+    recipes: CRAFTS,
+};
+pub(crate) const STALL: Station = Station {
+    tile: Tile::Stall,
+    verb: "trade",
+    done: "You trade for",
+    header: "Trade here",
+    recipes: TRADES,
+};
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
@@ -441,13 +465,24 @@ impl Game {
     // --- connections ---
 
     fn join(&mut self, conn: ConnId, raw_name: &str, tx: Sender<ServerMsg>, now: Instant) {
-        let name = idk_shared::protocol::clean_name(raw_name);
+        let mut name = idk_shared::protocol::clean_name(raw_name);
         // Même nom à la casse près (bob / Bob) : refus, sinon /msg serait ambigu. La chute du tx ferme la connexion.
         if let Some(other) =
             self.players.values().find(|p| p.name != name && p.name.eq_ignore_ascii_case(&name))
         {
             let _ = tx.try_send(ServerMsg::Rejected(format!("name {} is already online", other.name)));
             return;
+        }
+        // Retour avec une autre casse : le joueur reprend son nom d'origine, donc son sac, ses animaux et son
+        // courrier. La clé exacte gagne ; sinon la plus récemment partie.
+        if !self.offline.contains_key(&name)
+            && let Some((original, _)) = self
+                .offline
+                .iter()
+                .filter(|(n, _)| n.eq_ignore_ascii_case(&name))
+                .max_by_key(|(_, (.., last_seen))| *last_seen)
+        {
+            name = original.clone();
         }
         // Même nom déjà connecté (typiquement une session fantôme après coupure réseau) :
         // la nouvelle connexion remplace l'ancienne et reprend son identité, sa position et ses animaux.
@@ -693,7 +728,11 @@ impl Game {
         let target = p.pos.step(dir);
         // Animals step aside: they never block players (a following dog would be a nuisance).
         let tile = self.world.tile(target);
-        let free = tile.def().walkable;
+        // Sur l'eau avec une barque, ou si on y est déjà : sans elle (donnée, lancée), on rentre à la nage.
+        let water = |t: Tile| matches!(t, Tile::Water | Tile::DeepWater);
+        let sails = water(tile)
+            && (p.inventory.iter().any(|&(i, _)| i == Item::Boat) || water(self.world.tile(p.pos)));
+        let free = tile.def().walkable || sails;
         let p = self.players.get_mut(&conn).expect("checked above");
         p.facing = dir;
         p.pending_move = None;
@@ -883,6 +922,11 @@ impl Game {
             };
             self.tell(conn, LogKind::Info, text);
         } else if self.world.tile(target) == Tile::Bed {
+            if self.players[&conn].asleep {
+                self.tell(conn, LogKind::Info, "You are already in bed.");
+                self.try_sleep();
+                return;
+            }
             // Comme /sethome : home = position du joueur (le lit est un obstacle).
             let Some(player) = self.players.get_mut(&conn) else { return };
             player.home = Some(player.pos);
@@ -902,9 +946,11 @@ impl Game {
             }
         } else if self.world.tile(target) == CAMPFIRE.tile {
             self.make(conn, &CAMPFIRE, target, None);
-        } else if self.world.tile(target) == WORKBENCH.tile {
+        } else if let Some(station) =
+            [&WORKBENCH, &STALL].into_iter().find(|s| s.tile == self.world.tile(target))
+        {
             // Jamais de fabrication avec `e` : rien n'est consommé par erreur.
-            self.list_recipes(conn, &WORKBENCH);
+            self.list_recipes(conn, station);
         } else if matches!(self.world.tile(target), Tile::Water | Tile::DeepWater) {
             // Pêche : une tentative par interaction, limitée par FISH_COOLDOWN.
             let Some(player) = self.players.get_mut(&conn) else { return };
@@ -918,12 +964,18 @@ impl Game {
                 self.tell(conn, LogKind::Info, "Nothing bites.");
                 return;
             }
-            let Some(player) = self.players.get_mut(&conn) else { return };
-            if add_item(&mut player.inventory, Item::Fish) {
-                self.send_inventory(conn);
-                self.tell(conn, LogKind::Info, "You catch a fish.");
+            let deep = self.world.tile(target) == Tile::DeepWater;
+            let (item, text) = if deep && self.rng.below(IRON_CATCH_ODDS) == 0 {
+                (Item::Iron, "You fish up 1 iron.")
             } else {
-                self.tell(conn, LogKind::Info, "Your bag is full of fish.");
+                (Item::Fish, "You catch a fish.")
+            };
+            let Some(player) = self.players.get_mut(&conn) else { return };
+            if add_item(&mut player.inventory, item) {
+                self.send_inventory(conn);
+                self.tell(conn, LogKind::Info, text);
+            } else {
+                self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
             }
         } else {
             let tile = self.world.tile(target).def().name;
@@ -964,7 +1016,7 @@ impl Game {
         player.inventory = bag;
         self.send_inventory(conn);
         self.effect(at, Effect::Dust);
-        self.tell(conn, LogKind::Info, format!("You {verb} 1 {}.", item.def().name));
+        self.tell(conn, LogKind::Info, format!("{} 1 {}.", station.done, item.def().name));
     }
 
     fn list_recipes(&self, conn: ConnId, station: &Station) {
@@ -1691,6 +1743,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn repeated_interact_on_a_bed_announces_once() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut rx) = bed_setup(&mut g, now);
+        let mut rx2 = join_rx(&mut g, 2, "bob", now);
+        drain(&mut rx2);
+        let announces = |rx: &mut Receiver<ServerMsg>| {
+            drain(rx).iter().filter(|m| format!("{m:?}").contains("alice goes to bed")).count()
+        };
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(announces(&mut rx2), 1);
+        let logs = drain(&mut rx);
+        assert!(has_log(&logs, "You are already in bed.") && !has_log(&logs, "Home set"), "{logs:?}");
+        // Levé puis recouché : nouvelle annonce.
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::North)), now);
+        assert!(!g.players[&1].asleep);
+        g.players.get_mut(&1).unwrap().pos = o;
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(announces(&mut rx2), 1);
+    }
+
+    #[test]
     fn afk_player_counts_as_asleep_when_other_goes_to_bed() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
@@ -1899,6 +1975,86 @@ pub(crate) mod tests {
         assert!(rain > dry, "pluie {rain} prises, sec {dry} prises");
     }
 
+    /// Sac et journal après 300 prises face à `water`, avec `bag` au départ.
+    fn catch_300(water: Tile, bag: Inventory) -> (Inventory, Vec<ServerMsg>) {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), water);
+        g.players.get_mut(&1).unwrap().inventory = bag;
+        g.rng = Rng::new(42);
+        drain(&mut rx);
+        let (mut catches, mut logs, mut i) = (0, Vec::new(), 0);
+        while catches < 300 {
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + i * FISH_COOLDOWN);
+            i += 1;
+            let msgs = drain(&mut rx);
+            catches += usize::from(!has_log(&msgs, "Nothing bites."));
+            logs.extend(msgs);
+        }
+        (g.players[&1].inventory.clone(), logs)
+    }
+
+    #[test]
+    fn deep_water_sometimes_gives_iron() {
+        let count = |bag: &Inventory, item| bag.iter().find(|e| e.0 == item).map_or(0, |e| e.1);
+        let (bag, _) = catch_300(Tile::Water, vec![]);
+        assert_eq!(bag, [(Item::Fish, 300)]);
+        let (bag, logs) = catch_300(Tile::DeepWater, vec![]);
+        let iron = count(&bag, Item::Iron);
+        assert!((25..=80).contains(&iron), "environ 1 prise sur 6 : {iron}");
+        assert_eq!(count(&bag, Item::Fish), 300 - iron);
+        assert!(has_log(&logs, "You fish up 1 iron."));
+        let (bag, logs) = catch_300(Tile::DeepWater, vec![(Item::Iron, MAX_STACK)]);
+        assert_eq!(count(&bag, Item::Iron), MAX_STACK);
+        assert!(has_log(&logs, "Your bag is full of iron.") && !has_log(&logs, "You fish up"));
+    }
+
+    #[test]
+    fn a_boat_opens_the_water_and_losing_it_leaves_a_way_back() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        let at = |dx| Pos::new(o.x + dx, o.y);
+        for (dx, tile) in [(1, Tile::Water), (2, Tile::DeepWater), (3, Tile::Water)] {
+            g.world.set_tile(at(dx), tile);
+        }
+        let step = |g: &mut Game, dir| {
+            g.try_move(1, dir, now);
+            g.players[&1].pos
+        };
+        assert_eq!(step(&mut g, Dir::East), o, "sans barque, l'eau bloque");
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Boat, 1)];
+        assert_eq!(step(&mut g, Dir::East), at(1));
+        assert_eq!(step(&mut g, Dir::East), at(2));
+        // Barque perdue au milieu : encore sur l'eau, puis à terre, sans retour possible.
+        g.players.get_mut(&1).unwrap().inventory.clear();
+        assert_eq!(step(&mut g, Dir::West), at(1));
+        assert_eq!(step(&mut g, Dir::West), o);
+        assert_eq!(step(&mut g, Dir::East), o);
+    }
+
+    #[test]
+    fn leaving_on_the_water_comes_back_ashore() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let lake = Pos::new(grass_field(&mut g).x + 1, g.players[&1].pos.y);
+        g.world.set_tile(lake, Tile::DeepWater);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Boat, 1)];
+        g.try_move(1, Dir::East, now);
+        assert_eq!(g.players[&1].pos, lake);
+        g.event(Event::Leave(1), now);
+        join(&mut g, 2, "alice", now);
+        let pos = g.players[&2].pos;
+        assert!(g.world.tile(pos).def().walkable && pos.dist(lake) <= 2, "{pos:?}");
+    }
+
     #[test]
     fn fishing_with_full_stack_adds_nothing() {
         let now = Instant::now();
@@ -1906,7 +2062,7 @@ pub(crate) mod tests {
         let mut rx = join_rx(&mut g, 1, "alice", now);
         g.clear_animals();
         let o = grass_field(&mut g);
-        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::DeepWater);
+        g.world.set_tile(Pos::new(o.x + 1, o.y), Tile::Water);
         g.rng = Rng::new(42);
         g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, MAX_STACK)];
         drain(&mut rx);
@@ -1990,7 +2146,20 @@ pub(crate) mod tests {
             log_texts(&drain(&mut rx)),
             ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
                  3 iron and 2 wood (shield), \
-                 2 iron and 1 fiber (lantern)."]
+                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat)."]
+        );
+        assert_eq!(g.players[&1].inventory, bag);
+    }
+
+    #[test]
+    fn interact_with_stall_lists_the_trades_and_consumes_nothing() {
+        let bag = vec![(Item::Bread, 3)];
+        let (mut g, mut rx, fire) = campfire_setup(bag.clone());
+        g.world.set_tile(fire, Tile::Stall);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), Instant::now());
+        assert_eq!(
+            log_texts(&drain(&mut rx)),
+            ["Trade here: 3 berry (seed), 12 flower (cake), 3 bread (iron), 4 grilled-fish (lantern)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
@@ -2050,6 +2219,49 @@ pub(crate) mod tests {
         join(&mut g, 3, "bob", now);
         assert_eq!(g.players.len(), 1);
         assert!(g.players.contains_key(&3));
+    }
+
+    #[test]
+    fn returning_with_another_case_restores_the_original_player() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "Alice", now);
+        g.clear_animals();
+        let (id, _) = animal_east(&mut g, Species::Dog, now);
+        g.animal_mut(id).tamed_by = Some("Alice".into());
+        let h = Pos::new(12, -3);
+        let p = g.players.get_mut(&1).unwrap();
+        p.home = Some(h);
+        p.inventory = vec![(Item::Stone, 7)];
+        g.event(Event::Leave(1), now);
+        g.mail.insert("Alice".into(), vec![("bob".into(), "hello".into())]);
+
+        let mut rx = join_rx(&mut g, 2, "alice", now);
+        let msgs = drain(&mut rx);
+        assert!(matches!(&msgs[0], ServerMsg::Welcome { name, .. } if name == "Alice"), "{msgs:?}");
+        assert!(has_log(&msgs, "hello"));
+        let p = &g.players[&2];
+        assert_eq!((p.name.as_str(), p.home), ("Alice", Some(h)));
+        assert_eq!(p.inventory, [(Item::Stone, 7)]);
+        assert!(g.offline.is_empty());
+        drain(&mut rx);
+        crate::commands::run(&mut g, 2, "pets");
+        assert!(!has_log(&drain(&mut rx), "You have no animals."));
+    }
+
+    #[test]
+    fn exact_name_wins_over_another_case_then_the_latest() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let saved = |last_seen| (Pos::new(0, 0), Dir::South, Inventory::new(), None, last_seen);
+        g.offline.insert("bob".into(), saved(1));
+        g.offline.insert("Bob".into(), saved(3));
+        g.offline.insert("BOB".into(), saved(2));
+        join(&mut g, 1, "bob", now);
+        assert_eq!(g.players[&1].name, "bob");
+        g.players.clear();
+        join(&mut g, 2, "bOB", now);
+        assert_eq!(g.players[&2].name, "Bob");
     }
 
     #[test]

@@ -36,7 +36,7 @@ Nouvel objet : une ligne dans `ITEMS` (nom unique, glyphe, couleur, `damage`, `h
 
 Recette de cuisine : une ligne `(ingrédients, résultat)` dans `RECIPES` (`crates/server/src/game.rs`). Au feu de camp, `Game::make` prend la première recette de la table que le sac couvre : l'ordre des lignes fait la priorité, du plat le plus riche au plus simple (sinon le plus simple prend toujours ses ingrédients). `/cook <plat>` choisit une recette précise.
 
-Recette d'établi : une ligne dans `CRAFTS` (même fichier, même forme que `RECIPES`). `/craft <objet>` la fabrique ; `e` face à l'établi affiche seulement la liste. Une nouvelle station de fabrication est une constante `Station` (tuile, verbe, en-tête, table) comme `CAMPFIRE` et `WORKBENCH`.
+Recette d'établi : une ligne dans `CRAFTS` (même fichier, même forme que `RECIPES`). `/craft <objet>` la fabrique ; `e` face à l'établi affiche seulement la liste. Échange d'étal : une ligne dans `TRADES`, même forme, un seul échange par objet obtenu ; `/trade <objet>` le fait. Une nouvelle station de fabrication est une constante `Station` (tuile, verbe, début du message de réussite, en-tête, table) comme `CAMPFIRE`, `WORKBENCH` et `STALL`.
 
 Outil : `tool: Some(Item::X)` donne 1 `drops` de plus au joueur qui a `X` dans son sac quand il casse la tuile (s'il tient dans la pile) ; la tuile doit avoir un `drops` (test `tool_tiles_have_a_drop`). `Tree` et `Pine` : `Axe` ; `Rock` : `Pickaxe`. `tool_bonus: Some((Item::X, n))` donne en plus `X` avec 1 chance sur n, seulement si le sac contient `tool` ; la tuile doit avoir un `tool` et n >= 1 (test `tool_bonus_requires_a_tool_and_valid_odds`). `Rock` donne ainsi du fer 1 fois sur 6 avec la pioche. `build` rend toujours 1 objet de la tuile remplacée.
 
