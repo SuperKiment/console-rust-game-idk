@@ -56,6 +56,8 @@ const SPAWN_SLIDE: i32 = 2;
 const REGROW_RETRY: Duration = Duration::from_secs(10);
 /// Une pousse avec de l'eau à cette distance ou moins (carré, en tuiles) est irriguée.
 const IRRIGATION_RADIUS: i32 = 3;
+/// Une ruche ne se remplit qu'avec des fleurs à cette distance ou moins (carré, en tuiles).
+const HIVE_RADIUS: i32 = 3;
 /// Délai avant de pouvoir tondre à nouveau le même animal.
 const SHEAR_COOLDOWN: Duration = Duration::from_secs(300);
 /// Période de vérification des rôdeurs (`Game::prowl`).
@@ -1007,6 +1009,23 @@ impl Game {
                     self.broadcast_log(LogKind::System, format!("{name} goes to bed ({n}/{total} asleep)."));
                 }
             }
+        } else if self.world.tile(target) == Tile::HiveFull {
+            let Some(player) = self.players.get_mut(&conn) else { return };
+            if !add_item(&mut player.inventory, Item::Honey) {
+                self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", Item::Honey.def().name));
+                return;
+            }
+            self.set_tile(target, Tile::Hive);
+            self.schedule_regrow(target, now);
+            self.send_inventory(conn);
+            self.tell(conn, LogKind::Info, "You collect 1 honey.");
+        } else if self.world.tile(target) == Tile::Hive {
+            let text = if self.has_flowers(target) {
+                "The hive is busy.".to_string()
+            } else {
+                format!("The bees need flowers within {HIVE_RADIUS} tiles.")
+            };
+            self.tell(conn, LogKind::Info, text);
         } else if self.world.tile(target) == CAMPFIRE.tile {
             self.make(conn, &CAMPFIRE, target, None);
         } else if let Some(station) =
@@ -1242,6 +1261,11 @@ impl Game {
         self.any_tile_within(pos, IRRIGATION_RADIUS, |t| matches!(t, Tile::Water | Tile::DeepWater))
     }
 
+    /// Des fleurs se trouvent dans le carré de rayon `HIVE_RADIUS` autour de `pos`.
+    fn has_flowers(&mut self, pos: Pos) -> bool {
+        self.any_tile_within(pos, HIVE_RADIUS, |t| t == Tile::Flowers)
+    }
+
     /// Une tuile qui vérifie `wanted` se trouve dans le carré de rayon `radius` autour de `pos`.
     pub(crate) fn any_tile_within(&mut self, pos: Pos, radius: i32, wanted: fn(Tile) -> bool) -> bool {
         (-radius..=radius)
@@ -1249,7 +1273,8 @@ impl Game {
     }
 
     /// Fait repousser les tuiles échues. Une tuile changée entre-temps (mur posé, cassée) est oubliée.
-    /// Un joueur ou un animal sur la tuile reporte la repousse si la tuile cible est un obstacle.
+    /// Un joueur ou un animal sur la tuile reporte la repousse si la tuile cible est un obstacle ; une ruche
+    /// sans fleurs proches la reporte aussi.
     fn grow_back(&mut self, now: Instant) {
         let mut due = Vec::new();
         self.regrow.retain(|&(at, pos)| {
@@ -1261,7 +1286,8 @@ impl Game {
         });
         for pos in due {
             let Some((into, _)) = self.world.tile(pos).def().regrow else { continue };
-            if !into.def().walkable && (self.player_at(pos) || self.animal_at(pos).is_some()) {
+            let occupied = !into.def().walkable && (self.player_at(pos) || self.animal_at(pos).is_some());
+            if occupied || (self.world.tile(pos) == Tile::Hive && !self.has_flowers(pos)) {
                 self.regrow.push((now + REGROW_RETRY, pos));
                 continue;
             }
@@ -3258,6 +3284,95 @@ pub(crate) mod tests {
         let (bag, tile, msgs) = build_over(Tile::OpenGate, full, Tile::Wall);
         assert_eq!((bag, tile), (vec![(Item::Wood, MAX_STACK)], Tile::Wall));
         assert!(has_log(&msgs, "Your bag is full of wood."));
+    }
+
+    /// alice face à une ruche posée par elle à `now`, sur un terrain sans fleurs.
+    fn built_hive(now: Instant) -> (Game, Receiver<ServerMsg>, Pos) {
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wood, 4), (Item::Flower, 1)];
+        let o = grass_field(&mut g);
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Hive)), now);
+        let hive = Pos::new(o.x + 1, o.y);
+        assert_eq!(g.world.tile(hive), Tile::Hive);
+        assert!(g.players[&1].inventory.is_empty());
+        drain(&mut rx);
+        (g, rx, hive)
+    }
+
+    #[test]
+    fn hive_fills_only_with_flowers_within_three_tiles() {
+        for (dx, after, text) in [
+            (3, Tile::HiveFull, "You collect 1 honey."),
+            (4, Tile::Hive, "The bees need flowers within 3 tiles."),
+        ] {
+            let now = Instant::now();
+            let (mut g, mut rx, hive) = built_hive(now);
+            g.world.set_tile(Pos::new(hive.x + dx, hive.y - 3), Tile::Flowers);
+            g.tick(now + Duration::from_secs(599));
+            assert_eq!(g.world.tile(hive), Tile::Hive, "pas encore échue");
+            g.tick(now + Duration::from_secs(600));
+            assert_eq!(g.world.tile(hive), after, "fleur à {dx}");
+            drain(&mut rx);
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now + Duration::from_secs(600));
+            assert_eq!(log_texts(&drain(&mut rx)), [text]);
+        }
+    }
+
+    #[test]
+    fn busy_hive_fills_after_flowers_are_planted() {
+        let now = Instant::now();
+        let (mut g, mut rx, hive) = built_hive(now);
+        let due = now + Duration::from_secs(600);
+        g.tick(due);
+        assert_eq!(g.regrow, [(due + REGROW_RETRY, hive)]);
+        g.world.set_tile(Pos::new(hive.x, hive.y + 1), Tile::Flowers);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), due);
+        assert_eq!(log_texts(&drain(&mut rx)), ["The hive is busy."]);
+        g.tick(due + REGROW_RETRY);
+        assert_eq!(g.world.tile(hive), Tile::HiveFull);
+    }
+
+    #[test]
+    fn collecting_honey_empties_the_hive_and_restarts_the_delay() {
+        let now = Instant::now();
+        let (mut g, mut rx, hive) = built_hive(now);
+        g.world.set_tile(Pos::new(hive.x, hive.y + 1), Tile::Flowers);
+        let due = now + Duration::from_secs(600);
+        g.tick(due);
+        drain(&mut rx);
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), due);
+        assert_eq!(g.world.tile(hive), Tile::Hive);
+        assert_eq!(g.players[&1].inventory, [(Item::Honey, 1)]);
+        assert_eq!(log_texts(&drain(&mut rx)), ["You collect 1 honey."]);
+        assert_eq!(g.regrow, [(due + Duration::from_secs(600), hive)]);
+    }
+
+    #[test]
+    fn full_honey_stack_leaves_the_hive_full() {
+        let now = Instant::now();
+        let (mut g, mut rx, hive) = built_hive(now);
+        g.world.set_tile(hive, Tile::HiveFull);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Honey, MAX_STACK)];
+        g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(g.world.tile(hive), Tile::HiveFull);
+        assert_eq!(g.players[&1].inventory, [(Item::Honey, MAX_STACK)]);
+        assert_eq!(log_texts(&drain(&mut rx)), ["Your bag is full of honey."]);
+    }
+
+    #[test]
+    fn broken_hive_leaves_dirt_and_gives_its_drop() {
+        for (tile, item) in [(Tile::Hive, Item::Wood), (Tile::HiveFull, Item::Honey)] {
+            let now = Instant::now();
+            let (mut g, _rx, hive) = built_hive(now);
+            g.world.set_tile(hive, tile);
+            g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+            assert_eq!(g.world.tile(hive), Tile::Dirt);
+            assert_eq!(g.players[&1].inventory, [(item, 1)]);
+            assert!(g.regrow.is_empty(), "{tile:?}");
+        }
     }
 
     #[test]

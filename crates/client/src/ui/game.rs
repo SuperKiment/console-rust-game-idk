@@ -1176,7 +1176,7 @@ mod tests {
     fn overflowing_compact_bag_counts_hidden_items() {
         let mut app = full_bag_app();
         app.config.glyphs = GlyphSet::Wide;
-        // Entrées de 3 colonnes : 7 par ligne de 30, la 2e ligne compte les 16 autres
+        // Entrées de 3 colonnes : 7 par ligne de 30, la 2e ligne compte les 17 autres
         let lines = bag_lines(&app, &NORMAL, 30, 2);
         let shown: Vec<String> = Item::ALL[..7].iter().map(|i| compact_entry(*i, GlyphSet::Wide)).collect();
         assert_eq!(lines.len(), 2);
@@ -1222,7 +1222,7 @@ mod tests {
 
     #[test]
     fn full_bag_is_whole_on_large_terminal() {
-        let s = screen_at(&full_bag_app(), 120, 48);
+        let s = screen_at(&full_bag_app(), 120, 49);
         for item in Item::ALL {
             assert!(s.contains(item.def().name), "{item:?}\n{s}");
         }
