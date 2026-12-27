@@ -111,6 +111,7 @@ const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Iron, 3), (Item::Wood, 2)], Item::Shield),
     (&[(Item::Iron, 2), (Item::Fiber, 1)], Item::Lantern),
     (&[(Item::Wood, 8), (Item::Fiber, 4)], Item::Boat),
+    (&[(Item::Fiber, 6), (Item::Iron, 1)], Item::Saddle),
 ];
 /// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet>` en fait un.
 const TRADES: &[(&[(Item, u16)], Item)] = &[
@@ -2236,7 +2237,7 @@ pub(crate) mod tests {
             log_texts(&drain(&mut rx)),
             ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
                  3 iron and 2 wood (shield), \
-                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat)."]
+                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat), 6 fiber and 1 iron (saddle)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
