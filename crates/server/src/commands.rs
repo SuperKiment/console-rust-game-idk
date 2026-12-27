@@ -445,10 +445,13 @@ fn tp(game: &mut Game, conn: ConnId, args: &str) {
 }
 
 fn sethome(game: &mut Game, conn: ConnId, _args: &str) {
+    let Some(pos) = game.players.get(&conn).map(|p| p.pos) else { return };
+    if is_water(game, pos) {
+        return game.tell(conn, LogKind::Info, "You can't live on the water.");
+    }
     let Some(p) = game.players.get_mut(&conn) else { return };
-    p.home = Some(p.pos);
-    let msg = format!("Home set at {}, {}.", p.pos.x, p.pos.y);
-    game.tell(conn, LogKind::Info, msg);
+    p.home = Some(pos);
+    game.tell(conn, LogKind::Info, format!("Home set at {}, {}.", pos.x, pos.y));
 }
 
 fn home(game: &mut Game, conn: ConnId, _args: &str) {
@@ -481,16 +484,27 @@ fn spawn(game: &mut Game, conn: ConnId, _args: &str) {
     );
 }
 
-/// Téléporte le joueur sur `target` (ou la voisine libre la plus proche), avec les messages donnés.
+fn is_water(game: &mut Game, pos: Pos) -> bool {
+    matches!(game.world.tile(pos), Tile::Water | Tile::DeepWater)
+}
+
+/// Où arrive un téléport vers `target` : la tuile si elle est libre, sinon sa première voisine libre (même
+/// règle que `/tp`). Depuis un point sur l'eau (atteint en barque), la recherche part de la rive.
+fn landing(game: &mut Game, mut target: Pos) -> Option<Pos> {
+    if is_water(game, target) {
+        target = game.nearest_walkable(target);
+    }
+    if crate::ai::free(game, target) { Some(target) } else { game.free_spot_near(target) }
+}
+
+/// Téléporte le joueur au plus près de `target` (`landing`), avec les messages donnés.
 fn go_to(game: &mut Game, conn: ConnId, target: Pos, blocked: &str, already: &str, done: &str) {
     let Some(pos) = game.players.get(&conn).map(|p| p.pos) else { return };
     // Déjà sur place : la tuile n'est pas `free` (on l'occupe), on ne bouge pas.
     if pos == target {
         return game.tell(conn, LogKind::Info, already);
     }
-    // Tuile visée si libre, sinon première voisine libre (même règle que `/tp`).
-    let spot = if crate::ai::free(game, target) { Some(target) } else { game.free_spot_near(target) };
-    let Some(spot) = spot else {
+    let Some(spot) = landing(game, target) else {
         return game.tell(conn, LogKind::Info, blocked);
     };
     game.teleport_player(conn, spot);
@@ -503,8 +517,7 @@ fn back(game: &mut Game, conn: ConnId, _args: &str) {
     let Some(target) = p.back else {
         return game.tell(conn, LogKind::Info, "Nowhere to go back to.");
     };
-    let spot = if crate::ai::free(game, target) { Some(target) } else { game.free_spot_near(target) };
-    let Some(spot) = spot else {
+    let Some(spot) = landing(game, target) else {
         return game.tell(conn, LogKind::Info, "That spot is blocked.");
     };
     game.teleport_player(conn, spot);
@@ -1256,6 +1269,46 @@ mod tests {
         run(&mut g, 1, "home");
         assert_eq!(g.players[&1].pos, here);
         assert_eq!(logs(&mut rxs[0])[0].text, "Your home is blocked.");
+    }
+
+    /// Lac carré de 7 cases de côté autour de `c`, bordé d'herbe.
+    fn lake(g: &mut Game, c: Pos) {
+        for y in -5i32..=5 {
+            for x in -5i32..=5 {
+                let tile = if x.abs().max(y.abs()) <= 3 { Tile::DeepWater } else { Tile::Grass };
+                g.world.set_tile(Pos::new(c.x + x, c.y + y), tile);
+            }
+        }
+        g.clear_animals();
+    }
+
+    #[test]
+    fn back_and_home_to_water_land_on_the_shore() {
+        let c = Pos::new(1000, 1000);
+        for (cmd, text) in [("back", "You go back."), ("home", "You go home.")] {
+            let (mut g, mut rxs) = setup();
+            lake(&mut g, c);
+            let p = g.players.get_mut(&1).unwrap();
+            (p.back, p.home) = (Some(c), Some(c));
+            run(&mut g, 1, cmd);
+            let pos = g.players[&1].pos;
+            assert_eq!(pos.dist(c), 4, "{cmd}");
+            assert_eq!(g.world.tile(pos), Tile::Grass, "{cmd}");
+            assert_eq!(logs(&mut rxs[0])[0].text, text);
+        }
+    }
+
+    #[test]
+    fn sethome_on_water_is_refused() {
+        let (mut g, mut rxs) = setup();
+        let c = Pos::new(1000, 1000);
+        lake(&mut g, c);
+        let old = Some(Pos::new(3, 4));
+        let p = g.players.get_mut(&1).unwrap();
+        (p.pos, p.home) = (c, old);
+        run(&mut g, 1, "sethome");
+        assert_eq!(g.players[&1].home, old);
+        assert_eq!(logs(&mut rxs[0])[0].text, "You can't live on the water.");
     }
 
     #[test]

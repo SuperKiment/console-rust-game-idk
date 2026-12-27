@@ -572,7 +572,7 @@ impl Game {
     }
 
     /// `pos` si la tuile est praticable dans le monde courant, sinon la plus proche (anneaux carrés croissants).
-    fn nearest_walkable(&mut self, pos: Pos) -> Pos {
+    pub(crate) fn nearest_walkable(&mut self, pos: Pos) -> Pos {
         for r in 0..=MAX_SPAWN_SEARCH {
             for dy in -r..=r {
                 for dx in -r..=r {
