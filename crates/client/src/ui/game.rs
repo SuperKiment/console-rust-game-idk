@@ -119,10 +119,19 @@ pub fn draw(f: &mut Frame, app: &App) {
         Layout::vertical([Constraint::Length(ME_HEIGHT), Constraint::Min(0)]).areas(side);
     // Sac compact (puis `+N more`) pour laisser LIST_MIN_HEIGHT à online et à nearby ; si la place
     // ne suffit pas aux trois, il prend ce qu'il faut de toute la hauteur. Masqué sous LIST_MIN_HEIGHT.
-    // Hauteur voulue : une ligne par objet (ou `empty`), plus les 2 bordures.
-    let wanted = s.inventory.len().max(1) as u16 + 2;
     let reserved = below_me.height.saturating_sub(2 * LIST_MIN_HEIGHT);
     let max = if reserved >= LIST_MIN_HEIGHT { reserved } else { below_me.height };
+    // Hauteur voulue, 2 bordures comprises : une ligne par objet (ou `empty`), ou les lignes de
+    // l'affichage compact si la liste dépasse `reserved`. La liste est gardée si elle tient dans `max`
+    // et que le compact ne libérerait pas de quoi afficher `online`.
+    let mut wanted = s.inventory.len().max(1) as u16 + 2;
+    if wanted > reserved {
+        let inner_width = below_me.width.saturating_sub(2) as usize;
+        let compact = compact_bag_lines(app, t, inner_width, usize::MAX).len().max(1) as u16 + 2;
+        if wanted > max || compact + LIST_MIN_HEIGHT <= below_me.height {
+            wanted = compact;
+        }
+    }
     let bag_h = wanted.min(max);
     let (bag_area, rest) = if bag_h >= LIST_MIN_HEIGHT {
         let [b, r] = Layout::vertical([Constraint::Length(bag_h), Constraint::Min(0)]).areas(below_me);
@@ -1176,6 +1185,39 @@ mod tests {
         let lines = bag_lines(&app, &NORMAL, 30, 1);
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].to_string(), format!("+{} more", Item::ALL.len()));
+    }
+
+    /// Lignes de l'écran depuis le titre du panneau `bag`.
+    fn from_bag(screen: &str) -> Vec<&str> {
+        screen.lines().skip_while(|l| !l.contains(" bag ")).collect()
+    }
+
+    #[test]
+    fn compact_bag_frame_has_no_empty_line() {
+        let s = screen_at(&full_bag_app(), 120, 40);
+        let rows = from_bag(&s);
+        // 3 lignes compactes, puis la bordure basse et les panneaux suivants
+        assert!(rows[1].contains(&compact_entry(Item::ALL[0], GlyphSet::Unicode)), "{s}");
+        assert!(rows[3].contains(&compact_entry(Item::ALL[Item::ALL.len() - 1], GlyphSet::Unicode)), "{s}");
+        assert!(rows[4].contains('╯'), "{s}");
+        // online (3 lignes) suit, nearby prend tout le reste
+        assert!(rows[5].contains(" online") && rows[8].contains(" nearby "), "{s}");
+    }
+
+    #[test]
+    fn compact_bag_leaves_online_visible_on_short_terminal() {
+        // 80x22 : la liste dépasse l'écran, le sac compact laisse la place à `online`
+        let s = screen_at(&full_bag_app(), 80, 22);
+        assert!(s.contains(" bag ") && s.contains("@ bob"), "{s}");
+    }
+
+    #[test]
+    fn bag_keeps_names_when_compact_would_free_no_list() {
+        // 80x17 : 5 lignes sous `you`, `online` ne tient sous aucun sac
+        let mut app = full_bag_app();
+        app.state.inventory.truncate(3);
+        let s = screen_at(&app, 80, 17);
+        assert!(s.contains(Item::ALL[2].def().name), "{s}");
     }
 
     #[test]
