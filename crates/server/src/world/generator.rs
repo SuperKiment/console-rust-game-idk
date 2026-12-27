@@ -44,6 +44,7 @@ const LOOT: &[(Item, u16, u16)] = &[
     (Item::Bread, 1, 3),
     (Item::Cake, 1, 1),
     (Item::Iron, 1, 3),
+    (Item::Map, 1, 1),
 ];
 /// Nombre de lignes différentes de `LOOT` dans un coffre.
 const LOOT_LINES: usize = 3;

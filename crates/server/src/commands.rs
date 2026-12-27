@@ -1834,6 +1834,20 @@ mod tests {
     }
 
     #[test]
+    fn trade_gives_a_map_for_five_honey() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Honey, 9)];
+        let stall = p.pos.step(p.facing);
+        g.world.set_tile(stall, Tile::Stall);
+        for text in ["You trade for 1 map.", "You need 5 honey."] {
+            run(&mut g, 1, "trade map");
+            assert_eq!(logs(&mut rxs[0])[0].text, text);
+            assert_eq!(g.players[&1].inventory, [(Item::Honey, 4), (Item::Map, 1)]);
+        }
+    }
+
+    #[test]
     fn trade_refused_consumes_nothing() {
         let (mut g, mut rxs) = setup();
         let bag = vec![(Item::Bread, 2), (Item::Berry, 3), (Item::Seed, MAX_STACK)];

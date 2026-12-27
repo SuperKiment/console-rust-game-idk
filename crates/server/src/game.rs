@@ -125,6 +125,7 @@ const TRADES: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Bread, 3)], Item::Iron),
     (&[(Item::GrilledFish, 4)], Item::Lantern),
     (&[(Item::Relic, 3)], Item::Amulet),
+    (&[(Item::Honey, 5)], Item::Map),
 ];
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
@@ -2332,7 +2333,7 @@ pub(crate) mod tests {
         assert_eq!(
             log_texts(&drain(&mut rx)),
             [
-                "Trade here: 3 berry (seed), 12 flower (cake), 3 bread (iron), 4 grilled-fish (lantern), 3 relic (amulet)."
+                "Trade here: 3 berry (seed), 12 flower (cake), 3 bread (iron), 4 grilled-fish (lantern), 3 relic (amulet), 5 honey (map)."
             ]
         );
         assert_eq!(g.players[&1].inventory, bag);
