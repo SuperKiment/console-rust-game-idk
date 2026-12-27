@@ -4,17 +4,17 @@
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
 | 60-79 | — Tick (20 Hz) |
-| 80-99 | — Actions des joueurs |
-| 100-133 | — Commandes de chat |
-| 134-151 | — Console de l'hôte (stdin) |
-| 152-161 | — Animaux et index de tuiles |
-| 162-178 | — Sessions et déconnexions |
-| 179-213 | Monde par chunks |
-| 214-220 | — Streaming de chunks |
-| 221-244 | IA des animaux (paramétrique) |
-| 245-252 | — Nourrir et reproduction |
-| 253-285 | Sauvegarde |
-| 286-290 | Docs liées |
+| 80-101 | — Actions des joueurs |
+| 102-135 | — Commandes de chat |
+| 136-153 | — Console de l'hôte (stdin) |
+| 154-163 | — Animaux et index de tuiles |
+| 164-180 | — Sessions et déconnexions |
+| 181-215 | Monde par chunks |
+| 216-222 | — Streaming de chunks |
+| 223-246 | IA des animaux (paramétrique) |
+| 247-254 | — Nourrir et reproduction |
+| 255-287 | Sauvegarde |
+| 288-292 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -75,11 +75,13 @@ flowchart LR
 12. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
 13. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
-Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. `try_move` accepte une tuile praticable, ou `Water` / `DeepWater` si le sac contient `Item::Boat` ou si le joueur est déjà sur l'eau (barque perdue : il rentre à la nage). `ai::free` et `nearest_walkable` ignorent la barque : téléport vers l'eau refusé, reconnexion sur la tuile praticable la plus proche (rayon `MAX_SPAWN_SEARCH` = 32 ; au-delà, le joueur reste sur l'eau). Sans barque, un joueur déjà sur l'eau peut aller sur toute case d'eau voisine. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
+Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. `try_move` accepte une tuile praticable, ou `Water` / `DeepWater` si le sac contient `Item::Boat` ou si le joueur est déjà sur l'eau (barque perdue : il rentre à la nage). `ai::free` et `nearest_walkable` ignorent la barque : téléport vers l'eau refusé, reconnexion sur la tuile praticable la plus proche (rayon `MAX_SPAWN_SEARCH` = 32 ; au-delà, le joueur reste sur l'eau). Sans barque, un joueur déjà sur l'eau peut aller sur toute case d'eau voisine. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick. À cheval (`Player.riding`), voir « Monture ».
 
 ### Actions des joueurs
 
 Dans `Game::handle` : `Interact`, `Build`, `Break` visent la tuile adjacente dans la direction donnée ; `Throw` tire dans cette direction (voir « Lancer » plus bas). `Build(dir, tile)` refuse une tuile sans `cost` (« You can't build that. »), sinon pose `tile` (le client envoie la tuile choisie avec `[` / `]`) sur une tuile praticable, libre de joueur et d'animal (exceptions : `Bridge` exige une cible `Tile::Water`, ni `DeepWater` ni terrain ; refus identique « You can't build there. » ; `Sprout` exige `Grass`, `TallGrass`, `Dirt`, ou `Sand` irrigué (`near_water`), et un refus dû au sol dit « Seeds need grass, dirt or sand near water. »), et consomme son `cost` (`remove_items`, tout ou rien ; 1 pierre pour `Wall`), rend l'objet `drops` de la tuile remplacée (portail ouvert, pont, dallage, fleurs… ; pas son `bonus` ; pile pleine : perdu, « Your bag is full of wood. ») puis envoie l'inventaire. Coût manquant : tuile inchangée, journal « You need 1 stone. ». `Break` utilise `breaks_into` de la définition de la tuile ; si la définition a un `drops`, `add_item` ajoute 1 objet à `Player.inventory` et le journal dit « You break the tree and get 1 wood. ». Outil : si le sac contient `TileDef::tool` (`Axe` pour `Tree` et `Pine`, `Pickaxe` pour `Rock`), un second `add_item` ; le journal donne le nombre reçu (« get 2 wood. », ou « get 1 wood. » avec une pile à 998). Pile pleine (`MAX_STACK` = 999) : objet perdu, journal « Your bag is full of wood. ». Bonus : ensuite (même si la pile de `drops` est pleine), si la définition a `bonus = Some((item, n))` et `rng.below(n) == 0`, `add_item` + `send_inventory` + « You also find 1 seed. » (pile pleine : « Your bag is full of seed. »). Puis de même pour `tool_bonus` si le sac contient `TileDef::tool` (`Rock` avec `Pickaxe` : `Iron`, 1 chance sur 6, « You also find 1 iron. »). Tonte, traite, œuf : en tête de `break_tile`, si `animal_at(cible)` est une espèce avec `SpeciesDef.shear = Some(Shear { item, done, wait })` (mouton, vache, poule), `Game::shear` remplace le cassage (la tuile dessous reste intacte) : `now >= Animal.next_shear` (non sauvegardé) → `add_item`, `next_shear = now + SHEAR_COOLDOWN` (300 s, commun aux espèces), `send_inventory`, « You {done} and get 1 {objet}. » ; sac plein : « Your bag is full of {objet}. » sans délai ; trop tôt : `wait` (« The sheep's wool has not grown back yet. », « The cow has no milk yet. », « The chicken has no egg yet. »). Autres espèces : cassage de la tuile inchangé. `set_tile` notifie par `TileChanged` les joueurs qui détiennent le chunk, plus un effet `Dust`.
+
+**Monture** : `Player.riding` (`Option<EntityId>`, non sauvegardé). Tant qu'il est `Some`, l'animal existe, est sur la tuile du joueur et n'a pas d'autre cavalier. `/ride` à pied : animal de la tuile regardée, sinon de sa propre tuile, `Ai.rideable` et `tamed_by` = soi (« Face your own horse. »), `Item::Saddle` dans le sac (« You need a saddle. ») ; le joueur prend la tuile du cheval, `staying = false`. `try_move` monté : la barque et la nage ne comptent pas, tout animal sur la cible bloque (le cactus pique toujours) ; le joueur puis le cheval (`move_animal`, `facing`) avancent, `next_move = now + RIDE_COOLDOWN` (45 ms, soit un pas par tick contre un sur deux à pied). `Game::dismount` (`riding = None`, `staying = false`) sert à `/ride` monté, à `teleport_player` (tout téléport, dont l'évanouissement) et à `leave`, qui met ensuite `staying = true`. Au remplacement de session, le nouveau `Player` naît à pied. `ai::step` ignore un animal monté (`Game::is_ridden`), y compris pour la reproduction. La sauvegarde n'a rien de spécial : cheval et cavalier sont sur la même tuile ; après un redémarrage le joueur est à pied et le cheval n'est pas `staying`.
 
 `Mark` (sans cible) : si `now >= Player.next_mark` (`MARK_COOLDOWN` = 2 s, sinon ignoré sans log ni effet), émet l'effet `Marker` sur la tuile du joueur puis envoie à chaque joueur en ligne un log `System` : « You mark your position (x, y). » pour l'émetteur, « alice is at (x, y), 42 tiles NE. » pour les autres (distance `Pos::dist`, direction `Pos::compass` du destinataire vers l'émetteur ; « alice is right here. » si distance < 2).
 
@@ -230,7 +232,7 @@ flowchart TD
 | `curious_radius` | s'approche des joueurs plus proches, une fois sur deux (arrêt à `FOLLOW_DIST` = 2 ; 0 = indifférent) |
 | `tameable` | une caresse le fait suivre le joueur ; une nouvelle caresse du maître bascule suit / reste (`Animal.staying`, sauvegardé) ; `/release` le libère ; caressé par un autre joueur, il change de maître (et suit) si le maître est hors ligne depuis `TAME_EXPIRY_SECS` (7 jours réels) ou inconnu, sinon « loyal to » |
 | `tame_fed` | apprivoisable seulement pendant qu'il est nourri (`fed_until` dans le futur, par `e` ou par un aliment lancé) : la caresse le fait alors suivre comme `tameable`. Une fois apprivoisé, la bascule suit / reste ne demande plus de repas (`pet` laisse passer tout animal qui a un maître). Vrai pour le loup et le cheval |
-| `rideable` | peut porter un cavalier ; rien ne le lit encore. Vrai pour le cheval |
+| `rideable` | peut porter un cavalier (`/ride`, voir « Monture » sous « Actions des joueurs »). Vrai pour le cheval |
 | `sound_chance` | probabilité par pas d'émettre un son |
 | `swims` | peut entrer sur l'eau peu profonde (`Tile::Water`, jamais `DeepWater`) : `try_step` accepte la tuile si `free` ou si (`swims`, eau, sans animal ni joueur). `free` (apparitions, `/tp`, `/home`, `/spawn`, `/back`, chemin du loup) et `teleport_near` restent inchangés |
 | `grazes` | broute : à la fin de `act`, après le déplacement (ou sans bouger), un animal sans maître (`tamed_by` vide) sur `Tile::Wheat`, sans `Tile::Scarecrow` à `SCARECROW_RADIUS` = 5 tuiles ou moins (`Game::any_tile_within`), la remplace par `Tile::Sprout` (`set_tile`), planifie la repousse (`schedule_regrow`) et logue « The cow eats the wheat. » à `HEAR_RADIUS`. Vrai pour vache, mouton, chèvre, lapin, poule, cheval. Un animal gelé (hors `ACTIVE_RADIUS`) ne broute pas |
@@ -238,7 +240,7 @@ flowchart TD
 | `guards` | garde : après son déplacement (ou sans bouger, donc aussi en `staying`), un animal dont le maître est en ligne effraie (`scared_until` = `now + SCARED_FOR`) les animaux sauvages à `hunt_radius` > 0, à `GUARD_RADIUS` = 5 tuiles ou moins et pas déjà effrayés (`guard`), sauf les adversaires (`hp > 0`) ; effet `Sound` et « The dog barks at the wolf. » à `HEAR_RADIUS`, une fois par effroi. Vrai pour le chien et le loup (un animal `guards` n'effraie que les animaux sans maître) |
 | `hp` | points de vie d'un adversaire destructible (0 = animal). Seul marqueur d'un adversaire, sans test sur l'espèce. Il chasse de jour comme de nuit, sans rester dans le noir (`prey`, `path_dir` et `try_step` ignorent lumière et lanterne ; joueur couché ou absent toujours ignoré), frappe (« The guardian strikes you! » au lieu de « bites you! »), n'est pas effrayé par `guard`, et les objets lancés le détruisent (voir « Lancer »). Gardien de pierre (`Species::Guardian`, `idle` 1,0 : immobile sans proie) : 16 |
 
-`ai::step` calcule la liste des joueurs une fois par tick, puis filtre les animaux : `next_step` échu d'abord, puis actif si le maître est en ligne (quelle que soit la distance, sinon la téléportation de `act` ne serait jamais atteinte) ou si un joueur est à moins de `ACTIVE_RADIUS`. Le déchargement de chunks est côté client uniquement : les animaux vivent dans `Game.animals`, rien à décharger côté serveur.
+`ai::step` calcule la liste des joueurs une fois par tick, puis filtre les animaux : monture écartée (voir « Monture »), `next_step` échu d'abord, puis actif si le maître est en ligne (quelle que soit la distance, sinon la téléportation de `act` ne serait jamais atteinte) ou si un joueur est à moins de `ACTIVE_RADIUS`. Le déchargement de chunks est côté client uniquement : les animaux vivent dans `Game.animals`, rien à décharger côté serveur.
 
 Priorité de décision dans `act` : animal `staying` ne bouge pas du tout (ni errance ni téléportation, même maître loin ou hors ligne) ; animal apprivoisé trop loin (plus de `TELEPORT_DIST` = 40) se téléporte à côté de son maître ; apprivoisé au-delà de `FOLLOW_DIST` suit son maître (délai entre pas divisé par deux, plafonné à 200 ms) ; apprivoisé proche flâne (idle 0,85) ; apprivoisé dont le maître est hors ligne flâne aussi (idle 0,85), sans fuite ni curiosité envers les autres joueurs, et reste à lui (`tamed_by`) ; sinon, chasseur sauvage (`hunt_radius` > 0) nourri : immobile ; sinon, animal sauvage effrayé (`scared_until > now`, non sauvegardé, posé par un projectile qui blesse, un chien gardien ou un vol d'aliment) : il s'éloigne du joueur le plus proche, qu'il porte ou non son aliment, à `ai.step_ms / 2`, direction au hasard si `dir_to` ne donne rien ; sinon chasse (`hunt_radius` ; la nuit, ou à toute heure avec `hp > 0`) ; sinon fuite, attrait (animal sauvage : pas vers le joueur le plus proche qui porte `def.food`, s'il est à `LURE_RADIUS` (6) tuiles ou moins et au-delà de `FOLLOW_DIST`, sans tirage aléatoire, à `ai.step_ms`, de jour comme de nuit), curiosité, puis errance ; la nuit (19:00 à 05:00, `Game::is_night`, calculé une fois par `step`), l'errance de l'animal sauvage reste immobile au moins `SLEEP_IDLE` (0,95) du temps (`wander_idle`), fuite et curiosité restent actives. Un pas bloqué tente un déplacement latéral, jamais le demi-tour. Les sons passent dans le journal des joueurs à moins de `HEAR_RADIUS` (10) tuiles, avec un effet `Sound`.
 

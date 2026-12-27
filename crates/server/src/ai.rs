@@ -57,7 +57,9 @@ pub fn step(game: &mut Game, now: Instant) {
         .filter(|a| {
             // Un animal dont le maître est en ligne reste actif à toute distance : `act` le téléporte.
             let owner_online = a.tamed_by.as_ref().is_some_and(|n| players.iter().any(|(p, _)| p == n));
+            // Une monture ne fait rien d'elle-même.
             now >= a.next_step
+                && !game.is_ridden(a.id)
                 && (owner_online || players.iter().any(|(_, p)| p.dist(a.pos()) <= ACTIVE_RADIUS))
         })
         .map(|a| a.id)
@@ -80,7 +82,7 @@ fn breed(game: &mut Game, now: Instant) {
     let mut fed: Vec<EntityId> = game
         .animals()
         .values()
-        .filter(|a| is_fed(a, now) && a.species.def().ai.hunt_radius == 0)
+        .filter(|a| is_fed(a, now) && a.species.def().ai.hunt_radius == 0 && !game.is_ridden(a.id))
         .map(|a| a.id)
         .collect();
     fed.sort_unstable();

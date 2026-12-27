@@ -22,6 +22,8 @@ pub type ConnId = u64;
 
 pub const TICK: Duration = Duration::from_millis(50);
 const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
+/// Le même à cheval : avec le `TICK` de 50 ms, un pas par tick contre un sur deux à pied.
+const RIDE_COOLDOWN: Duration = Duration::from_millis(45);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
 /// Délai minimal entre deux tentatives de pêche d'un joueur.
 const FISH_COOLDOWN: Duration = Duration::from_secs(1);
@@ -246,6 +248,9 @@ pub struct Player {
     /// Absent (posé par `/afk` ou par `AFK_AFTER`, non sauvegardé) : annoncé à tous, levé au premier déplacement, lancer ou message public.
     pub away: bool,
     pending_move: Option<Dir>,
+    /// Monture (`/ride`, non sauvegardé). L'animal existe, il est sur la tuile du joueur et n'a pas d'autre
+    /// cavalier : `/ride` le noue, `try_move` fait avancer les deux, `dismount` le rompt.
+    pub riding: Option<EntityId>,
     /// Dernière action reçue (hors `Hello` et `Ping`), non sauvegardé : sert à l'AFK automatique.
     last_active: Instant,
 }
@@ -554,6 +559,7 @@ impl Game {
             asleep: false,
             away: false,
             pending_move: None,
+            riding: None,
             last_active: now,
         };
         self.players.insert(conn, player);
@@ -601,7 +607,23 @@ impl Game {
         pos
     }
 
+    /// `id` porte un cavalier.
+    pub(crate) fn is_ridden(&self, id: EntityId) -> bool {
+        self.players.values().any(|p| p.riding == Some(id))
+    }
+
+    /// Fait descendre `conn` s'il est monté : sa monture reste sur la tuile et suit à nouveau. Rend son id.
+    pub(crate) fn dismount(&mut self, conn: ConnId) -> Option<EntityId> {
+        let id = self.players.get_mut(&conn)?.riding.take()?;
+        self.animal_mut(id).staying = false;
+        Some(id)
+    }
+
     pub(crate) fn leave(&mut self, conn: ConnId) {
+        // La monture attend son maître là où il part.
+        if let Some(id) = self.dismount(conn) {
+            self.animal_mut(id).staying = true;
+        }
         if let Some(p) = self.players.remove(&conn) {
             tracing::info!(name = %p.name, "player left");
             self.broadcast_log(LogKind::System, format!("{} left the world.", p.name));
@@ -749,21 +771,30 @@ impl Game {
         let Some(p) = self.players.get(&conn) else { return };
         let target = p.pos.step(dir);
         // Animals step aside: they never block players (a following dog would be a nuisance), except a foe:
-        // le joueur se tourne vers lui, comme face à un mur, pour pouvoir le viser.
-        let foe = self.animal_at(target).is_some_and(|id| self.animals[&id].species.def().ai.hp > 0);
+        // le joueur se tourne vers lui, comme face à un mur, pour pouvoir le viser. À cheval, tout animal
+        // bloque : la monture ne partage pas sa tuile.
+        let mount = p.riding;
+        let blocker = self
+            .animal_at(target)
+            .is_some_and(|id| mount.is_some() || self.animals[&id].species.def().ai.hp > 0);
         let tile = self.world.tile(target);
         // Sur l'eau avec une barque, ou si on y est déjà : sans elle (donnée, lancée), on rentre à la nage.
         let water = |t: Tile| matches!(t, Tile::Water | Tile::DeepWater);
-        let sails = water(tile)
+        let sails = mount.is_none()
+            && water(tile)
             && (p.inventory.iter().any(|&(i, _)| i == Item::Boat) || water(self.world.tile(p.pos)));
-        let free = !foe && (tile.def().walkable || sails);
+        let free = !blocker && (tile.def().walkable || sails);
         let p = self.players.get_mut(&conn).expect("checked above");
         p.facing = dir;
         p.pending_move = None;
         if free {
             p.pos = target;
             p.asleep = false;
-            p.next_move = now + MOVE_COOLDOWN;
+            p.next_move = now + if mount.is_some() { RIDE_COOLDOWN } else { MOVE_COOLDOWN };
+            if let Some(id) = mount {
+                self.move_animal(id, target);
+                self.animal_mut(id).facing = dir;
+            }
             self.back_from_away(conn);
         } else if tile == Tile::Cactus {
             self.hurt(conn, 1, now, &[(conn, "Ouch! The cactus stings.".into())]);
@@ -1470,6 +1501,7 @@ impl Game {
     /// Téléporte un joueur (mémorise l'ancienne position pour `/back`) : annule son déplacement en attente. Le streaming des chunks et la
     /// diffusion aux autres suivent au prochain tick. L'appelant a vérifié que `pos` est libre.
     pub fn teleport_player(&mut self, conn: ConnId, pos: Pos) {
+        self.dismount(conn);
         if let Some(p) = self.players.get_mut(&conn) {
             p.back = Some(p.pos);
             p.pos = pos;
@@ -3115,6 +3147,243 @@ pub(crate) mod tests {
         assert!(!remove_items(&mut inv, &[(Item::Fiber, 1)]));
         assert!(remove_items(&mut inv, &[(Item::Wood, 1), (Item::Stone, 1)]));
         assert_eq!(inv, vec![(Item::Stone, 1)]);
+    }
+
+    fn chat(g: &mut Game, conn: ConnId, line: &str, now: Instant) {
+        g.event(Event::Msg(conn, ClientMsg::Chat(line.into())), now);
+    }
+
+    /// alice, selle dans le sac, face à son cheval sur un terrain d'herbe long de 100 tuiles vers l'est.
+    fn horse_setup(now: Instant) -> (Game, Receiver<ServerMsg>, EntityId, Pos) {
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let o = grass_field(&mut g);
+        for x in 0..100 {
+            g.world.set_tile(Pos::new(o.x + x, o.y), Tile::Grass);
+        }
+        let alice = Some("alice".to_string());
+        let horse = g.insert_animal(Species::Horse, o.step(Dir::East), alice, true, now).unwrap();
+        let p = g.players.get_mut(&1).unwrap();
+        (p.inventory, p.facing) = (vec![(Item::Saddle, 1)], Dir::East);
+        drain(&mut rx);
+        (g, rx, horse, o)
+    }
+
+    /// Comme `horse_setup`, déjà en selle (sur la tuile du cheval, renvoyée).
+    fn mounted(now: Instant) -> (Game, Receiver<ServerMsg>, EntityId, Pos) {
+        let (mut g, mut rx, horse, o) = horse_setup(now);
+        chat(&mut g, 1, "/ride", now);
+        assert_eq!(g.players[&1].riding, Some(horse));
+        drain(&mut rx);
+        (g, rx, horse, o.step(Dir::East))
+    }
+
+    /// Le cavalier et sa monture partagent la tuile, l'index des animaux est exact.
+    fn assert_riding(g: &Game, horse: EntityId) {
+        assert_eq!(g.players[&1].riding, Some(horse));
+        assert_eq!(g.animals()[&horse].pos(), g.players[&1].pos);
+        g.assert_animal_index();
+    }
+
+    #[test]
+    fn ride_needs_your_own_horse_and_a_saddle() {
+        let now = Instant::now();
+        let (mut g, mut rx, horse, o) = horse_setup(now);
+        let refused = |g: &mut Game, rx: &mut Receiver<ServerMsg>, text: &str| {
+            chat(g, 1, "/ride", now);
+            assert_eq!(log_texts(&drain(rx)), [text]);
+            assert_eq!((g.players[&1].riding, g.players[&1].pos), (None, o));
+        };
+        g.players.get_mut(&1).unwrap().inventory.clear();
+        refused(&mut g, &mut rx, "You need a saddle.");
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Saddle, 1)];
+        for owner in [None, Some("bob".to_string())] {
+            g.animal_mut(horse).tamed_by = owner;
+            refused(&mut g, &mut rx, "Face your own horse.");
+        }
+        // Un animal à soi mais pas montable.
+        g.remove_animal(horse);
+        g.insert_animal(Species::Dog, o.step(Dir::East), Some("alice".into()), false, now).unwrap();
+        refused(&mut g, &mut rx, "Face your own horse.");
+    }
+
+    #[test]
+    fn ride_mounts_and_ride_again_gets_off() {
+        let now = Instant::now();
+        let (mut g, mut rx, horse, o) = horse_setup(now);
+        chat(&mut g, 1, "/ride", now);
+        assert_eq!(log_texts(&drain(&mut rx)), ["You ride the horse."]);
+        assert_eq!(g.players[&1].pos, o.step(Dir::East));
+        assert!(!g.animals()[&horse].staying);
+        assert_riding(&g, horse);
+        chat(&mut g, 1, "/ride", now);
+        assert_eq!(log_texts(&drain(&mut rx)), ["You get off the horse."]);
+        assert_eq!(g.players[&1].riding, None);
+        assert_eq!(g.animals()[&horse].pos(), o.step(Dir::East));
+        assert!(!g.animals()[&horse].staying);
+        // Depuis la tuile du cheval, avec son nom.
+        g.animal_mut(horse).name = Some("Jolly".into());
+        chat(&mut g, 1, "/ride", now);
+        assert_eq!(log_texts(&drain(&mut rx)), ["You ride Jolly."]);
+        assert_riding(&g, horse);
+    }
+
+    /// Tuiles parcourues vers l'est en 3 s : un tick tous les `TICK`, et un `Move` tous les `repeat`
+    /// (`None` : un seul `Move` en attente, réarmé à chaque tick).
+    fn distance(g: &mut Game, start: Instant, repeat: Option<u64>) -> i32 {
+        let from = g.players[&1].pos.x;
+        for ms in 1..=3000u64 {
+            let now = start + Duration::from_millis(ms);
+            if repeat.is_some_and(|r| ms % r == 0) {
+                g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now);
+            }
+            if ms % TICK.as_millis() as u64 == 0 {
+                if repeat.is_none() {
+                    g.players.get_mut(&1).unwrap().pending_move = Some(Dir::East);
+                }
+                g.tick(now);
+            }
+        }
+        g.players[&1].pos.x - from
+    }
+
+    #[test]
+    fn riding_is_about_twice_as_fast_as_walking() {
+        for repeat in [None, Some(30), Some(33)] {
+            let now = Instant::now();
+            let (mut g, _rx, _, _) = horse_setup(now);
+            g.players.get_mut(&1).unwrap().inventory.clear();
+            // Le cheval ne bouge pas de sa case pendant la mesure à pied.
+            g.clear_animals();
+            let walked = distance(&mut g, now, repeat);
+            let (mut g, _rx, horse, _) = mounted(now);
+            let ridden = distance(&mut g, now, repeat);
+            assert_riding(&g, horse);
+            let ratio = f64::from(ridden) / f64::from(walked);
+            assert!((1.6..=2.2).contains(&ratio), "{repeat:?} : {ridden} contre {walked}");
+        }
+    }
+
+    #[test]
+    fn rider_is_blocked_by_water_even_with_a_boat_and_by_animals() {
+        let now = Instant::now();
+        let (mut g, _rx, horse, pos) = mounted(now);
+        g.players.get_mut(&1).unwrap().inventory.push((Item::Boat, 1));
+        let ahead = pos.step(Dir::East);
+        for tile in [Tile::Water, Tile::DeepWater, Tile::Wall] {
+            g.world.set_tile(ahead, tile);
+            g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now + Duration::from_secs(1));
+            assert_eq!(g.players[&1].pos, pos, "{tile:?}");
+        }
+        g.world.set_tile(ahead, Tile::Grass);
+        let cow = g.insert_animal(Species::Cow, ahead, None, false, now).unwrap();
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now + Duration::from_secs(2));
+        assert_eq!(g.players[&1].pos, pos);
+        assert_eq!(g.animals()[&cow].pos(), ahead);
+        assert_riding(&g, horse);
+    }
+
+    #[test]
+    fn cactus_stings_a_rider() {
+        let now = Instant::now();
+        let (mut g, mut rx, horse, pos) = mounted(now);
+        g.world.set_tile(pos.step(Dir::East), Tile::Cactus);
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now);
+        assert_eq!(g.players[&1].hp, MAX_HP - 1);
+        assert!(log_texts(&drain(&mut rx)).contains(&"Ouch! The cactus stings."));
+        assert_riding(&g, horse);
+    }
+
+    #[test]
+    fn home_and_passing_out_get_the_rider_off() {
+        for way in ["/home", "/spawn", "pass out"] {
+            let now = Instant::now();
+            let (mut g, _rx, horse, pos) = mounted(now);
+            g.players.get_mut(&1).unwrap().home = Some(Pos::new(pos.x + 20, pos.y));
+            if way == "pass out" {
+                g.hurt(1, MAX_HP, now, &[]);
+            } else {
+                chat(&mut g, 1, way, now);
+            }
+            assert_ne!(g.players[&1].pos, pos, "{way}");
+            assert_eq!(g.players[&1].riding, None, "{way}");
+            let a = &g.animals()[&horse];
+            assert_eq!((a.pos(), a.staying), (pos, false), "{way}");
+            g.assert_animal_index();
+        }
+    }
+
+    #[test]
+    fn leaving_on_horseback_makes_the_horse_wait() {
+        let now = Instant::now();
+        let (mut g, _rx, horse, pos) = mounted(now);
+        g.event(Event::Leave(1), now);
+        let a = &g.animals()[&horse];
+        assert_eq!((a.pos(), a.staying), (pos, true));
+        let _rx = join_rx(&mut g, 2, "alice", now);
+        assert_eq!((g.players[&2].riding, g.players[&2].pos), (None, pos));
+    }
+
+    #[test]
+    fn session_replacement_gets_the_rider_off() {
+        let now = Instant::now();
+        let (mut g, _rx, horse, pos) = mounted(now);
+        // Sa tuile est devenue un mur : la nouvelle session est déplacée, le cheval reste.
+        g.world.set_tile(pos, Tile::Wall);
+        let _rx = join_rx(&mut g, 2, "alice", now);
+        assert_eq!(g.players[&2].riding, None);
+        assert_ne!(g.players[&2].pos, pos);
+        let a = &g.animals()[&horse];
+        assert_eq!((a.pos(), a.staying), (pos, false));
+        g.assert_animal_index();
+    }
+
+    #[test]
+    fn a_saved_rider_reloads_with_the_horse_under_him() {
+        let now = Instant::now();
+        let (mut g, _rx, _, _) = mounted(now);
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now);
+        let pos = g.players[&1].pos;
+        let back = Game::from_save(g.to_save(), now);
+        assert_eq!(back.offline["alice"].0, pos);
+        let id = back.animal_at(pos).expect("cheval rechargé");
+        assert_eq!(back.animals()[&id].species, Species::Horse);
+        back.assert_animal_index();
+    }
+
+    #[test]
+    fn others_and_commands_cannot_disturb_a_ridden_horse() {
+        let now = Instant::now();
+        let (mut g, mut rx, horse, pos) = mounted(now);
+        let mut bob = join_rx(&mut g, 2, "bob", now);
+        g.players.get_mut(&2).unwrap().pos = Pos::new(pos.x - 1, pos.y);
+        drain(&mut bob);
+        g.event(Event::Msg(2, ClientMsg::Interact(Dir::East)), now);
+        assert_eq!(log_texts(&drain(&mut bob)), ["You wave at alice."]);
+        drain(&mut rx);
+        chat(&mut g, 1, "/release", now);
+        assert_eq!(log_texts(&drain(&mut rx)), ["Face one of your animals."]);
+        assert_eq!(g.animals()[&horse].tamed_by.as_deref(), Some("alice"));
+        assert!(!g.animals()[&horse].staying);
+        assert_riding(&g, horse);
+    }
+
+    #[test]
+    fn ridden_horse_does_not_move_eat_or_breed() {
+        let now = Instant::now();
+        let (mut g, _rx, horse, pos) = mounted(now);
+        g.world.set_tile(pos, Tile::Wheat);
+        let mate = g.insert_animal(Species::Horse, pos.step(Dir::South), None, true, now).unwrap();
+        for id in [horse, mate] {
+            g.animal_mut(id).fed_until = Some(now + Duration::from_secs(3600));
+        }
+        for i in 1..200 {
+            g.tick(now + TICK * i);
+        }
+        assert_eq!(g.world.tile(pos), Tile::Wheat);
+        assert_eq!(g.animals().len(), 2);
+        assert_riding(&g, horse);
     }
 
     #[test]
