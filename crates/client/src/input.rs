@@ -18,6 +18,8 @@ pub enum Action {
     Throw,
     /// `p` : signale sa position à tous (`ClientMsg::Mark`).
     Mark,
+    /// `r` : monte son cheval ou en descend (commande `/ride`).
+    Ride,
     Chat,
     /// `/` : ouvre le chat prérempli avec `/` (commande).
     Command,
@@ -71,6 +73,7 @@ pub const BINDINGS: &[Binding] = &[
     Binding { keys: &[Char('x')], action: Action::Break, help: Some(("x", "break")) },
     Binding { keys: &[Char('f')], action: Action::Throw, help: Some(("f", "throw")) },
     Binding { keys: &[Char('p')], action: Action::Mark, help: Some(("p", "mark position")) },
+    Binding { keys: &[Char('r')], action: Action::Ride, help: Some(("r", "ride, get off")) },
     Binding { keys: &[Enter, Char('t')], action: Action::Chat, help: Some(("t enter", "chat")) },
     Binding { keys: &[Char('/')], action: Action::Command, help: Some(("/", "command")) },
     Binding { keys: &[F(1)], action: Action::Help, help: Some(("F1", "help")) },

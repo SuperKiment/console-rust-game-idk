@@ -139,6 +139,7 @@ fn action_label(action: Action) -> String {
         Action::Break => "break".into(),
         Action::Throw => "throw".into(),
         Action::Mark => "mark position".into(),
+        Action::Ride => "ride, get off".into(),
         Action::Chat => "chat".into(),
         Action::Command => "command".into(),
         Action::ToggleIncognito => "incognito".into(),

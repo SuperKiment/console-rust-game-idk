@@ -439,6 +439,7 @@ impl App {
             Action::Break => self.send(ClientMsg::Break(facing)),
             Action::Throw => self.send(ClientMsg::Throw(facing)),
             Action::Mark => self.send(ClientMsg::Mark),
+            Action::Ride => self.send(ClientMsg::Chat("/ride".into())),
             Action::Chat | Action::Command if !matches!(self.status, Status::Online) => {
                 self.state.push_log(LogLine::new(LogKind::System, NOT_CONNECTED));
             }
@@ -899,6 +900,17 @@ mod tests {
         let mut app = App::for_test(Status::Online);
         app.act(Action::Mark);
         assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Mark);
+    }
+
+    #[test]
+    fn r_sends_ride_but_stays_a_letter_in_chat() {
+        let mut app = App::for_test(Status::Online);
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.sent.try_recv().unwrap(), ClientMsg::Chat("/ride".into()));
+        app.act(Action::Chat);
+        press(&mut app, KeyCode::Char('r'));
+        assert!(app.sent.try_recv().is_err());
+        assert_eq!(chat_text(&app), "r");
     }
 
     #[test]
