@@ -15,7 +15,7 @@ pub use generator::Generator;
 
 /// Longueur maximale (en caractères) du texte d'un panneau.
 pub const MAX_SIGN: usize = 120;
-/// Portée, en chunks, des recherches d'un panneau de ruine (ruine suivante, comptoir).
+/// Portée, en chunks, des recherches d'un panneau de ruine (ruine suivante, comptoir) et d'une carte au trésor.
 const NEXT_RUIN_CHUNKS: i32 = 12;
 
 pub struct Chunk {
@@ -98,6 +98,21 @@ impl World {
     /// Étal du comptoir le plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins, chargé ou non.
     fn nearest_outpost(&self, from: Pos) -> Option<Pos> {
         nearest(from, |cp| self.generator.outpost(cp).map(generator::outpost_stall))
+    }
+
+    /// Trésor non déterré le plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins. Ne génère aucun
+    /// chunk : un chunk absent de la mémoire n'a jamais été creusé.
+    pub fn treasure_near(&self, from: Pos) -> Option<Pos> {
+        nearest(from, |cp| {
+            self.generator
+                .treasure(cp)
+                .filter(|p| self.chunks.get(&cp).is_none_or(|c| c.tiles[p.local_index()] != Tile::Hole))
+        })
+    }
+
+    /// Un trésor est (ou a été) enterré en `p`.
+    pub fn is_treasure(&self, p: Pos) -> bool {
+        self.generator.treasure(p.chunk()) == Some(p)
     }
 
     /// The chunk, generated if needed (its animals wait in `pending_spawns` until [`World::load`]).
@@ -335,6 +350,18 @@ mod tests {
         broken.set_tile(chest, Tile::Grass);
         broken.load(cp);
         assert_eq!(broken.chest(chest), None);
+    }
+
+    #[test]
+    fn treasure_near_generates_no_chunk_and_skips_holes() {
+        let mut w = World::new(5);
+        let from = Pos::new(0, 0);
+        let first = w.treasure_near(from).expect("un trésor à portée");
+        assert!(w.chunks.is_empty());
+        w.set_tile(first, Tile::Hole);
+        let second = w.treasure_near(from).expect("un autre trésor à portée");
+        assert_ne!(second, first);
+        assert_eq!(w.chunks.len(), 1);
     }
 
     #[test]

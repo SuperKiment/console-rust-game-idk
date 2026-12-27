@@ -9,12 +9,12 @@
 | 136-153 | — Console de l'hôte (stdin) |
 | 154-163 | — Animaux et index de tuiles |
 | 164-180 | — Sessions et déconnexions |
-| 181-215 | Monde par chunks |
-| 216-222 | — Streaming de chunks |
-| 223-246 | IA des animaux (paramétrique) |
-| 247-254 | — Nourrir et reproduction |
-| 255-287 | Sauvegarde |
-| 288-292 | Docs liées |
+| 181-216 | Monde par chunks |
+| 217-223 | — Streaming de chunks |
+| 224-247 | IA des animaux (paramétrique) |
+| 248-255 | — Nourrir et reproduction |
+| 256-288 | Sauvegarde |
+| 289-293 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -202,6 +202,7 @@ flowchart TD
 - **Génération** (`generator.rs`) : déterministe pour une graine donnée. L'altitude vient de `fbm(seed, x, y, 160.0, 5)`, la température et l'humidité de deux autres champs de bruit ; `Biome::select(altitude, température, humidité)` choisit le biome parmi la table `BIOMES` (bande d'altitude, puis climat le plus proche). La tuile est tirée dans la palette pondérée du biome, par hachage de la position.
 - **Ruines** : `Generator::ruin(cp)` renvoie le coin nord-ouest d'une ruine de 7×7 cases, ou `None`. `hash2(seed ^ 0x2019, cp.x, cp.y)` décide la présence (1 chunk sur `RUIN_ODDS` = 20) et la position (la ruine tient dans le chunk). Aucune ruine si l'un des 4 coins ou le centre est dans `NO_RUIN_BIOMES` (`DeepLake`, `Lake`, `Shore`, `Mountain`, `Peak`). `generate` pose le dessin `RUIN` (`.` = terrain inchangé) avant le tirage des animaux, sans consommer le RNG, et renvoie le coin dans `Generated.ruin`, gardé dans `Chunk.ruin` (aussi pour les chunks restaurés). La ruine vient de la génération : le chunk n'est pas `modified`. Après le tirage des animaux, et sans consommer le RNG, `generate` ajoute aux `spawns` un `Species::Guardian` en `coin + (3, 3)` : seules les ruines jamais chargées (hors `spawned`) en reçoivent un, et un gardien détruit ne revient pas.
 - **Comptoirs** : `Generator::outpost(cp)`, comme `ruin` (tirage commun `site` : position, 4 coins et centre hors `NO_RUIN_BIOMES`) avec `hash2(seed ^ 0x7ADE, cp.x, cp.y)`, 1 chunk sur `OUTPOST_ODDS` = 60, `None` si le chunk a une ruine. `generate` pose le dessin `OUTPOST` (5×5, étal en `outpost_stall(coin)`) avec la même fonction `draw` que les ruines, sans consommer le RNG. `Tile::Stall` : obstacle incassable, sans coût, `light: 5`. Rien n'est sauvegardé ni posé au `load`. Un chunk modifié avant les comptoirs garde ses tuiles, sans comptoir.
+- **Trésors** : `Generator::treasure(cp)`, comme `outpost` (`site`, `hash2(seed ^ 0x607D, cp.x, cp.y)`, 1 chunk sur `TREASURE_ODDS` = 30, côté 1, jamais dans un chunk à ruine ou à comptoir). Rien n'est dessiné. `World::treasure_near(from)` : le plus proche à 12 chunks ou moins dont la tuile n'est pas `Tile::Hole`, sans générer de chunk (un chunk absent n'a jamais été creusé). `/read` (avec `Item::Map`) donne distance et direction. `break_tile` sur un sol nu praticable par un porteur de carte : `Game::dig` (pelle, `World::is_treasure`, personne sur la case) consomme 1 carte, pose `Hole` et donne `TREASURE`. Le trou est sauvegardé avec son chunk modifié.
 - **Butin des ruines** : à la première `load` du chunk, si la case du coffre (`ruin_chest(coin)`) est toujours un `Chest`, `chests` reçoit `ruin_loot(cp)` (3 lignes différentes de `LOOT`, tirées d'un `Rng` dérivé du même hachage), sans écraser un contenu existant. Un coffre vidé reste vide : `cp` est dans `spawned`, sauvegardé. Monde antérieur aux ruines : un chunk déjà dans `spawned` a le terrain de la ruine et un coffre vide et un panneau vierge ; un chunk modifié garde ses tuiles, sans ruine.
 - **Apparitions** : à la génération, on tire les animaux selon `spawns` du biome central du chunk (moyenne par espèce, partie entière plus tirage de la partie fractionnaire). Ils attendent dans `pending_spawns`.
 - **Panneau des ruines** : au même moment, si la case du panneau (`ruin_sign(coin)`) est toujours un `Sign` sans texte, `signs` reçoit « Another ruin lies {dist} tiles {dir}. » vers le coffre de `next_ruin(panneau)` : ruine la plus proche (`Pos::dist`) à `NEXT_RUIN_CHUNKS` = 12 chunks ou moins, dont le chunk n'est pas dans `spawned`. Aucune : « Nothing but wind beyond these walls. ». Le texte reçoit en plus « Traders camp {dist} tiles {dir}. » vers l'étal de `nearest_outpost(panneau)` : même portée, chunk chargé ou non (calcul commun `nearest`). Texte figé, sauvegardé avec les panneaux, chunk non modifié.
