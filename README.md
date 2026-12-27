@@ -97,11 +97,15 @@ Aliment par espèce (pour nourrir avec `e`, 1 pièce par repas, 60 s prêt à se
 | champignon | cochon |
 | blé | cheval |
 
-Le cheval, en plaine et en prairie, s'apprivoise en deux gestes : nourris-le de blé (`e`), puis caresse-le (`e`) dans les 60 s ; il te suit ensuite comme un chien. On ne le monte pas encore.
+Le cheval, en plaine et en prairie, s'apprivoise en deux gestes : nourris-le de blé (`e`), puis caresse-le (`e`) dans les 60 s ; il te suit ensuite comme un chien. Avec une selle, il se monte (voir « Cheval »).
 
 Un animal craintif ne fuit pas un joueur qui a son aliment dans le sac. Tout animal sauvage s'approche (jusqu'à 2 tuiles) du joueur le plus proche, à 6 tuiles ou moins, qui a son aliment dans le sac, de jour comme de nuit : pratique pour mener vaches et moutons dans un enclos.
 
 Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
+
+## Cheval
+
+`/ride`, face à ton cheval ou sur sa case, avec une selle (`saddle`, voir « Établi ») dans le sac, te met en selle (« You ride the horse. », ou son nom) ; `/ride` de nouveau te fait descendre, et le cheval te suit. À cheval, tu vas environ deux fois plus vite. Tu ne passes pas sur l'eau, même avec une barque, ni sur la case d'un autre animal ; un cactus pique toujours. Ta monture n'erre pas, ne fuit pas, ne broute pas et ne se reproduit pas. Un téléport (`/home`, `/spawn`, `/back`, `/tp`, évanouissement) te fait descendre : le cheval reste où il est, puis te suit (au-delà de 40 cases, il te rejoint). Si tu te déconnectes à cheval, il attend là (« stays » dans `/pets`) jusqu'à ce que tu le caresses. On ne monte que son propre cheval, à un seul.
 
 ## Agriculture
 
@@ -115,7 +119,7 @@ La ruche (`b`, 4 bois + 1 fleur) produit du miel (`honey`) sans être semée : e
 
 ## Établi
 
-L'établi (`b`, 4 bois + 2 pierres) sert à fabriquer des outils, un bouclier, une lanterne, une barque et une selle. `e` face à lui affiche seulement la liste des recettes, pour ne rien consommer par erreur. `/craft <objet>` fabrique : une hache (`axe`) pour 2 bois et 3 pierres, une pioche (`pickaxe`) pour 3 bois et 3 pierres, un bouclier (`shield`) pour 3 fers et 2 bois, une lanterne (`lantern`) pour 2 fers et 1 fibre, une barque (`boat`) pour 8 bois et 4 fibres, une selle (`saddle`, sans usage pour l'instant) pour 6 fibres et 1 fer. Le fer (`iron`) se trouve en cassant une roche avec la pioche dans le sac (1 chance sur 6, « You also find 1 iron. ») ou en pêchant face à l'eau profonde (1 prise sur 6, « You fish up 1 iron. »). Avec la barque dans le sac, tu avances sur l'eau, profonde ou non ; si tu la perds au milieu d'un lac, tu continues à nager tant que tu restes sur l'eau, de quoi rentrer à terre. Les animaux qui te suivent attendent au bord, et si tu te déconnectes sur l'eau, tu reviens sur la rive s'il y en a une à 32 cases ou moins. Le bouclier protège tant qu'il est dans le sac (voir « Points de vie »), la lanterne éclaire tant qu'elle y est (voir « Jour et nuit »). Les outils vont dans le sac et agissent tant qu'ils y sont, sans s'user : avec la hache, casser un arbre ou un pin rend 2 bois au lieu d'1 ; avec la pioche, casser une roche rend 2 pierres (un mur ou un dallage cassé rend toujours 1 pierre). Si la pile ne peut en recevoir qu'un (998), un seul est reçu.
+L'établi (`b`, 4 bois + 2 pierres) sert à fabriquer des outils, un bouclier, une lanterne, une barque et une selle. `e` face à lui affiche seulement la liste des recettes, pour ne rien consommer par erreur. `/craft <objet>` fabrique : une hache (`axe`) pour 2 bois et 3 pierres, une pioche (`pickaxe`) pour 3 bois et 3 pierres, un bouclier (`shield`) pour 3 fers et 2 bois, une lanterne (`lantern`) pour 2 fers et 1 fibre, une barque (`boat`) pour 8 bois et 4 fibres, une selle (`saddle`, voir « Cheval ») pour 6 fibres et 1 fer. Le fer (`iron`) se trouve en cassant une roche avec la pioche dans le sac (1 chance sur 6, « You also find 1 iron. ») ou en pêchant face à l'eau profonde (1 prise sur 6, « You fish up 1 iron. »). Avec la barque dans le sac, tu avances sur l'eau, profonde ou non ; si tu la perds au milieu d'un lac, tu continues à nager tant que tu restes sur l'eau, de quoi rentrer à terre. Les animaux qui te suivent attendent au bord, et si tu te déconnectes sur l'eau, tu reviens sur la rive s'il y en a une à 32 cases ou moins. Le bouclier protège tant qu'il est dans le sac (voir « Points de vie »), la lanterne éclaire tant qu'elle y est (voir « Jour et nuit »). Les outils vont dans le sac et agissent tant qu'ils y sont, sans s'user : avec la hache, casser un arbre ou un pin rend 2 bois au lieu d'1 ; avec la pioche, casser une roche rend 2 pierres (un mur ou un dallage cassé rend toujours 1 pierre). Si la pile ne peut en recevoir qu'un (998), un seul est reçu.
 
 ## Ruines
 
@@ -170,6 +174,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/home` | te téléporte à ton home (ou sur la tuile libre voisine si elle est occupée, ou sur la rive s'il est sur l'eau) ; sans home : point d'apparition |
 | `/spawn` | te téléporte au point d'apparition du monde (ou sur la tuile libre voisine), même avec un home posé |
 | `/back` | te ramène là où tu étais avant ton dernier téléport (`/tp`, `/home`, `/spawn`, `/back`, `/tp` de l'hôte, évanouissement ; deux `/back` font l'aller-retour ; un point sur l'eau ramène sur la rive) ; oublié à la déconnexion |
+| `/ride` | monte ton cheval (selle requise), ou descends (voir « Cheval ») |
 | `/release` | libère l'animal apprivoisé que tu regardes (le tien uniquement) ; caresser son animal bascule suit / reste ; il perd son nom |
 | `/pets` | tes animaux apprivoisés : distance et direction (`here` si à côté), « stays » s'il reste sur place |
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |

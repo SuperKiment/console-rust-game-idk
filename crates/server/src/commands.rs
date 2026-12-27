@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use idk_shared::content::{Effect, Item, Tile};
 use idk_shared::geo::Pos;
-use idk_shared::protocol::{LogKind, MAX_HP, ServerMsg};
+use idk_shared::protocol::{EntityId, LogKind, MAX_HP, ServerMsg};
 
 use crate::game::{
     CAMPFIRE, ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, STALL, Station, WORKBENCH, clean_chat,
@@ -46,6 +46,7 @@ pub const COMMANDS: &[Command] = &[
         help: "return to where you were before your last teleport",
         run: back,
     },
+    Command { name: "ride", usage: "ride", help: "ride your horse, again to get off", run: ride },
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
     Command { name: "pets", usage: "pets", help: "your animals, distance and direction", run: pets },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
@@ -529,6 +530,39 @@ fn back(game: &mut Game, conn: ConnId, _args: &str) {
     game.teleport_player(conn, spot);
     game.effect(spot, Effect::Dust);
     game.tell(conn, LogKind::Info, "You go back.");
+}
+
+/// Nom de la monture au milieu d'une phrase : son nom donné, sinon « the horse ».
+fn mount_name(game: &Game, id: EntityId) -> String {
+    let a = &game.animals()[&id];
+    a.name.clone().unwrap_or_else(|| a.label().to_lowercase())
+}
+
+/// `/ride` : monte son cheval, regardé ou sur sa tuile ; monté, en descend.
+fn ride(game: &mut Game, conn: ConnId, _args: &str) {
+    if let Some(id) = game.dismount(conn) {
+        let text = format!("You get off {}.", mount_name(game, id));
+        return game.tell(conn, LogKind::Info, text);
+    }
+    let Some(p) = game.players.get(&conn) else { return };
+    let mount = [p.pos.step(p.facing), p.pos].into_iter().filter_map(|pos| game.animal_at(pos)).find(|id| {
+        let a = &game.animals()[id];
+        a.species.def().ai.rideable && a.tamed_by.as_deref() == Some(p.name.as_str())
+    });
+    let Some(id) = mount else {
+        return game.tell(conn, LogKind::Info, "Face your own horse.");
+    };
+    if !p.inventory.iter().any(|&(i, _)| i == Item::Saddle) {
+        return game.tell(conn, LogKind::Info, "You need a saddle.");
+    }
+    let pos = game.animals()[&id].pos();
+    game.animal_mut(id).staying = false;
+    let Some(p) = game.players.get_mut(&conn) else { return };
+    p.riding = Some(id);
+    p.pos = pos;
+    p.asleep = false;
+    let text = format!("You ride {}.", mount_name(game, id));
+    game.tell(conn, LogKind::Info, text);
 }
 
 fn release(game: &mut Game, conn: ConnId, _args: &str) {
