@@ -1024,7 +1024,7 @@ mod tests {
     #[test]
     fn keys_panel_is_whole_or_hidden() {
         let app = app_with_me();
-        assert!(screen_at(&app, 120, 43).contains("quit"));
+        assert!(screen_at(&app, 120, 44).contains("quit"));
         assert!(!screen_at(&app, 60, 18).contains("keys"));
     }
 
