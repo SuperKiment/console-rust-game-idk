@@ -142,7 +142,7 @@ La nuit, des loups apparaissent en forêt, en taïga et en toundra : toutes les 
 
 Pour apprivoiser un loup : lance-lui un poisson (`/throw fish`, puis `f`), puis caresse-le (`e`) pendant qu'il mange, dans les 60 s (« The wolf will follow you now. »). Tant qu'il mange, il reste immobile : il ne chasse pas, ne vole pas et ne fuit pas, même touché par une pierre. Un poisson volé dans ton sac ne le nourrit pas, et sans repas la caresse ne l'apprivoise pas. Apprivoisé, il te suit comme un chien et reste au matin ; relâché (`/release`) de jour, il disparaît. Les loups ne se reproduisent pas.
 
-La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand au moins un joueur est couché et que tous les autres en ligne sont couchés ou absents (`/afk` compte comme couché, y compris au moment où on passe `/afk`), l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer, être téléporté, recevoir un coup, la casse du lit voisin ou le lever du jour relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
+La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand au moins un joueur est couché et que tous les autres en ligne sont couchés ou absents (`/afk` compte comme couché, y compris au moment où on passe `/afk`), l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer, lancer un objet, être téléporté, recevoir un coup, la casse du lit voisin ou le lever du jour relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
 
 ## Commandes de chat
 
@@ -155,7 +155,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/help` | liste les commandes |
 | `/who` | joueurs en ligne, distance et direction (N, NE, E…) ; `(away)` si absent, `(asleep)` si couché |
 | `/seen <nom>` | en ligne, ou depuis combien de temps un joueur est parti |
-| `/afk` | te marque absent pour tous (`* alice is away.`, `(away)` dans `/who`), aussi automatique après 5 min sans action ; bouger ou écrire un message public te remet présent (`* alice is back.`), `/afk` de nouveau aussi |
+| `/afk` | te marque absent pour tous (`* alice is away.`, `(away)` dans `/who`), aussi automatique après 5 min sans action ; bouger, lancer un objet ou écrire un message public te remet présent (`* alice is back.`), `/afk` de nouveau aussi |
 | `/me <action>` | action visible de tous : `* alice <action>` |
 | `/roll [n]` | lance un dé de 1 à n (6 par défaut, 2 à 1000), résultat visible de tous : `* alice rolls 4 (1-6)` |
 | `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) ; hors ligne : remis à sa prochaine connexion (au plus 20 messages en attente, conservés au redémarrage du serveur) |
