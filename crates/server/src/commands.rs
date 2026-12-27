@@ -303,7 +303,12 @@ fn seen(game: &mut Game, conn: ConnId, args: &str) {
     let text = if let Some(p) = game.players.values().find(|p| p.name.eq_ignore_ascii_case(args)) {
         format!("{} is online.", p.name)
     } else if let Some((name, left)) =
-        game.offline.iter().find(|(n, _)| n.eq_ignore_ascii_case(args)).map(|(n, v)| (n, v.4))
+        // Le nom écrit exactement gagne (monde ancien avec bob et Bob).
+        game
+            .offline
+            .get_key_value(args)
+            .or_else(|| game.offline.iter().find(|(n, _)| n.eq_ignore_ascii_case(args)))
+            .map(|(n, v)| (n, v.4))
     {
         let secs = unix_now().saturating_sub(left);
         if secs < 60 {
@@ -360,12 +365,13 @@ fn roll(game: &mut Game, conn: ConnId, args: &str) {
 }
 
 /// Les noms peuvent contenir des espaces : le plus long nom (casse ASCII ignorée) suivi d'un espace dans `args`.
+/// À longueur égale (monde ancien avec bob et Bob), le nom écrit exactement gagne.
 fn longest_name_prefix<'a>(names: impl Iterator<Item = &'a str>, args: &str) -> Option<&'a str> {
     names
         .filter(|n| {
             args.get(..n.len()).is_some_and(|h| h.eq_ignore_ascii_case(n)) && args[n.len()..].starts_with(' ')
         })
-        .max_by_key(|n| n.len())
+        .max_by_key(|n| (n.len(), args.starts_with(n)))
 }
 
 fn msg(game: &mut Game, conn: ConnId, args: &str) {
@@ -1055,6 +1061,30 @@ mod tests {
         drain(&mut rxs[0]);
         run(&mut g, 2, "r yo");
         assert_eq!(logs(&mut rxs[0])[0].text, "yo");
+    }
+
+    #[test]
+    fn exact_case_wins_between_two_offline_homonyms() {
+        for names in [["bob", "Bob"], ["Bob", "bob"]] {
+            let (mut g, mut rxs) = setup();
+            for (i, name) in names.into_iter().enumerate() {
+                let left = unix_now() - 7200 * (i as u64 + 1);
+                g.offline.insert(name.into(), (Pos::new(0, 0), Dir::South, Vec::new(), None, left));
+            }
+            for (i, name) in names.into_iter().enumerate() {
+                run(&mut g, 1, &format!("msg {name} salut {name}"));
+                assert_eq!(g.mail[name], [("alice".to_string(), format!("salut {name}"))]);
+                drain(&mut rxs[0]);
+                run(&mut g, 1, &format!("seen {name}"));
+                let text = format!("{name} was last seen {} h ago.", 2 * (i + 1));
+                assert_eq!(logs(&mut rxs[0])[0].text, text);
+            }
+        }
+        // L'ordre des candidats ne compte pas.
+        for names in [["bob", "Bob"], ["Bob", "bob"]] {
+            assert_eq!(longest_name_prefix(names.into_iter(), "Bob hi"), Some("Bob"));
+            assert_eq!(longest_name_prefix(names.into_iter(), "bob hi"), Some("bob"));
+        }
     }
 
     #[test]
