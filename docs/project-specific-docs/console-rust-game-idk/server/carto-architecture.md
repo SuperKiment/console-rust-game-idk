@@ -75,7 +75,7 @@ flowchart LR
 12. **Heure** : à `Game.next_time`, toutes les `TIME_EVERY` (60 s), envoie à tous `ServerMsg::Time` (`day_ms` calculé par `Game::day_ms` depuis l'horloge Unix, jour de `Game.day_len`, option `--day-length`, défaut `DAY_LEN` = 20 min). Rien n'est sauvegardé.
 13. **File pleine** : un joueur dont la file d'envoi a débordé pendant le tick est déconnecté (`leave`), voir « Sessions et déconnexions ».
 
-Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. `try_move` accepte une tuile praticable, ou `Water` / `DeepWater` si le sac contient `Item::Boat` ou si le joueur est déjà sur l'eau (barque perdue : il rentre à la nage). `ai::free` et `nearest_walkable` ignorent la barque : téléport vers l'eau refusé, reconnexion sur la rive. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
+Un `Move` reçu hors cooldown (`MOVE_COOLDOWN` = 90 ms) s'exécute tout de suite dans `handle`. `try_move` accepte une tuile praticable, ou `Water` / `DeepWater` si le sac contient `Item::Boat` ou si le joueur est déjà sur l'eau (barque perdue : il rentre à la nage). `ai::free` et `nearest_walkable` ignorent la barque : téléport vers l'eau refusé, reconnexion sur la tuile praticable la plus proche (rayon `MAX_SPAWN_SEARCH` = 32 ; au-delà, le joueur reste sur l'eau). Sans barque, un joueur déjà sur l'eau peut aller sur toute case d'eau voisine. Sinon, il est mémorisé en `pending_move` (un seul, le dernier) pour le prochain tick.
 
 ### Actions des joueurs
 

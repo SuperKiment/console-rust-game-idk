@@ -4,11 +4,11 @@
 | 18-21 | Framing |
 | 22-52 | Messages |
 | 53-96 | Séquence de connexion |
-| 97-105 | Règles du serveur à l'accueil |
-| 106-117 | Keepalive et timeouts |
-| 118-121 | Côté client |
-| 122-131 | Versionnement |
-| 132-134 | Points non vérifiés |
+| 97-106 | Règles du serveur à l'accueil |
+| 107-118 | Keepalive et timeouts |
+| 119-122 | Côté client |
+| 123-132 | Versionnement |
+| 133-135 | Points non vérifiés |
 # Protocole client-serveur
 
 > Vérifié le 2026-12-13 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
@@ -27,7 +27,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 |---|---|
 | `Hello { version, name }` | premier message obligatoire |
 | `Move(Dir)` | avance d'une tuile, ou tourne seulement si bloqué |
-| `Interact(Dir)` | salue un joueur, nourrit ou caresse un animal, ouvre ou ferme une porte (`toggles_to`), lit un panneau, affiche le contenu d'un coffre, fixe le home face à un lit (`Bed`, home = position du joueur ; la nuit couche aussi le joueur, matin à 07:00 quand au moins un joueur est couché et que tous les autres joueurs en ligne sont couchés ou absents (`/afk`) : voir [carto serveur](server/carto-architecture.md), section « Actions des joueurs »), cuisine face à un feu de camp (`Campfire`), liste les recettes face à un établi (`Workbench`), pêche face à l'eau (`Water`, `DeepWater`), ou décrit la tuile visée |
+| `Interact(Dir)` | salue un joueur, nourrit ou caresse un animal, ouvre ou ferme une porte (`toggles_to`), lit un panneau, affiche le contenu d'un coffre, fixe le home face à un lit (`Bed`, home = position du joueur ; la nuit couche aussi le joueur, matin à 07:00 quand au moins un joueur est couché et que tous les autres joueurs en ligne sont couchés ou absents (`/afk`) : voir [carto serveur](server/carto-architecture.md), section « Actions des joueurs »), cuisine face à un feu de camp (`Campfire`), liste les recettes face à un établi (`Workbench`), liste les échanges face à un étal (`Stall`), pêche face à l'eau (`Water`, `DeepWater`), ou décrit la tuile visée |
 | `Build(Dir, Tile)` / `Break(Dir)` | pose la tuile donnée (refusée si son `cost` est vide ; le client envoie la tuile choisie avec `[` / `]` parmi celles qui ont un `cost`) / casse la tuile adjacente, ou, face à un animal qui donne quelque chose (`SpeciesDef.shear`), prend son objet (mouton : 1 fibre, vache : 1 lait, poule : 1 œuf ; une fois par 5 min et par animal) |
 | `Chat(String)` | message public, ou commande si le texte commence par `/` (jamais diffusée, voir [carto serveur](server/carto-architecture.md), section « Commandes de chat ») ; nettoyé côté serveur : caractères cachés supprimés (`strip_hidden`, ZWJ conservé), espaces des bords retirés, 240 caractères max, ignoré s'il n'a aucun caractère visible : ni blanc, ni caché, ni marque combinante (`has_visible_char`) |
 | `Ping` | keepalive toutes les 5 s ; ignoré par `Game`, il sert à réarmer le délai de lecture du serveur |
@@ -36,7 +36,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 
 | `ServerMsg` | Rôle |
 |---|---|
-| `Welcome { id, name, seed }` | accepte la connexion (le nom peut être nettoyé, voir « Règles du serveur à l'accueil ») |
+| `Welcome { id, name, seed }` | accepte la connexion (le nom peut être nettoyé, ou reprendre la casse d'un joueur hors ligne, voir « Règles du serveur à l'accueil ») |
 | `Chunk(ChunkData)` | contenu complet d'un chunk (`CHUNK_AREA` = 1024 tuiles et biomes) |
 | `TileChanged { pos, tile }` | une tuile a changé, envoyé aux joueurs qui détiennent le chunk |
 | `Entities(Vec<EntityView>)` | entités proches du joueur, envoyé à chaque tick (`Look::Animal { species, tamed_by, staying, name }`, `name: Option<String>` = nom donné par `/name`) |
@@ -101,6 +101,7 @@ Le point clé : trois messages sont périodiques : `Entities` (chaque tick), `Po
 - Un `Hello` hors du premier message est ignoré.
 - Nom : contrôles, U+2028-2029, braille vide, U+FFF9-FFFB et toute la propriété Unicode `Default_Ignorable_Code_Point` supprimés (`is_hidden_char`, `strip_hidden` ; ZWJ conservé ; sélecteurs de variante FE00-FE0F et E0100-E01EF conservés seulement derrière un caractère non blanc, ex. `❤️`) puis espaces des bords retirés, 16 caractères max, `player` si rien de visible (vide, blancs, ZWJ ou marques combinantes seuls) (`clean_name`). Un chat sans caractère visible est rejeté comme un chat vide (`has_visible_char`).
 - Nom déjà connecté : la nouvelle connexion **remplace** l'ancienne (plus de suffixe `2`, `3`…). L'ancienne reçoit `Rejected("name <nom> used by a new connection")` puis est fermée ; la nouvelle reprend l'id, la position et l'orientation (les animaux apprivoisés sont liés au nom, ils suivent donc). Le `Leave` tardif de l'ancienne connexion est sans effet : `Game.players` est indexé par `ConnId`.
+- Nom absent des joueurs hors ligne mais égal à l'un d'eux à la casse ASCII près : le joueur reprend ce nom d'origine (le plus récemment parti s'il y en a plusieurs), renvoyé par `Welcome`.
 - Les messages `ClientMsg` d'une connexion non enregistrée dans `Game` sont ignorés.
 
 ## Keepalive et timeouts
