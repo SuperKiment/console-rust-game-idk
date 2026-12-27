@@ -41,6 +41,7 @@ content_table! {
         Boat => ItemDef { name: "boat", glyph: glyph('U', '⌣', "🛶"), fg: Rgb(170, 120, 70), damage: 0, heal: 0, armor: 0, light: 0 },
         Relic => ItemDef { name: "relic", glyph: glyph('8', '◈', "🏺"), fg: Rgb(190, 140, 220), damage: 0, heal: 0, armor: 0, light: 0 },
         Amulet => ItemDef { name: "amulet", glyph: glyph('"', '◇', "📿"), fg: Rgb(90, 220, 180), damage: 0, heal: 0, armor: 0, light: 0 },
+        Honey => ItemDef { name: "honey", glyph: glyph('H', '◆', "🍯"), fg: Rgb(240, 185, 40), damage: 0, heal: 4, armor: 0, light: 0 },
     }
 }
 
@@ -163,7 +164,7 @@ mod tests {
                 Item::FriedEgg => 3,
                 Item::Cake => 10,
                 Item::Bread => 5,
-                Item::GrilledFish => 4,
+                Item::GrilledFish | Item::Honey => 4,
                 _ => 0,
             };
             assert_eq!(item.def().heal, heal, "{}", item.def().name);
