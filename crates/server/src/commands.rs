@@ -1696,6 +1696,18 @@ mod tests {
     }
 
     #[test]
+    fn craft_saddle_takes_fiber_and_iron() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Fiber, 6), (Item::Iron, 1)];
+        let bench = p.pos.step(p.facing);
+        g.world.set_tile(bench, Tile::Workbench);
+        run(&mut g, 1, "craft saddle");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You craft 1 saddle.");
+        assert_eq!(g.players[&1].inventory, [(Item::Saddle, 1)]);
+    }
+
+    #[test]
     fn craft_refused_consumes_nothing() {
         let (mut g, mut rxs) = setup();
         let bag = vec![(Item::Wood, 1), (Item::Stone, 3), (Item::Wheat, 2)];

@@ -1080,6 +1080,43 @@ mod tests {
     }
 
     #[test]
+    fn petting_an_unfed_horse_does_not_tame_it() {
+        let (mut g, horse, _rx, now) = setup(Species::Horse, (1, 0));
+        pet(&mut g, 1, horse, now, unix_now());
+        assert_eq!(g.animals()[&horse].tamed_by, None);
+    }
+
+    #[test]
+    fn horse_fed_wheat_then_petted_follows() {
+        let (mut g, horse, mut rx, now) = setup(Species::Horse, (1, 0));
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wheat, 1)];
+        pet(&mut g, 1, horse, now, unix_now());
+        assert!(g.players[&1].inventory.is_empty());
+        assert_eq!(g.animals()[&horse].tamed_by, None, "le premier geste nourrit");
+        pet(&mut g, 1, horse, now, unix_now());
+        assert_eq!(g.animals()[&horse].tamed_by.as_deref(), Some("alice"));
+        assert!(logged(&mut rx, "The horse will follow you now."));
+        let p = g.animals()[&horse].pos();
+        g.move_animal(horse, Pos::new(p.x + 12, p.y));
+        run(&mut g, now, 10);
+        assert!(g.animals()[&horse].pos().dist(g.players[&1].pos) <= FOLLOW_DIST + 1);
+    }
+
+    #[test]
+    fn two_fed_horses_make_a_foal() {
+        let (mut g, horse, _rx, now) = setup(Species::Horse, (1, 0));
+        let o = g.players[&1].pos;
+        let other = g.insert_animal(Species::Horse, o.step(Dir::West), None, false, now).unwrap();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wheat, 2)];
+        for parent in [horse, other] {
+            pet(&mut g, 1, parent, now, unix_now());
+        }
+        breed(&mut g, now);
+        assert_eq!(g.animals().len(), 3);
+        assert!(g.animals().values().all(|a| a.species == Species::Horse));
+    }
+
+    #[test]
     fn a_wolf_that_has_finished_eating_cannot_be_tamed() {
         let (mut g, id, _rx, now) = fed_wolf(1);
         pet(&mut g, 1, id, now + FED_FOR, unix_now());

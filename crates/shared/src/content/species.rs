@@ -31,6 +31,8 @@ pub struct Ai {
     /// Points de vie d'un adversaire destructible (0 = animal, on ne le détruit pas). Un adversaire chasse de
     /// jour comme de nuit, dans la lumière et malgré une lanterne ; un chien ne l'effraie pas.
     pub hp: u8,
+    /// Peut porter un cavalier.
+    pub rideable: bool,
 }
 
 const AI: Ai = Ai {
@@ -47,6 +49,7 @@ const AI: Ai = Ai {
     hunt_radius: 0,
     guards: false,
     hp: 0,
+    rideable: false,
 };
 
 /// Ce qu'un animal donne avec `x` face à lui, puis de nouveau après un délai côté serveur.
@@ -192,6 +195,14 @@ content_table! {
             sounds: &[],
             pet: &["The guardian does not even look at you."],
             food: None,
+            shear: None,
+        },
+        Horse => SpeciesDef {
+            name: "horse", glyph: glyph('h', 'h', "🐎"), fg: Rgb(160, 100, 60),
+            ai: Ai { step_ms: 350, idle: 0.6, flee_radius: 5, tame_fed: true, grazes: true, rideable: true, ..AI },
+            sounds: &["Neigh!", "Pfrrt."],
+            pet: &["The horse nuzzles your shoulder.", "The horse swishes its tail."],
+            food: Some(Item::Wheat),
             shear: None,
         },
     }
