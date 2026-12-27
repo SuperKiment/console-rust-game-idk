@@ -224,7 +224,7 @@ mod tests {
         app.mode = Mode::Help { scroll: 999 };
         let s = screen(&app, 80, 24);
         // Tout en bas : dernière ligne de la légende visible, haut (section keys) masqué.
-        assert!(s.contains("flower") && !s.contains("move north"), "{s}");
+        assert!(s.contains("amulet") && !s.contains("move north"), "{s}");
         assert!(app.help_max_scroll.get() > 0);
     }
 }
