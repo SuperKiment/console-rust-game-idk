@@ -470,23 +470,29 @@ impl Game {
 
     fn join(&mut self, conn: ConnId, raw_name: &str, tx: Sender<ServerMsg>, now: Instant) {
         let mut name = idk_shared::protocol::clean_name(raw_name);
-        // Même nom à la casse près (bob / Bob) : refus, sinon /msg serait ambigu. La chute du tx ferme la connexion.
-        if let Some(other) =
-            self.players.values().find(|p| p.name != name && p.name.eq_ignore_ascii_case(&name))
-        {
-            let _ = tx.try_send(ServerMsg::Rejected(format!("name {} is already online", other.name)));
-            return;
-        }
-        // Retour avec une autre casse : le joueur reprend son nom d'origine, donc son sac, ses animaux et son
-        // courrier. La clé exacte gagne ; sinon la plus récemment partie.
-        if !self.offline.contains_key(&name)
-            && let Some((original, _)) = self
-                .offline
-                .iter()
-                .filter(|(n, _)| n.eq_ignore_ascii_case(&name))
-                .max_by_key(|(_, (.., last_seen))| *last_seen)
-        {
-            name = original.clone();
+        // bob et Bob sont le même personnage : le joueur reprend son nom d'origine, donc son sac, ses animaux
+        // et son courrier. Ordre : nom exact en ligne, en ligne à la casse près, puis hors ligne.
+        if self.conn_of(&name).is_none() {
+            let saved = self.offline.contains_key(&name);
+            let online = self.players.values().find(|p| p.name.eq_ignore_ascii_case(&name));
+            if let Some(other) = online {
+                // Monde ancien avec deux personnages (bob hors ligne, Bob en ligne) : refus, sinon /msg serait
+                // ambigu. La chute du tx ferme la connexion.
+                if saved {
+                    let text = format!("name {} is already online", other.name);
+                    let _ = tx.try_send(ServerMsg::Rejected(text));
+                    return;
+                }
+                name = other.name.clone();
+            } else if !saved
+                && let Some((original, _)) = self
+                    .offline
+                    .iter()
+                    .filter(|(n, _)| n.eq_ignore_ascii_case(&name))
+                    .max_by_key(|(_, (.., last_seen))| *last_seen)
+            {
+                name = original.clone();
+            }
         }
         // Même nom déjà connecté (typiquement une session fantôme après coupure réseau) :
         // la nouvelle connexion remplace l'ancienne et reprend son identité, sa position et ses animaux.
@@ -2247,17 +2253,38 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn name_differing_only_by_case_is_rejected() {
+    fn online_name_with_another_case_takes_over_the_session() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
-        join(&mut g, 1, "bob", now);
-        let mut rx = join_rx(&mut g, 2, "Bob", now);
-        assert_eq!(drain(&mut rx), vec![ServerMsg::Rejected("name bob is already online".into())]);
+        let mut old = join_rx(&mut g, 1, "Alice", now);
+        let o = grass_field(&mut g);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 7)];
+        let id = g.players[&1].id;
+        drain(&mut old);
+        let msgs = drain(&mut join_rx(&mut g, 2, "alice", now));
+        assert!(matches!(&msgs[0], ServerMsg::Welcome { name, .. } if name == "Alice"), "{msgs:?}");
+        assert!(has_log(&msgs, "Alice reconnected."));
         assert_eq!(g.players.len(), 1);
+        let p = &g.players[&2];
+        assert_eq!((p.id, p.name.as_str(), p.pos), (id, "Alice", o));
+        assert_eq!(p.inventory, [(Item::Stone, 7)]);
+        assert_eq!(drain(&mut old), [ServerMsg::Rejected("name Alice used by a new connection".into())]);
+        assert!(old.is_closed(), "l'ancienne connexion est fermée");
+    }
+
+    #[test]
+    fn second_character_of_another_case_is_rejected_while_the_first_is_online() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        g.offline.insert("bob".into(), (Pos::new(0, 0), Dir::South, Inventory::new(), None, 1));
+        g.offline.insert("Bob".into(), (Pos::new(0, 0), Dir::South, Inventory::new(), None, 1));
+        join(&mut g, 1, "Bob", now);
+        let mut rx = join_rx(&mut g, 2, "bob", now);
+        assert_eq!(drain(&mut rx), [ServerMsg::Rejected("name Bob is already online".into())]);
+        assert!(g.offline.contains_key("bob"));
         // Même nom exact : remplacement de session.
-        join(&mut g, 3, "bob", now);
-        assert_eq!(g.players.len(), 1);
-        assert!(g.players.contains_key(&3));
+        join(&mut g, 3, "Bob", now);
+        assert_eq!(g.players.keys().collect::<Vec<_>>(), [&3]);
     }
 
     #[test]
