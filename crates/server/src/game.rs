@@ -114,6 +114,7 @@ const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Iron, 2), (Item::Fiber, 1)], Item::Lantern),
     (&[(Item::Wood, 8), (Item::Fiber, 4)], Item::Boat),
     (&[(Item::Fiber, 6), (Item::Iron, 1)], Item::Saddle),
+    (&[(Item::Wood, 3), (Item::Iron, 2)], Item::Shovel),
 ];
 /// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet>` en fait un.
 const TRADES: &[(&[(Item, u16)], Item)] = &[
@@ -2269,7 +2270,7 @@ pub(crate) mod tests {
             log_texts(&drain(&mut rx)),
             ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
                  3 iron and 2 wood (shield), \
-                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat), 6 fiber and 1 iron (saddle)."]
+                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat), 6 fiber and 1 iron (saddle), 3 wood and 2 iron (shovel)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
@@ -3384,6 +3385,28 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(pos), Tile::Wheat);
         assert_eq!(g.animals().len(), 2);
         assert_riding(&g, horse);
+    }
+
+    #[test]
+    fn a_hole_can_neither_be_built_over_nor_broken() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Stone, 1)];
+        let o = grass_field(&mut g);
+        let hole = Pos::new(o.x + 1, o.y);
+        g.world.set_tile(hole, Tile::Hole);
+        drain(&mut rx);
+        for (msg, text) in [
+            (ClientMsg::Build(Dir::East, Tile::Wall), "You can't build there."),
+            (ClientMsg::Break(Dir::East), "Nothing to break here (hole)."),
+        ] {
+            g.event(Event::Msg(1, msg), now);
+            assert_eq!(log_texts(&drain(&mut rx)), [text]);
+            assert_eq!(g.world.tile(hole), Tile::Hole);
+            assert_eq!(g.players[&1].inventory, [(Item::Stone, 1)]);
+        }
     }
 
     #[test]

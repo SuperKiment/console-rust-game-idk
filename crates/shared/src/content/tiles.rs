@@ -96,5 +96,6 @@ content_table! {
         Stall => TileDef { name: "stall", glyph: glyph('S', '╦', "🏪"), fg: Rgb(230, 170, 80), bg: Some(Rgb(90, 45, 30)), breaks_into: None, light: 5, ..OBSTACLE },
         Hive => TileDef { name: "hive", glyph: glyph('B', '⌂', "⌂ "), fg: Rgb(190, 150, 90), drops: Some(Item::Wood), cost: &[(Item::Wood, 4), (Item::Flower, 1)], regrow: Some((Tile::HiveFull, 600)), ..OBSTACLE },
         HiveFull => TileDef { name: "full hive", glyph: glyph('8', '⌂', "🍯"), fg: Rgb(240, 185, 40), drops: Some(Item::Honey), ..OBSTACLE },
+        Hole => TileDef { name: "hole", glyph: glyph('O', '◌', "◌ "), fg: Rgb(95, 65, 40), walkable: false, ..GROUND },
     }
 }

@@ -1742,6 +1742,18 @@ mod tests {
     }
 
     #[test]
+    fn craft_shovel_takes_wood_and_iron() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Wood, 3), (Item::Iron, 2)];
+        let bench = p.pos.step(p.facing);
+        g.world.set_tile(bench, Tile::Workbench);
+        run(&mut g, 1, "craft shovel");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You craft 1 shovel.");
+        assert_eq!(g.players[&1].inventory, [(Item::Shovel, 1)]);
+    }
+
+    #[test]
     fn craft_refused_consumes_nothing() {
         let (mut g, mut rxs) = setup();
         let bag = vec![(Item::Wood, 1), (Item::Stone, 3), (Item::Wheat, 2)];
