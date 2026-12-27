@@ -4,11 +4,11 @@
 | 18-21 | Framing |
 | 22-52 | Messages |
 | 53-96 | Séquence de connexion |
-| 97-106 | Règles du serveur à l'accueil |
-| 107-118 | Keepalive et timeouts |
-| 119-122 | Côté client |
-| 123-132 | Versionnement |
-| 133-135 | Points non vérifiés |
+| 97-107 | Règles du serveur à l'accueil |
+| 108-119 | Keepalive et timeouts |
+| 120-123 | Côté client |
+| 124-133 | Versionnement |
+| 134-136 | Points non vérifiés |
 # Protocole client-serveur
 
 > Vérifié le 2026-12-13 depuis `crates/shared/src/protocol.rs`, `crates/shared/src/net.rs`, `crates/server/src/net.rs`, `crates/server/src/game.rs`, `crates/client/src/net.rs`, `crates/client/src/state.rs`.
@@ -43,7 +43,7 @@ Définis dans `crates/shared/src/protocol.rs`.
 | `Log(LogLine)` | ligne de journal (`System`, `Info`, `Chat`, `Animal`) |
 | `Effect { pos, effect }` | effet visuel éphémère |
 | `Online(Vec<(String, u8)>)` | joueurs connectés `(nom, couleur)`, à chaque arrivée et départ |
-| `Rejected(String)` | refus (versions différentes `protocol mismatch: server N, client M`, nom déjà en ligne à la casse près `name <autre> is already online`, expulsion par l'hôte `kicked by host`, handshake invalide `bad handshake, update your client`, ou session remplacée : `name <nom> used by a new connection`) ; le serveur ferme ensuite le socket |
+| `Rejected(String)` | refus (versions différentes `protocol mismatch: server N, client M`, deuxième personnage d'un monde ancien dont l'homonyme à la casse près est en ligne `name <autre> is already online`, expulsion par l'hôte `kicked by host`, handshake invalide `bad handshake, update your client`, ou session remplacée : `name <nom> used by a new connection`) ; le serveur ferme ensuite le socket |
 | `Inventory(Vec<(Item, u16)>)` | inventaire complet du joueur, envoyé au join après `Welcome`, `Weather` et `Time` (y compris session remplacée) et à chaque changement (objet ajouté ; rien si la pile est pleine) |
 | `Positions(Vec<(String, Pos)>)` | position de chaque joueur en ligne (soi compris), triée par nom, même hors de la vue ; envoyée à tous chaque seconde (`POSITIONS_EVERY`), rien s'il n'y a aucun joueur. Ajouté en version 7 |
 | `Weather(bool)` | météo : `true` = précipitations (pluie ou neige selon `BiomeDef.precip`), `false` = elles s'arrêtent. Ajouté en version 8. Envoyé par le serveur au join juste après `Welcome` (état courant), puis à chaque changement de météo (`Game::tick`, voir carto serveur) |
@@ -101,7 +101,8 @@ Le point clé : trois messages sont périodiques : `Entities` (chaque tick), `Po
 - Un `Hello` hors du premier message est ignoré.
 - Nom : contrôles, U+2028-2029, braille vide, U+FFF9-FFFB et toute la propriété Unicode `Default_Ignorable_Code_Point` supprimés (`is_hidden_char`, `strip_hidden` ; ZWJ conservé ; sélecteurs de variante FE00-FE0F et E0100-E01EF conservés seulement derrière un caractère non blanc, ex. `❤️`) puis espaces des bords retirés, 16 caractères max, `player` si rien de visible (vide, blancs, ZWJ ou marques combinantes seuls) (`clean_name`). Un chat sans caractère visible est rejeté comme un chat vide (`has_visible_char`).
 - Nom déjà connecté : la nouvelle connexion **remplace** l'ancienne (plus de suffixe `2`, `3`…). L'ancienne reçoit `Rejected("name <nom> used by a new connection")` puis est fermée ; la nouvelle reprend l'id, la position et l'orientation (les animaux apprivoisés sont liés au nom, ils suivent donc). Le `Leave` tardif de l'ancienne connexion est sans effet : `Game.players` est indexé par `ConnId`.
-- Nom absent des joueurs hors ligne mais égal à l'un d'eux à la casse ASCII près : le joueur reprend ce nom d'origine (le plus récemment parti s'il y en a plusieurs), renvoyé par `Welcome`.
+- Nom égal à la casse ASCII près à celui d'un joueur en ligne : même remplacement, la nouvelle connexion prend le nom en ligne, renvoyé par `Welcome`. Seule exception : si le nom demandé existe aussi tel quel parmi les joueurs hors ligne (deux personnages dans un monde ancien), refus `name <autre> is already online`.
+- Nom absent des joueurs hors ligne mais égal à l'un d'eux à la casse ASCII près : le joueur reprend de même ce nom d'origine (le plus récemment parti s'il y en a plusieurs), renvoyé par `Welcome`.
 - Les messages `ClientMsg` d'une connexion non enregistrée dans `Game` sont ignorés.
 
 ## Keepalive et timeouts
