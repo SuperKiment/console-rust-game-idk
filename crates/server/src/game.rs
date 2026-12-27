@@ -730,13 +730,15 @@ impl Game {
     fn try_move(&mut self, conn: ConnId, dir: Dir, now: Instant) {
         let Some(p) = self.players.get(&conn) else { return };
         let target = p.pos.step(dir);
-        // Animals step aside: they never block players (a following dog would be a nuisance).
+        // Animals step aside: they never block players (a following dog would be a nuisance), except a foe:
+        // le joueur se tourne vers lui, comme face à un mur, pour pouvoir le viser.
+        let foe = self.animal_at(target).is_some_and(|id| self.animals[&id].species.def().ai.hp > 0);
         let tile = self.world.tile(target);
         // Sur l'eau avec une barque, ou si on y est déjà : sans elle (donnée, lancée), on rentre à la nage.
         let water = |t: Tile| matches!(t, Tile::Water | Tile::DeepWater);
         let sails = water(tile)
             && (p.inventory.iter().any(|&(i, _)| i == Item::Boat) || water(self.world.tile(p.pos)));
-        let free = tile.def().walkable || sails;
+        let free = !foe && (tile.def().walkable || sails);
         let p = self.players.get_mut(&conn).expect("checked above");
         p.facing = dir;
         p.pending_move = None;
@@ -4046,6 +4048,35 @@ pub(crate) mod tests {
             assert_eq!(g.players[&1].inventory, [(Item::Iron, MAX_STACK)]);
             assert_eq!(log_texts(&drain(&mut rx)).last(), Some(&text));
         }
+    }
+
+    #[test]
+    fn walking_into_a_guardian_only_faces_it() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (guardian, _, mut rx) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
+        let o = g.players[&1].pos;
+        g.move_animal(guardian, o.step(Dir::East));
+        g.players.get_mut(&1).unwrap().facing = Dir::North;
+        g.event(Event::Msg(1, ClientMsg::Move(Dir::East)), now);
+        assert_eq!((g.players[&1].pos, g.players[&1].facing), (o, Dir::East));
+        throw_east(&mut g, now);
+        assert_eq!(log_texts(&drain(&mut rx)), ["Your stone chips the guardian (14/16)."]);
+        // Déjà sur sa case : on peut en sortir.
+        g.move_animal(guardian, o);
+        g.try_move(1, Dir::West, now);
+        assert_eq!(g.players[&1].pos, o.step(Dir::West));
+    }
+
+    #[test]
+    fn walking_into_a_cow_goes_through() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (cow, _, _rx) = throw_at_animal(&mut g, Species::Cow, Item::Stone, now);
+        let target = g.players[&1].pos.step(Dir::East);
+        g.move_animal(cow, target);
+        g.try_move(1, Dir::East, now);
+        assert_eq!(g.players[&1].pos, target);
     }
 
     #[test]
