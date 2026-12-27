@@ -161,10 +161,10 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/msg <nom> <texte>` | message privé (le nom peut contenir des espaces) ; hors ligne : remis à sa prochaine connexion (au plus 20 messages en attente, conservés au redémarrage du serveur) |
 | `/r <texte>` | répond au dernier joueur qui t'a envoyé un `/msg` |
 | `/tp <nom>` | te téléporte à côté du joueur (nom entier, casse ignorée ; refusé si aucune tuile libre autour) |
-| `/sethome` | mémorise ta position actuelle comme home (un seul, écrasé à chaque appel ; conservé au redémarrage du serveur) ; `e` face à un lit fait de même |
-| `/home` | te téléporte à ton home (ou sur la tuile libre voisine si elle est occupée) ; sans home : point d'apparition |
+| `/sethome` | mémorise ta position actuelle comme home (refusé sur l'eau ; un seul, écrasé à chaque appel ; conservé au redémarrage du serveur) ; `e` face à un lit fait de même |
+| `/home` | te téléporte à ton home (ou sur la tuile libre voisine si elle est occupée, ou sur la rive s'il est sur l'eau) ; sans home : point d'apparition |
 | `/spawn` | te téléporte au point d'apparition du monde (ou sur la tuile libre voisine), même avec un home posé |
-| `/back` | te ramène là où tu étais avant ton dernier téléport (`/tp`, `/home`, `/spawn`, `/back`, `/tp` de l'hôte, évanouissement ; deux `/back` font l'aller-retour) ; oublié à la déconnexion |
+| `/back` | te ramène là où tu étais avant ton dernier téléport (`/tp`, `/home`, `/spawn`, `/back`, `/tp` de l'hôte, évanouissement ; deux `/back` font l'aller-retour ; un point sur l'eau ramène sur la rive) ; oublié à la déconnexion |
 | `/release` | libère l'animal apprivoisé que tu regardes (le tien uniquement) ; caresser son animal bascule suit / reste ; il perd son nom |
 | `/pets` | tes animaux apprivoisés : distance et direction (`here` si à côté), « stays » s'il reste sur place |
 | `/name <nom>` | nomme l'animal apprivoisé que tu regardes (le tien uniquement, 16 caractères max) ; ses messages utilisent ce nom |
