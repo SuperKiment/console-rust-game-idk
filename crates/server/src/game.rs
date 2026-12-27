@@ -94,6 +94,8 @@ pub fn unix_ms_now() -> u64 {
 pub const MAX_STACK: u16 = 999;
 /// Fers trouvés dans les débris d'un adversaire détruit.
 const RUBBLE_IRON: u16 = 2;
+/// Butin d'un trésor déterré.
+const TREASURE: &[(Item, u16)] = &[(Item::Iron, 5), (Item::Cake, 2), (Item::Relic, 1)];
 /// Messages en attente par joueur hors ligne ; au-delà, le plus ancien est retiré.
 pub const MAX_MAIL: usize = 20;
 /// Recettes du feu de camp : (ingrédients, résultat), du plat le plus riche au plus simple. `e` cuisine la
@@ -1252,8 +1254,54 @@ impl Game {
                     }
                 }
             }
-            None => self.tell(conn, LogKind::Info, format!("Nothing to break here ({}).", def.name)),
+            // Sol nu : avec une carte dans le sac, on peut le creuser.
+            None if def.walkable && self.carries(conn, Item::Map) => self.dig(conn, target),
+            None => self.nothing_to_break(conn, def.name),
         }
+    }
+
+    fn nothing_to_break(&self, conn: ConnId, tile_name: &str) {
+        self.tell(conn, LogKind::Info, format!("Nothing to break here ({tile_name})."));
+    }
+
+    fn carries(&self, conn: ConnId, item: Item) -> bool {
+        self.players.get(&conn).is_some_and(|p| p.inventory.iter().any(|&(i, _)| i == item))
+    }
+
+    /// `x` sur le sol nu `target` par un porteur de carte. Sur le trésor, avec une pelle : une carte est
+    /// consommée, il reste un trou et `TREASURE` va dans le sac (ce qui dépasse `MAX_STACK` est perdu).
+    fn dig(&mut self, conn: ConnId, target: Pos) {
+        let cross = self.world.is_treasure(target);
+        if !self.carries(conn, Item::Shovel) {
+            if cross {
+                self.tell(conn, LogKind::Info, "You need a shovel to dig here.");
+            } else {
+                let name = self.world.tile(target).def().name;
+                self.nothing_to_break(conn, name);
+            }
+            return;
+        }
+        if !cross {
+            self.tell(conn, LogKind::Info, "You dig and find nothing.");
+            return;
+        }
+        // Comme `build` : le trou est un obstacle, personne ne doit rester dessous.
+        if self.animal_at(target).is_some() || self.player_at(target) {
+            self.tell(conn, LogKind::Info, "You can't dig there.");
+            return;
+        }
+        let Some(player) = self.players.get_mut(&conn) else { return };
+        if !remove_items(&mut player.inventory, &[(Item::Map, 1)]) {
+            return;
+        }
+        for &(item, n) in TREASURE {
+            for _ in 0..n {
+                add_item(&mut player.inventory, item);
+            }
+        }
+        self.set_tile(target, Tile::Hole);
+        self.send_inventory(conn);
+        self.tell(conn, LogKind::Info, format!("You dig up {}!", cost_text(TREASURE)));
     }
 
     /// Tond, trait ou prend l'œuf de l'animal `id` (`x` face à lui) : donne `shear.item` au joueur,
@@ -3407,6 +3455,91 @@ pub(crate) mod tests {
             assert_eq!(g.world.tile(hole), Tile::Hole);
             assert_eq!(g.players[&1].inventory, [(Item::Stone, 1)]);
         }
+    }
+
+    /// alice face à un trésor (graine 5), sur de l'herbe, avec `bag`.
+    fn treasure_setup(bag: Inventory) -> (Game, Receiver<ServerMsg>, Pos) {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let cross = g.world.treasure_near(g.players[&1].pos).expect("un trésor à portée");
+        g.world.set_tile(cross, Tile::Grass);
+        let west = Pos::new(cross.x - 1, cross.y);
+        g.world.set_tile(west, Tile::Grass);
+        g.teleport_player(1, west);
+        g.players.get_mut(&1).unwrap().inventory = bag;
+        drain(&mut rx);
+        (g, rx, cross)
+    }
+
+    fn dig_east(g: &mut Game, rx: &mut Receiver<ServerMsg>) -> Vec<String> {
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), Instant::now());
+        log_texts(&drain(rx)).into_iter().map(String::from).collect()
+    }
+
+    #[test]
+    fn digging_needs_a_map_a_shovel_and_the_cross() {
+        let (map, shovel) = ((Item::Map, 1), (Item::Shovel, 1));
+        for (bag, on_cross, text) in [
+            (vec![shovel], true, "Nothing to break here (grass)."),
+            (vec![map], true, "You need a shovel to dig here."),
+            (vec![map], false, "Nothing to break here (grass)."),
+            (vec![map, shovel], false, "You dig and find nothing."),
+        ] {
+            let (mut g, mut rx, cross) = treasure_setup(bag.clone());
+            let target = if on_cross { cross } else { Pos::new(cross.x - 2, cross.y) };
+            g.world.set_tile(target, Tile::Grass);
+            g.players.get_mut(&1).unwrap().pos = Pos::new(cross.x - 1, cross.y);
+            let dir = if on_cross { Dir::East } else { Dir::West };
+            g.event(Event::Msg(1, ClientMsg::Break(dir)), Instant::now());
+            assert_eq!(log_texts(&drain(&mut rx)), [text], "{bag:?} {on_cross}");
+            assert_eq!(g.world.tile(target), Tile::Grass);
+            assert_eq!(g.players[&1].inventory, bag);
+        }
+    }
+
+    #[test]
+    fn digging_the_cross_leaves_a_hole_and_gives_the_treasure() {
+        let bag = vec![(Item::Map, 2), (Item::Shovel, 1), (Item::Iron, MAX_STACK - 1)];
+        let (mut g, mut rx, cross) = treasure_setup(bag);
+        assert_eq!(dig_east(&mut g, &mut rx), ["You dig up 5 iron and 2 cake and 1 relic!"]);
+        assert_eq!(g.world.tile(cross), Tile::Hole);
+        assert_eq!(
+            g.players[&1].inventory,
+            [(Item::Map, 1), (Item::Shovel, 1), (Item::Iron, MAX_STACK), (Item::Cake, 2), (Item::Relic, 1)]
+        );
+        let here = g.players[&1].pos;
+        let next = g.world.treasure_near(here).expect("un autre trésor");
+        assert_ne!(next, cross);
+        let mut back = Game::from_save(g.to_save(), Instant::now());
+        assert_eq!(back.world.tile(cross), Tile::Hole);
+        assert_eq!(back.world.treasure_near(here), Some(next));
+    }
+
+    #[test]
+    fn a_tree_on_the_cross_is_cut_before_digging() {
+        let (mut g, mut rx, cross) = treasure_setup(vec![(Item::Map, 1), (Item::Shovel, 1)]);
+        g.world.set_tile(cross, Tile::Tree);
+        for expected in [Tile::Stump, Tile::Grass, Tile::Hole] {
+            dig_east(&mut g, &mut rx);
+            assert_eq!(g.world.tile(cross), expected);
+        }
+    }
+
+    #[test]
+    fn nobody_gets_buried_under_the_hole() {
+        let (mut g, mut rx, cross) = treasure_setup(vec![(Item::Map, 1), (Item::Shovel, 1)]);
+        let now = Instant::now();
+        let horse = g.insert_animal(Species::Horse, cross, None, true, now).unwrap();
+        assert_eq!(dig_east(&mut g, &mut rx), ["You can't dig there."]);
+        g.remove_animal(horse);
+        let _bob = join_rx(&mut g, 2, "bob", now);
+        g.players.get_mut(&2).unwrap().pos = cross;
+        drain(&mut rx);
+        assert_eq!(dig_east(&mut g, &mut rx), ["You can't dig there."]);
+        assert_eq!(g.world.tile(cross), Tile::Grass);
+        assert_eq!(g.players[&1].inventory, [(Item::Map, 1), (Item::Shovel, 1)]);
     }
 
     #[test]

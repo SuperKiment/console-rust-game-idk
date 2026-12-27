@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
@@ -47,6 +47,7 @@ pub const COMMANDS: &[Command] = &[
         run: back,
     },
     Command { name: "ride", usage: "ride", help: "ride your horse, again to get off", run: ride },
+    Command { name: "read", usage: "read", help: "read your treasure map", run: read },
     Command { name: "release", usage: "release", help: "set free the animal you face", run: release },
     Command { name: "pets", usage: "pets", help: "your animals, distance and direction", run: pets },
     Command { name: "name", usage: "name <name>", help: "name the animal you face", run: name },
@@ -562,6 +563,21 @@ fn ride(game: &mut Game, conn: ConnId, _args: &str) {
     p.pos = pos;
     p.asleep = false;
     let text = format!("You ride {}.", mount_name(game, id));
+    game.tell(conn, LogKind::Info, text);
+}
+
+/// `/read` : distance et direction du trésor le plus proche. La carte n'est pas consommée.
+fn read(game: &mut Game, conn: ConnId, _args: &str) {
+    let Some(p) = game.players.get(&conn) else { return };
+    if !p.inventory.iter().any(|&(i, _)| i == Item::Map) {
+        return game.tell(conn, LogKind::Info, "You have no map.");
+    }
+    let pos = p.pos;
+    let text = match game.world.treasure_near(pos) {
+        None => "The map shows nothing around here.".to_string(),
+        Some(t) if t == pos => "You stand on the cross. Step aside and dig.".to_string(),
+        Some(t) => format!("The cross lies {} tiles {}.", pos.dist(t), pos.compass(t)),
+    };
     game.tell(conn, LogKind::Info, text);
 }
 
@@ -1751,6 +1767,24 @@ mod tests {
         run(&mut g, 1, "craft shovel");
         assert_eq!(logs(&mut rxs[0])[0].text, "You craft 1 shovel.");
         assert_eq!(g.players[&1].inventory, [(Item::Shovel, 1)]);
+    }
+
+    #[test]
+    fn read_points_to_the_nearest_treasure_and_keeps_the_map() {
+        let (mut g, mut rxs) = setup();
+        g.players.get_mut(&1).unwrap().inventory.clear();
+        run(&mut g, 1, "read");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You have no map.");
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Map, 1)];
+        let pos = g.players[&1].pos;
+        let cross = g.world.treasure_near(pos).expect("un trésor à portée");
+        run(&mut g, 1, "read");
+        let expected = format!("The cross lies {} tiles {}.", pos.dist(cross), pos.compass(cross));
+        assert_eq!(logs(&mut rxs[0])[0].text, expected);
+        g.players.get_mut(&1).unwrap().pos = cross;
+        run(&mut g, 1, "read");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You stand on the cross. Step aside and dig.");
+        assert_eq!(g.players[&1].inventory, [(Item::Map, 1)]);
     }
 
     #[test]

@@ -32,7 +32,9 @@ const OUTPOST: [&str; 5] = ["#####", "#=S=#", "#===#", "i===i", ".===."];
 const OUTPOST_SIZE: i32 = OUTPOST.len() as i32;
 /// Un chunk sur `OUTPOST_ODDS` reçoit un comptoir, sauf s'il porte déjà une ruine.
 const OUTPOST_ODDS: u64 = 60;
-/// Biomes d'eau et de relief : ni les coins ni le centre d'une ruine ou d'un comptoir n'y tombent.
+/// Un chunk sur `TREASURE_ODDS` cache un trésor, sauf s'il porte une ruine ou un comptoir.
+const TREASURE_ODDS: u64 = 30;
+/// Biomes d'eau et de relief : ni les coins ni le centre d'une ruine ou d'un comptoir n'y tombent, ni un trésor.
 const NO_RUIN_BIOMES: &[Biome] = &[Biome::DeepLake, Biome::Lake, Biome::Shore, Biome::Mountain, Biome::Peak];
 /// Butin possible d'un coffre de ruine : (objet, minimum, maximum).
 const LOOT: &[(Item, u16, u16)] = &[
@@ -101,6 +103,13 @@ impl Generator {
     pub fn outpost(&self, cp: ChunkPos) -> Option<Pos> {
         let h = hash2(self.seed ^ 0x7ADE, cp.x, cp.y);
         self.site(cp, h, OUTPOST_ODDS, OUTPOST_SIZE).filter(|_| self.ruin(cp).is_none())
+    }
+
+    /// Case du trésor enterré du chunk `cp`, s'il en a un. Jamais dans un chunk à ruine ou à comptoir. Rien
+    /// n'est dessiné : `generate` l'ignore.
+    pub fn treasure(&self, cp: ChunkPos) -> Option<Pos> {
+        let h = hash2(self.seed ^ 0x607D, cp.x, cp.y);
+        self.site(cp, h, TREASURE_ODDS, 1).filter(|_| self.ruin(cp).is_none() && self.outpost(cp).is_none())
     }
 
     /// Coin nord-ouest d'un carré de côté `size` tiré du hachage `h` : 1 chunk sur `odds`, hors
@@ -374,6 +383,31 @@ mod tests {
                 assert_ne!(species, Species::Guardian, "pas de gardien hors des ruines");
                 assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
             }
+        }
+    }
+
+    #[test]
+    fn treasures_are_deterministic_reachable_and_outside_buildings() {
+        let treasures = |g: &Generator| -> Vec<(ChunkPos, Pos)> {
+            (-20..20)
+                .flat_map(|y| (-25..25).map(move |x| ChunkPos::new(x, y)))
+                .filter_map(|cp| g.treasure(cp).map(|p| (cp, p)))
+                .collect()
+        };
+        let g = Generator::new(5);
+        let found = treasures(&g);
+        assert_eq!(found, treasures(&Generator::new(5)));
+        assert_ne!(found, treasures(&Generator::new(6)));
+        assert!((10..=90).contains(&found.len()), "1 chunk sur 30 au plus : {}", found.len());
+        for (cp, p) in found {
+            assert_eq!(p.chunk(), cp);
+            assert_eq!((g.ruin(cp), g.outpost(cp)), (None, None));
+            let def = g.generate(cp).tiles[p.local_index()].def();
+            assert!(
+                def.walkable || def.breaks_into.is_some(),
+                "trésor inatteignable en {p:?} : {}",
+                def.name
+            );
         }
     }
 
