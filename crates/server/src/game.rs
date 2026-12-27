@@ -33,6 +33,8 @@ const THROW_COOLDOWN: Duration = Duration::from_millis(500);
 const HURT_COOLDOWN: Duration = Duration::from_secs(1);
 /// Période de régénération d'un point de vie, comptée aussi depuis le dernier coup.
 const HEAL_EVERY: Duration = Duration::from_secs(10);
+/// La même avec une amulette (`Item::Amulet`) dans le sac.
+const AMULET_HEAL_EVERY: Duration = Duration::from_secs(5);
 /// Période d'envoi de `ServerMsg::Positions`.
 const POSITIONS_EVERY: Duration = Duration::from_secs(1);
 /// Durée par défaut d'un jour du monde (minuit à minuit).
@@ -114,6 +116,7 @@ const TRADES: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Flower, 12)], Item::Cake),
     (&[(Item::Bread, 3)], Item::Iron),
     (&[(Item::GrilledFish, 4)], Item::Lantern),
+    (&[(Item::Relic, 3)], Item::Amulet),
 ];
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
@@ -147,6 +150,11 @@ pub(crate) const STALL: Station = Station {
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
+
+/// Délai de régénération d'un PV pour le porteur de ce sac ; plusieurs amulettes ne se cumulent pas.
+fn heal_every(inventory: &Inventory) -> Duration {
+    if inventory.iter().any(|(item, _)| *item == Item::Amulet) { AMULET_HEAL_EVERY } else { HEAL_EVERY }
+}
 
 /// Ajoute 1 `item` au sac. `false` si sa pile est pleine (`MAX_STACK`) : l'objet est perdu.
 pub fn add_item(inv: &mut Inventory, item: Item) -> bool {
@@ -412,7 +420,7 @@ impl Game {
             self.try_move(conn, dir, now);
         }
         self.grow_back(now);
-        // Régénération : 1 PV toutes les `HEAL_EVERY`.
+        // Régénération : 1 PV toutes les `heal_every`.
         let healing: Vec<ConnId> = self
             .players
             .iter()
@@ -422,7 +430,7 @@ impl Game {
         for conn in healing {
             if let Some(p) = self.players.get_mut(&conn) {
                 p.hp += 1;
-                p.next_heal = now + HEAL_EVERY;
+                p.next_heal = now + heal_every(&p.inventory);
             }
             self.send_health(conn);
         }
@@ -518,6 +526,7 @@ impl Game {
         let _ = tx.try_send(ServerMsg::Weather(self.raining));
         let _ = tx.try_send(self.time_msg());
         let color = player_color_index(&name);
+        let next_heal = now + heal_every(&inventory);
         let player = Player {
             id,
             name: name.clone(),
@@ -527,7 +536,7 @@ impl Game {
             inventory,
             hp,
             last_hurt: None,
-            next_heal: now + HEAL_EVERY,
+            next_heal,
             home,
             back: None,
             last_msg_from: None,
@@ -862,8 +871,8 @@ impl Game {
         }
     }
 
-    /// L'adversaire `id` tombe en poussière ; `conn`, auteur du dernier coup, trouve `RUBBLE_IRON` fers (ce
-    /// qui tient dans la pile).
+    /// L'adversaire `id` tombe en poussière ; `conn`, auteur du dernier coup, trouve `RUBBLE_IRON` fers et
+    /// 1 relique (ce qui tient dans les piles).
     fn destroy_foe(&mut self, conn: ConnId, id: EntityId) {
         let a = &self.animals[&id];
         let (pos, name) = (a.pos, a.species.def().name);
@@ -871,13 +880,20 @@ impl Game {
         self.effect(pos, Effect::Dust);
         self.log_near(pos, crate::ai::HEAR_RADIUS, LogKind::Info, format!("The {name} crumbles to dust."));
         let Some(player) = self.players.get_mut(&conn) else { return };
-        let found = (0..RUBBLE_IRON).filter(|_| add_item(&mut player.inventory, Item::Iron)).count();
-        if found == 0 {
+        let iron = (0..RUBBLE_IRON).filter(|_| add_item(&mut player.inventory, Item::Iron)).count();
+        let mut found = Vec::new();
+        if iron > 0 {
+            found.push(format!("{iron} iron"));
+        }
+        if add_item(&mut player.inventory, Item::Relic) {
+            found.push("1 relic".to_string());
+        }
+        if found.is_empty() {
             self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", Item::Iron.def().name));
             return;
         }
         self.send_inventory(conn);
-        self.tell(conn, LogKind::Info, format!("You find {found} iron in the rubble."));
+        self.tell(conn, LogKind::Info, format!("You find {} in the rubble.", found.join(" and ")));
     }
 
     /// Retire `damage` points de vie à `conn`, moins le plus grand `ItemDef::armor` de son sac (au moins 1
@@ -892,7 +908,7 @@ impl Game {
         p.last_hurt = Some(now);
         let armor = p.inventory.iter().map(|(item, _)| item.def().armor).max().unwrap_or(0);
         p.hp = p.hp.saturating_sub(damage.saturating_sub(armor).max(1));
-        p.next_heal = now + HEAL_EVERY;
+        p.next_heal = now + heal_every(&p.inventory);
         p.asleep = false;
         let (pos, hp) = (p.pos, p.hp);
         self.effect(pos, Effect::Dust);
@@ -2207,7 +2223,9 @@ pub(crate) mod tests {
         g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), Instant::now());
         assert_eq!(
             log_texts(&drain(&mut rx)),
-            ["Trade here: 3 berry (seed), 12 flower (cake), 3 bread (iron), 4 grilled-fish (lantern)."]
+            [
+                "Trade here: 3 berry (seed), 12 flower (cake), 3 bread (iron), 4 grilled-fish (lantern), 3 relic (amulet)."
+            ]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
@@ -3613,6 +3631,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn amulet_halves_the_regeneration_delay_and_does_not_stack() {
+        let cases = [
+            (vec![], HEAL_EVERY),
+            (vec![(Item::Amulet, 1)], AMULET_HEAL_EVERY),
+            (vec![(Item::Amulet, 2)], AMULET_HEAL_EVERY),
+        ];
+        for (bag, every) in cases {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            let _rx = join_rx(&mut g, 1, "alice", now);
+            g.clear_animals();
+            g.players.get_mut(&1).unwrap().inventory = bag.clone();
+            g.hurt(1, 2, now, &[]);
+            let early = Duration::from_millis(1);
+            // Après le coup, puis entre deux PV.
+            for (at, hp) in [
+                (every - early, MAX_HP - 2),
+                (every, MAX_HP - 1),
+                (every * 2 - early, MAX_HP - 1),
+                (every * 2, MAX_HP),
+            ] {
+                g.tick(now + at);
+                assert_eq!(g.players[&1].hp, hp, "{bag:?} à {at:?}");
+            }
+        }
+    }
+
+    #[test]
     fn passing_out_wakes_at_home_with_full_health_and_bag() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
@@ -4049,33 +4095,42 @@ pub(crate) mod tests {
         assert!(!g.animals().contains_key(&guardian));
         g.assert_animal_index();
         assert!(g.players[&1].inventory.is_empty());
-        assert_eq!(g.players[&2].inventory, [(Item::Iron, 2)]);
+        assert_eq!(g.players[&2].inventory, [(Item::Iron, 2), (Item::Relic, 1)]);
         let msgs = drain(&mut bob);
         assert!(dusts(&msgs).contains(&pos));
-        assert!(msgs.iter().any(|m| matches!(m, ServerMsg::Inventory(i) if *i == [(Item::Iron, 2)])));
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, ServerMsg::Inventory(i) if *i == [(Item::Iron, 2), (Item::Relic, 1)]))
+        );
         assert_eq!(
             log_texts(&msgs),
             [
                 "Your stone chips the guardian (0/16).",
                 "The guardian crumbles to dust.",
-                "You find 2 iron in the rubble."
+                "You find 2 iron and 1 relic in the rubble."
             ]
         );
         assert_eq!(log_texts(&drain(&mut alice)), ["The guardian crumbles to dust."]);
     }
 
     #[test]
-    fn guardian_rubble_respects_the_iron_stack() {
-        for (held, text) in
-            [(MAX_STACK - 1, "You find 1 iron in the rubble."), (MAX_STACK, "Your bag is full of iron.")]
-        {
+    fn guardian_rubble_respects_the_stacks() {
+        for (iron, relic, text) in [
+            (MAX_STACK - 1, 0, "You find 1 iron and 1 relic in the rubble."),
+            (MAX_STACK, 0, "You find 1 relic in the rubble."),
+            (0, MAX_STACK, "You find 2 iron in the rubble."),
+            (MAX_STACK, MAX_STACK, "Your bag is full of iron."),
+        ] {
             let now = Instant::now();
             let mut g = Game::new(World::new(5));
             let (guardian, _, mut rx) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
             g.animal_mut(guardian).hp = 1;
-            g.players.get_mut(&1).unwrap().inventory.push((Item::Iron, held));
+            let held = [(Item::Iron, iron), (Item::Relic, relic)];
+            g.players.get_mut(&1).unwrap().inventory.extend(held.into_iter().filter(|&(_, n)| n > 0));
             throw_east(&mut g, now);
-            assert_eq!(g.players[&1].inventory, [(Item::Iron, MAX_STACK)]);
+            let count = |item| g.players[&1].inventory.iter().find(|(i, _)| *i == item).map_or(0, |s| s.1);
+            assert_eq!(count(Item::Iron), MAX_STACK.min(iron + RUBBLE_IRON));
+            assert_eq!(count(Item::Relic), MAX_STACK.min(relic + 1));
             assert_eq!(log_texts(&drain(&mut rx)).last(), Some(&text));
         }
     }

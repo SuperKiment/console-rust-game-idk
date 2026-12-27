@@ -39,6 +39,8 @@ content_table! {
         Shield => ItemDef { name: "shield", glyph: glyph(')', '◊', "◊ "), fg: Rgb(120, 150, 200), damage: 0, heal: 0, armor: 1, light: 0 },
         Lantern => ItemDef { name: "lantern", glyph: glyph('!', '¤', "🏮"), fg: Rgb(255, 200, 90), damage: 0, heal: 0, armor: 0, light: 10 },
         Boat => ItemDef { name: "boat", glyph: glyph('U', '⌣', "🛶"), fg: Rgb(170, 120, 70), damage: 0, heal: 0, armor: 0, light: 0 },
+        Relic => ItemDef { name: "relic", glyph: glyph('8', '◈', "🏺"), fg: Rgb(190, 140, 220), damage: 0, heal: 0, armor: 0, light: 0 },
+        Amulet => ItemDef { name: "amulet", glyph: glyph('"', '◇', "📿"), fg: Rgb(90, 220, 180), damage: 0, heal: 0, armor: 0, light: 0 },
     }
 }
 

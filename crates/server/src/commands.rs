@@ -1730,6 +1730,18 @@ mod tests {
     }
 
     #[test]
+    fn trade_swaps_three_relics_for_an_amulet() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Relic, 3)];
+        let stall = p.pos.step(p.facing);
+        g.world.set_tile(stall, Tile::Stall);
+        run(&mut g, 1, "trade amulet");
+        assert_eq!(logs(&mut rxs[0])[0].text, "You trade for 1 amulet.");
+        assert_eq!(g.players[&1].inventory, [(Item::Amulet, 1)]);
+    }
+
+    #[test]
     fn trade_refused_consumes_nothing() {
         let (mut g, mut rxs) = setup();
         let bag = vec![(Item::Bread, 2), (Item::Berry, 3), (Item::Seed, MAX_STACK)];
