@@ -230,9 +230,9 @@ pub struct Player {
     /// Prochain lancer autorisé (non sauvegardé).
     next_throw: Instant,
     /// Couché dans un lit (non sauvegardé) : la nuit passe quand tous les joueurs en ligne le sont.
-    /// Levé au premier déplacement, au téléport, à un coup reçu, à la casse du lit voisin et au lever du jour.
+    /// Levé au premier déplacement, au lancer, au téléport, à un coup reçu, à la casse du lit voisin et au lever du jour.
     pub asleep: bool,
-    /// Absent (posé par `/afk` ou par `AFK_AFTER`, non sauvegardé) : annoncé à tous, levé au premier déplacement ou message public.
+    /// Absent (posé par `/afk` ou par `AFK_AFTER`, non sauvegardé) : annoncé à tous, levé au premier déplacement, lancer ou message public.
     pub away: bool,
     pending_move: Option<Dir>,
     /// Dernière action reçue (hors `Hello` et `Ping`), non sauvegardé : sert à l'AFK automatique.
@@ -773,6 +773,9 @@ impl Game {
             self.tell(conn, LogKind::Info, format!("You have no {name} to throw."));
             return;
         }
+        // Un lancer rend le joueur debout et présent : sinon il attaquerait sans pouvoir être chassé.
+        p.asleep = false;
+        self.back_from_away(conn);
         self.send_inventory(conn);
         // L'effet précède l'impact : sa position est celle du choc même si la cible s'évanouit, et le
         // coeur d'un animal nourri le recouvre.
@@ -4104,6 +4107,46 @@ pub(crate) mod tests {
         g.move_animal(cow, target);
         g.try_move(1, Dir::East, now);
         assert_eq!(g.players[&1].pos, target);
+    }
+
+    #[test]
+    fn throwing_ends_away_and_sleep() {
+        let now = Instant::now();
+        for (away, texts) in [
+            (true, vec!["* alice is back.", "Your stone chips the guardian (14/16)."]),
+            (false, vec!["Your stone chips the guardian (14/16)."]),
+        ] {
+            let mut g = Game::new(World::new(5));
+            let (guardian, _, mut alice) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
+            let mut bob = join_rx(&mut g, 2, "bob", now);
+            g.players.get_mut(&2).unwrap().pos = Pos::new(200, 200);
+            let p = g.players.get_mut(&1).unwrap();
+            (p.away, p.asleep) = (away, !away);
+            drain(&mut alice);
+            drain(&mut bob);
+            throw_east(&mut g, now);
+            let p = &g.players[&1];
+            assert_eq!((p.away, p.asleep), (false, false));
+            assert_eq!(log_texts(&drain(&mut alice)), texts);
+            assert_eq!(has_log(&drain(&mut bob), "* alice is back."), away);
+            // Le gardien, à 2 tuiles, prend le lanceur en chasse et le frappe.
+            for i in 0..40 {
+                crate::ai::step(&mut g, now + TICK * i);
+            }
+            assert!(g.players[&1].hp < MAX_HP);
+            assert!(g.animals().contains_key(&guardian));
+        }
+    }
+
+    #[test]
+    fn refused_throw_keeps_away_and_sleep() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, _alice, _bob) = throw_setup(&mut g, 2, vec![], now);
+        let p = g.players.get_mut(&1).unwrap();
+        (p.away, p.asleep) = (true, true);
+        throw_east(&mut g, now);
+        assert_eq!((g.players[&1].away, g.players[&1].asleep), (true, true));
     }
 
     #[test]
