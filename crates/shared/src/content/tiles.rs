@@ -97,5 +97,6 @@ content_table! {
         Hive => TileDef { name: "hive", glyph: glyph('B', '⌂', "⌂ "), fg: Rgb(190, 150, 90), drops: Some(Item::Wood), cost: &[(Item::Wood, 4), (Item::Flower, 1)], regrow: Some((Tile::HiveFull, 600)), ..OBSTACLE },
         HiveFull => TileDef { name: "full hive", glyph: glyph('8', '⌂', "🍯"), fg: Rgb(240, 185, 40), drops: Some(Item::Honey), ..OBSTACLE },
         Hole => TileDef { name: "hole", glyph: glyph('O', '◌', "◌ "), fg: Rgb(95, 65, 40), walkable: false, ..GROUND },
+        Cauldron => TileDef { name: "cauldron", glyph: glyph('Q', '⊍', "⊍ "), fg: Rgb(110, 130, 155), drops: Some(Item::Iron), cost: &[(Item::Iron, 3), (Item::Stone, 2)], ..OBSTACLE },
     }
 }

@@ -48,6 +48,9 @@ content_table! {
         Bow => ItemDef { name: "bow", glyph: glyph('}', '⊃', "🏹"), fg: Rgb(165, 115, 65), damage: 0, heal: 0, armor: 0, light: 0 },
         Arrow => ItemDef { name: "arrow", glyph: glyph('/', '↗', "↗ "), fg: Rgb(205, 190, 160), damage: 3, heal: 0, armor: 0, light: 0 },
         Stoneplate => ItemDef { name: "stoneplate", glyph: glyph('[', '▨', "▨ "), fg: Rgb(150, 150, 155), damage: 0, heal: 0, armor: 2, light: 0 },
+        SpeedPotion => ItemDef { name: "speed-potion", glyph: glyph('s', '↯', "↯ "), fg: Rgb(240, 215, 80), damage: 0, heal: 0, armor: 0, light: 0 },
+        StrengthPotion => ItemDef { name: "strength-potion", glyph: glyph('+', '✚', "✚ "), fg: Rgb(220, 70, 60), damage: 0, heal: 0, armor: 0, light: 0 },
+        StealthPotion => ItemDef { name: "stealth-potion", glyph: glyph('~', '◐', "◐ "), fg: Rgb(155, 100, 210), damage: 0, heal: 0, armor: 0, light: 0 },
     }
 }
 

@@ -129,6 +129,12 @@ const TRADES: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Relic, 3)], Item::Amulet),
     (&[(Item::Honey, 5)], Item::Map),
 ];
+/// Recettes du chaudron, même forme que `RECIPES` ; `/brew <potion>` en choisit une.
+const BREWS: &[(&[(Item, u16)], Item)] = &[
+    (&[(Item::Berry, 3), (Item::Honey, 1)], Item::SpeedPotion),
+    (&[(Item::Mushroom, 3), (Item::Honey, 1)], Item::StrengthPotion),
+    (&[(Item::Flower, 4), (Item::Mushroom, 2)], Item::StealthPotion),
+];
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
 pub(crate) struct Station {
@@ -158,6 +164,8 @@ pub(crate) const STALL: Station = Station {
     header: "Trade here",
     recipes: TRADES,
 };
+pub(crate) const CAULDRON: Station =
+    Station { tile: Tile::Cauldron, verb: "brew", done: "You brew", header: "Brew here", recipes: BREWS };
 
 /// Sac d'un joueur : une pile par objet, dans l'ordre d'obtention.
 pub type Inventory = Vec<(Item, u16)>;
@@ -1093,7 +1101,7 @@ impl Game {
         } else if self.world.tile(target) == CAMPFIRE.tile {
             self.make(conn, &CAMPFIRE, target, None, 1);
         } else if let Some(station) =
-            [&WORKBENCH, &STALL].into_iter().find(|s| s.tile == self.world.tile(target))
+            [&WORKBENCH, &STALL, &CAULDRON].into_iter().find(|s| s.tile == self.world.tile(target))
         {
             // Jamais de fabrication avec `e` : rien n'est consommé par erreur.
             self.list_recipes(conn, station);
@@ -2371,6 +2379,20 @@ pub(crate) mod tests {
                  2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat), 6 fiber and 1 iron (saddle), 3 wood and 2 iron (shovel), 4 wood and 6 fiber (bow), 1 wood and 1 fiber (arrow)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
+    }
+
+    #[test]
+    fn interact_with_cauldron_lists_the_recipes_and_consumes_nothing() {
+        let bag = vec![(Item::Berry, 3), (Item::Honey, 1)];
+        let (mut g, mut rx, fire) = campfire_setup(bag.clone());
+        g.world.set_tile(fire, Tile::Cauldron);
+        let msgs = cook(&mut g, &mut rx);
+        assert_eq!(g.players[&1].inventory, bag);
+        assert_eq!(
+            log_texts(&msgs),
+            ["Brew here: 3 berry and 1 honey (speed-potion), 3 mushroom and 1 honey (strength-potion), \
+              4 flower and 2 mushroom (stealth-potion)."]
+        );
     }
 
     #[test]
