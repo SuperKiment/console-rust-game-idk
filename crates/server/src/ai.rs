@@ -125,8 +125,8 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     let owner_offline = a.tamed_by.is_some() && owner.is_none();
     let staying = a.staying;
     let scared = a.scared_until.is_some_and(|t| t > now);
-    // Chasseur sauvage en train de manger : il ne chasse, ne vole ni ne fuit.
-    let eating = a.tamed_by.is_none() && ai.hunt_radius > 0 && is_fed(a, now);
+    // Chasseur, ou bête à apprivoiser, sauvage et en train de manger : immobile, ne chasse, ne vole ni ne fuit.
+    let eating = a.tamed_by.is_none() && (ai.hunt_radius > 0 || ai.tame_fed) && is_fed(a, now);
     let nearest = players.iter().map(|(_, p)| *p).min_by_key(|p| p.dist(pos));
     let threat = game
         .players
@@ -1102,6 +1102,19 @@ mod tests {
         g.move_animal(horse, Pos::new(p.x + 12, p.y));
         run(&mut g, now, 10);
         assert!(g.animals()[&horse].pos().dist(g.players[&1].pos) <= FOLLOW_DIST + 1);
+    }
+
+    #[test]
+    fn horse_fed_the_last_wheat_waits_to_be_petted() {
+        let (mut g, horse, _rx, now) = setup(Species::Horse, (1, 0));
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wheat, 1)];
+        let pos = g.animals()[&horse].pos();
+        pet(&mut g, 1, horse, now, unix_now());
+        assert!(g.players[&1].inventory.is_empty());
+        run(&mut g, now, 10);
+        assert_eq!(g.animals()[&horse].pos(), pos);
+        pet(&mut g, 1, horse, now + Duration::from_secs(10), unix_now());
+        assert_eq!(g.animals()[&horse].tamed_by.as_deref(), Some("alice"));
     }
 
     #[test]
