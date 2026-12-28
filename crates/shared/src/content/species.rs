@@ -76,6 +76,8 @@ pub struct SpeciesDef {
     pub food: Option<Item>,
     /// Ce qu'il donne avec `x` (tonte, traite, œuf). `None` : rien.
     pub shear: Option<Shear>,
+    /// Ce que ses débris donnent à chaque joueur proche quand on détruit cet adversaire (`Ai::hp`).
+    pub loot: &'static [(Item, u16)],
 }
 
 content_table! {
@@ -92,6 +94,7 @@ content_table! {
                 done: "milk the cow",
                 wait: "The cow has no milk yet.",
             }),
+            loot: &[],
         },
         Dog => SpeciesDef {
             name: "dog", glyph: glyph('d', 'd', "🐕"), fg: Rgb(205, 150, 90),
@@ -100,6 +103,7 @@ content_table! {
             pet: &["The dog wags its tail.", "The dog licks your hand."],
             food: Some(Item::Berry),
             shear: None,
+            loot: &[],
         },
         Sheep => SpeciesDef {
             name: "sheep", glyph: glyph('s', 's', "🐑"), fg: Rgb(240, 240, 240),
@@ -112,6 +116,7 @@ content_table! {
                 done: "shear the sheep",
                 wait: "The sheep's wool has not grown back yet.",
             }),
+            loot: &[],
         },
         Chicken => SpeciesDef {
             name: "chicken", glyph: glyph('c', 'c', "🐔"), fg: Rgb(250, 230, 160),
@@ -124,6 +129,7 @@ content_table! {
                 done: "take an egg from the chicken",
                 wait: "The chicken has no egg yet.",
             }),
+            loot: &[],
         },
         Rabbit => SpeciesDef {
             name: "rabbit", glyph: glyph('r', 'r', "🐇"), fg: Rgb(200, 180, 160),
@@ -132,6 +138,7 @@ content_table! {
             pet: &["The rabbit twitches its nose.", "The rabbit freezes, then relaxes."],
             food: Some(Item::Flower),
             shear: None,
+            loot: &[],
         },
         Cat => SpeciesDef {
             name: "cat", glyph: glyph('f', 'f', "🐈"), fg: Rgb(220, 170, 110),
@@ -140,6 +147,7 @@ content_table! {
             pet: &["The cat purrs.", "The cat rubs against your leg."],
             food: Some(Item::Fish),
             shear: None,
+            loot: &[],
         },
         Pig => SpeciesDef {
             name: "pig", glyph: glyph('p', 'p', "🐖"), fg: Rgb(240, 160, 170),
@@ -148,6 +156,7 @@ content_table! {
             pet: &["The pig snuffles happily.", "The pig rolls over for a belly rub."],
             food: Some(Item::Mushroom),
             shear: None,
+            loot: &[],
         },
         Duck => SpeciesDef {
             name: "duck", glyph: glyph('u', 'u', "🦆"), fg: Rgb(120, 180, 90),
@@ -156,6 +165,7 @@ content_table! {
             pet: &["The duck waddles around you.", "The duck quacks and shakes its feathers."],
             food: Some(Item::Berry),
             shear: None,
+            loot: &[],
         },
         Goat => SpeciesDef {
             name: "goat", glyph: glyph('g', 'g', "🐐"), fg: Rgb(190, 180, 165),
@@ -164,6 +174,7 @@ content_table! {
             pet: &["The goat nibbles at your sleeve.", "The goat butts your hand gently."],
             food: Some(Item::Fiber),
             shear: None,
+            loot: &[],
         },
         Fox => SpeciesDef {
             name: "fox", glyph: glyph('v', 'v', "🦊"), fg: Rgb(225, 120, 50),
@@ -172,6 +183,7 @@ content_table! {
             pet: &["The fox sniffs your hand warily.", "The fox lets you touch it, then darts back."],
             food: Some(Item::Berry),
             shear: None,
+            loot: &[],
         },
         Lizard => SpeciesDef {
             name: "lizard", glyph: glyph('l', 'l', "🦎"), fg: Rgb(170, 190, 90),
@@ -180,6 +192,7 @@ content_table! {
             pet: &["The lizard freezes, then lets you stroke its back.", "The lizard flicks its tongue at you."],
             food: Some(Item::Fiber),
             shear: None,
+            loot: &[],
         },
         Wolf => SpeciesDef {
             name: "wolf", glyph: glyph('w', 'w', "🐺"), fg: Rgb(150, 155, 165),
@@ -188,6 +201,7 @@ content_table! {
             pet: &["The wolf sniffs your hand and growls softly.", "The wolf lets you touch its fur, watching you."],
             food: Some(Item::Fish),
             shear: None,
+            loot: &[],
         },
         Guardian => SpeciesDef {
             name: "guardian", glyph: glyph('G', 'Ω', "🗿"), fg: Rgb(170, 175, 165),
@@ -196,6 +210,7 @@ content_table! {
             pet: &["The guardian does not even look at you."],
             food: None,
             shear: None,
+            loot: &[(Item::Iron, 2), (Item::Relic, 1)],
         },
         Horse => SpeciesDef {
             name: "horse", glyph: glyph('h', 'h', "🐎"), fg: Rgb(160, 100, 60),
@@ -204,6 +219,16 @@ content_table! {
             pet: &["The horse nuzzles your shoulder.", "The horse swishes its tail."],
             food: Some(Item::Wheat),
             shear: None,
+            loot: &[],
+        },
+        Colossus => SpeciesDef {
+            name: "colossus", glyph: glyph('K', 'Φ', "👹"), fg: Rgb(115, 115, 125),
+            ai: Ai { step_ms: 700, idle: 1.0, sound_chance: 0.0, bite: 4, hunt_radius: 10, hp: 60, ..AI },
+            sounds: &[],
+            pet: &["The colossus does not notice you."],
+            food: None,
+            shear: None,
+            loot: &[(Item::Stoneplate, 1), (Item::Relic, 3)],
         },
     }
 }
@@ -248,6 +273,13 @@ mod tests {
                 _ => None,
             };
             assert_eq!(def.shear.map(|s| s.item), item, "{}", def.name);
+        }
+    }
+
+    #[test]
+    fn only_foes_leave_loot() {
+        for s in SPECIES.iter() {
+            assert_eq!(s.ai.hp > 0, !s.loot.is_empty(), "{}", s.name);
         }
     }
 
