@@ -1223,7 +1223,7 @@ mod tests {
 
     #[test]
     fn full_bag_is_whole_on_large_terminal() {
-        let s = screen_at(&full_bag_app(), 120, 58);
+        let s = screen_at(&full_bag_app(), 120, 59);
         for item in Item::ALL {
             assert!(s.contains(item.def().name), "{item:?}\n{s}");
         }

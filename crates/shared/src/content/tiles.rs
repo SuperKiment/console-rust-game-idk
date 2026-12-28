@@ -66,7 +66,7 @@ content_table! {
         Gravel => TileDef { name: "gravel", glyph: glyph(',', '∴', "∴ "), fg: Rgb(140, 140, 140), ..GROUND },
         Water => TileDef { name: "water", glyph: glyph('~', '≈', "≈≈"), fg: Rgb(110, 170, 240), bg: Some(Rgb(16, 40, 90)), walkable: false, ..GROUND },
         DeepWater => TileDef { name: "deep water", glyph: glyph('~', '≈', "≈≈"), fg: Rgb(70, 110, 200), bg: Some(Rgb(8, 20, 60)), walkable: false, ..GROUND },
-        Tree => TileDef { name: "tree", glyph: glyph('T', '♣', "🌳"), fg: Rgb(60, 170, 70), breaks_into: Some(Tile::Stump), drops: Some(Item::Wood), tool: Some(Item::Axe), ..OBSTACLE },
+        Tree => TileDef { name: "tree", glyph: glyph('T', '♣', "🌳"), fg: Rgb(60, 170, 70), breaks_into: Some(Tile::Stump), drops: Some(Item::Wood), tool: Some(Item::Axe), bonus: Some((Item::Sapling, 4)), ..OBSTACLE },
         Pine => TileDef { name: "pine", glyph: glyph('A', '♠', "🌲"), fg: Rgb(40, 130, 90), breaks_into: Some(Tile::PineStump), drops: Some(Item::Wood), tool: Some(Item::Axe), ..OBSTACLE },
         Cactus => TileDef { name: "cactus", glyph: glyph('!', '¥', "🌵"), fg: Rgb(110, 180, 80), breaks_into: Some(Tile::Sand), drops: Some(Item::Fiber), ..OBSTACLE },
         Rock => TileDef { name: "rock", glyph: glyph('^', '▲', "▲▲"), fg: Rgb(160, 150, 140), bg: Some(Rgb(40, 38, 36)), breaks_into: Some(Tile::Gravel), drops: Some(Item::Stone), tool: Some(Item::Pickaxe), tool_bonus: Some((Item::Iron, 6)), ..OBSTACLE },
@@ -98,5 +98,6 @@ content_table! {
         HiveFull => TileDef { name: "full hive", glyph: glyph('8', '⌂', "🍯"), fg: Rgb(240, 185, 40), drops: Some(Item::Honey), ..OBSTACLE },
         Hole => TileDef { name: "hole", glyph: glyph('O', '◌', "◌ "), fg: Rgb(95, 65, 40), walkable: false, ..GROUND },
         Cauldron => TileDef { name: "cauldron", glyph: glyph('Q', '⊍', "⊍ "), fg: Rgb(110, 130, 155), drops: Some(Item::Iron), cost: &[(Item::Iron, 3), (Item::Stone, 2)], ..OBSTACLE },
+        Sapling => TileDef { name: "sapling", glyph: glyph('y', 'ϒ', "ϒ "), fg: Rgb(90, 190, 90), breaks_into: Some(Tile::Grass), drops: Some(Item::Sapling), cost: &[(Item::Sapling, 1)], regrow: Some((Tile::Tree, 600)), ..GROUND },
     }
 }

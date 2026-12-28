@@ -51,6 +51,7 @@ content_table! {
         SpeedPotion => ItemDef { name: "speed-potion", glyph: glyph('s', '↯', "↯ "), fg: Rgb(240, 215, 80), damage: 0, heal: 0, armor: 0, light: 0 },
         StrengthPotion => ItemDef { name: "strength-potion", glyph: glyph('+', '✚', "✚ "), fg: Rgb(220, 70, 60), damage: 0, heal: 0, armor: 0, light: 0 },
         StealthPotion => ItemDef { name: "stealth-potion", glyph: glyph('~', '◐', "◐ "), fg: Rgb(155, 100, 210), damage: 0, heal: 0, armor: 0, light: 0 },
+        Sapling => ItemDef { name: "sapling", glyph: glyph('t', 'ϒ', "ϒ "), fg: Rgb(90, 190, 90), damage: 0, heal: 0, armor: 0, light: 0 },
     }
 }
 
@@ -212,6 +213,17 @@ mod tests {
         assert_eq!(def.breaks_into, Some(Tile::Dirt));
         assert_eq!(def.drops, Some(Item::Wheat));
         assert_eq!(def.bonus, Some((Item::Seed, 1)));
+    }
+
+    #[test]
+    fn a_tree_sometimes_gives_a_sapling_that_grows_into_a_tree() {
+        use crate::content::Tile;
+        assert_eq!(Tile::Tree.def().bonus, Some((Item::Sapling, 4)));
+        let def = Tile::Sapling.def();
+        assert!(def.walkable);
+        assert_eq!(def.breaks_into, Some(Tile::Grass));
+        assert_eq!((def.cost, def.drops), (&[(Item::Sapling, 1)][..], Some(Item::Sapling)));
+        assert_eq!(def.regrow, Some((Tile::Tree, 600)));
     }
 
     #[test]
