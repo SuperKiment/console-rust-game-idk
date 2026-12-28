@@ -47,6 +47,7 @@ content_table! {
         Map => ItemDef { name: "map", glyph: glyph('M', '⌑', "📜"), fg: Rgb(225, 205, 150), damage: 0, heal: 0, armor: 0, light: 0 },
         Bow => ItemDef { name: "bow", glyph: glyph('}', '⊃', "🏹"), fg: Rgb(165, 115, 65), damage: 0, heal: 0, armor: 0, light: 0 },
         Arrow => ItemDef { name: "arrow", glyph: glyph('/', '↗', "↗ "), fg: Rgb(205, 190, 160), damage: 3, heal: 0, armor: 0, light: 0 },
+        Stoneplate => ItemDef { name: "stoneplate", glyph: glyph('[', '▨', "▨ "), fg: Rgb(150, 150, 155), damage: 0, heal: 0, armor: 2, light: 0 },
     }
 }
 
@@ -136,9 +137,13 @@ mod tests {
     }
 
     #[test]
-    fn only_the_shield_protects() {
+    fn only_the_shield_and_the_stoneplate_protect() {
         for item in Item::ALL {
-            let armor = u8::from(matches!(item, Item::Shield));
+            let armor = match item {
+                Item::Shield => 1,
+                Item::Stoneplate => 2,
+                _ => 0,
+            };
             assert_eq!(item.def().armor, armor, "{}", item.def().name);
         }
     }

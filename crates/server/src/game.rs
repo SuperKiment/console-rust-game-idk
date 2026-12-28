@@ -94,8 +94,6 @@ pub fn unix_ms_now() -> u64 {
 
 /// Taille maximale d'une pile d'objets. Au-delà, l'objet est perdu.
 pub const MAX_STACK: u16 = 999;
-/// Fers trouvés dans les débris d'un adversaire détruit.
-const RUBBLE_IRON: u16 = 2;
 /// Butin d'un trésor déterré.
 const TREASURE: &[(Item, u16)] = &[(Item::Iron, 5), (Item::Cake, 2), (Item::Relic, 1)];
 /// Messages en attente par joueur hors ligne ; au-delà, le plus ancien est retiré.
@@ -925,29 +923,38 @@ impl Game {
         }
     }
 
-    /// L'adversaire `id` tombe en poussière ; `conn`, auteur du dernier coup, trouve `RUBBLE_IRON` fers et
-    /// 1 relique (ce qui tient dans les piles).
+    /// L'adversaire `id` tombe en poussière. Chaque joueur à `HEAR_RADIUS` tuiles ou moins, ni couché ni
+    /// absent, et `conn`, auteur du dernier coup, où qu'il soit, trouvent tout le `SpeciesDef::loot`.
     fn destroy_foe(&mut self, conn: ConnId, id: EntityId) {
         let a = &self.animals[&id];
-        let (pos, name) = (a.pos, a.species.def().name);
+        let (pos, def) = (a.pos, a.species.def());
         self.remove_animal(id);
         self.effect(pos, Effect::Dust);
-        self.log_near(pos, crate::ai::HEAR_RADIUS, LogKind::Info, format!("The {name} crumbles to dust."));
+        let text = format!("The {} crumbles to dust.", def.name);
+        self.log_near(pos, crate::ai::HEAR_RADIUS, LogKind::Info, text);
+        let near = |p: &Player| p.pos.dist(pos) <= crate::ai::HEAR_RADIUS && !p.asleep && !p.away;
+        let paid: Vec<ConnId> =
+            self.players.iter().filter(|(c, p)| **c == conn || near(p)).map(|(c, _)| *c).collect();
+        for conn in paid {
+            self.find_loot(conn, def.loot);
+        }
+    }
+
+    /// `conn` reçoit de `loot` ce qui tient dans les piles de son sac.
+    fn find_loot(&mut self, conn: ConnId, loot: &[(Item, u16)]) {
         let Some(player) = self.players.get_mut(&conn) else { return };
-        let iron = (0..RUBBLE_IRON).filter(|_| add_item(&mut player.inventory, Item::Iron)).count();
-        let mut found = Vec::new();
-        if iron > 0 {
-            found.push(format!("{iron} iron"));
-        }
-        if add_item(&mut player.inventory, Item::Relic) {
-            found.push("1 relic".to_string());
-        }
+        let found: Vec<(Item, u16)> = loot
+            .iter()
+            .map(|&(item, n)| (item, (0..n).filter(|_| add_item(&mut player.inventory, item)).count() as u16))
+            .filter(|&(_, n)| n > 0)
+            .collect();
         if found.is_empty() {
-            self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", Item::Iron.def().name));
+            let name = loot.first().map_or("", |(item, _)| item.def().name);
+            self.tell(conn, LogKind::Info, format!("Your bag is full of {name}."));
             return;
         }
         self.send_inventory(conn);
-        self.tell(conn, LogKind::Info, format!("You find {} in the rubble.", found.join(" and ")));
+        self.tell(conn, LogKind::Info, format!("You find {} in the rubble.", cost_text(&found)));
     }
 
     /// Retire `damage` points de vie à `conn`, moins le plus grand `ItemDef::armor` de son sac (au moins 1
@@ -4180,6 +4187,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_stoneplate_softens_more_and_does_not_stack_with_a_shield() {
+        let both = vec![(Item::Shield, 1), (Item::Stoneplate, 1)];
+        for (bag, bite, lost) in
+            [(vec![(Item::Stoneplate, 1)], 4, 2), (vec![(Item::Stoneplate, 1)], 3, 1), (both, 4, 2)]
+        {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            join(&mut g, 1, "alice", now);
+            g.players.get_mut(&1).unwrap().inventory = bag;
+            g.hurt(1, bite, now, &[]);
+            assert_eq!(g.players[&1].hp, MAX_HP - lost);
+        }
+    }
+
+    #[test]
     fn hurt_wakes_the_sleeper() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
@@ -4730,7 +4752,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn eighth_stone_destroys_the_guardian_and_pays_the_last_thrower() {
+    fn eighth_stone_destroys_the_guardian_and_pays_both_players() {
         let now = Instant::now();
         let mut g = Game::new(World::new(5));
         let (guardian, pos, mut alice) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
@@ -4745,8 +4767,9 @@ pub(crate) mod tests {
         stone_volley(&mut g, 2, now, 1);
         assert!(!g.animals().contains_key(&guardian));
         g.assert_animal_index();
-        assert!(g.players[&1].inventory.is_empty());
-        assert_eq!(g.players[&2].inventory, [(Item::Iron, 2), (Item::Relic, 1)]);
+        for conn in [1, 2] {
+            assert_eq!(g.players[&conn].inventory, [(Item::Iron, 2), (Item::Relic, 1)]);
+        }
         let msgs = drain(&mut bob);
         assert!(dusts(&msgs).contains(&pos));
         assert!(
@@ -4761,7 +4784,37 @@ pub(crate) mod tests {
                 "You find 2 iron and 1 relic in the rubble."
             ]
         );
-        assert_eq!(log_texts(&drain(&mut alice)), ["The guardian crumbles to dust."]);
+        let expected = ["The guardian crumbles to dust.", "You find 2 iron and 1 relic in the rubble."];
+        assert_eq!(log_texts(&drain(&mut alice)), expected);
+    }
+
+    #[test]
+    fn colossus_loot_goes_to_awake_players_nearby_and_to_the_shooter() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (colossus, pos, _alice) = throw_at_animal(&mut g, Species::Colossus, Item::Arrow, now);
+        g.animal_mut(colossus).hp = 1;
+        for x in 0..=12 {
+            g.world.set_tile(Pos::new(pos.x - x, pos.y), Tile::Grass);
+        }
+        // Alice tire de 12 tuiles, hors de portée du partage.
+        let p = g.players.get_mut(&1).unwrap();
+        (p.pos, p.inventory) = (Pos::new(pos.x - 12, pos.y), vec![(Item::Bow, 1), (Item::Arrow, 1)]);
+        // (distance, absent, couché)
+        let others = [(2, 10, false, false), (3, 11, false, false), (4, 3, true, false), (5, 3, false, true)];
+        for (conn, dist, away, asleep) in others {
+            join(&mut g, conn, &format!("p{conn}"), now);
+            let p = g.players.get_mut(&conn).unwrap();
+            (p.pos, p.away, p.asleep) = (Pos::new(pos.x, pos.y + dist), away, asleep);
+        }
+        throw_east(&mut g, now);
+        assert!(!g.animals().contains_key(&colossus));
+        let loot = [(Item::Stoneplate, 1), (Item::Relic, 3)];
+        assert_eq!(g.players[&1].inventory, [(Item::Bow, 1), loot[0], loot[1]]);
+        assert_eq!(g.players[&2].inventory, loot, "à 10 tuiles");
+        for conn in 3..=5 {
+            assert!(g.players[&conn].inventory.is_empty(), "p{conn}");
+        }
     }
 
     #[test]
@@ -4780,7 +4833,7 @@ pub(crate) mod tests {
             g.players.get_mut(&1).unwrap().inventory.extend(held.into_iter().filter(|&(_, n)| n > 0));
             throw_east(&mut g, now);
             let count = |item| g.players[&1].inventory.iter().find(|(i, _)| *i == item).map_or(0, |s| s.1);
-            assert_eq!(count(Item::Iron), MAX_STACK.min(iron + RUBBLE_IRON));
+            assert_eq!(count(Item::Iron), MAX_STACK.min(iron + 2));
             assert_eq!(count(Item::Relic), MAX_STACK.min(relic + 1));
             assert_eq!(log_texts(&drain(&mut rx)).last(), Some(&text));
         }
