@@ -58,17 +58,22 @@ pub const COMMANDS: &[Command] = &[
         help: "throw an item ahead, f throws it again",
         run: throw,
     },
-    Command { name: "cook", usage: "cook <dish>", help: "cook a dish at the campfire you face", run: cook },
+    Command {
+        name: "cook",
+        usage: "cook <dish> [n]",
+        help: "cook dishes at the campfire you face",
+        run: cook,
+    },
     Command {
         name: "craft",
-        usage: "craft <item>",
-        help: "craft a tool at the workbench you face",
+        usage: "craft <item> [n]",
+        help: "craft items at the workbench you face",
         run: craft,
     },
     Command {
         name: "trade",
-        usage: "trade <item>",
-        help: "trade for an item at the stall you face",
+        usage: "trade <item> [n]",
+        help: "trade for items at the stall you face",
         run: trade,
     },
     Command { name: "eat", usage: "eat [item]", help: "eat to recover health", run: eat },
@@ -702,31 +707,29 @@ fn throw(game: &mut Game, conn: ConnId, args: &str) {
     game.throw(conn, facing, Instant::now());
 }
 
-/// `/cook <plat>` : cuisine ce plat au feu de camp regardé (touche `e` : première recette possible).
+/// `/cook <plat> [n]` : cuisine ce plat au feu de camp regardé (touche `e` : première recette possible).
 fn cook(game: &mut Game, conn: ConnId, args: &str) {
     make_at(game, conn, args, &CAMPFIRE);
 }
 
-/// `/craft <objet>` : fabrique cet objet à l'établi regardé.
+/// `/craft <objet> [n]` : fabrique cet objet à l'établi regardé.
 fn craft(game: &mut Game, conn: ConnId, args: &str) {
     make_at(game, conn, args, &WORKBENCH);
 }
 
-/// `/trade <objet>` : échange contre cet objet à l'étal regardé.
+/// `/trade <objet> [n]` : échange contre cet objet à l'étal regardé.
 fn trade(game: &mut Game, conn: ConnId, args: &str) {
     make_at(game, conn, args, &STALL);
 }
 
 fn make_at(game: &mut Game, conn: ConnId, args: &str, station: &Station) {
-    let mut words = args.split_whitespace();
-    let (Some(word), None) = (words.next(), words.next()) else { return usage(game, conn, station.verb) };
-    let Some(item) = parse_item(game, conn, word) else { return };
+    let Some((item, n)) = parse_item_count(game, conn, args, station.verb) else { return };
     let Some(at) = game.players.get(&conn).map(|p| p.pos.step(p.facing)) else { return };
     if game.world.tile(at) != station.tile {
         let text = format!("Face a {} to {}.", station.tile.def().name, station.verb);
         return game.tell(conn, LogKind::Info, text);
     }
-    game.make(conn, station, at, Some(item));
+    game.make(conn, station, at, Some(item), n);
 }
 
 /// `/eat [objet]` : sans argument, l'aliment du sac qui rend le plus de PV.
@@ -1705,6 +1708,46 @@ mod tests {
     }
 
     #[test]
+    fn cook_several_makes_what_the_bag_allows() {
+        for (wheat, bread, line, text, left) in [
+            (10, 0, "cook bread 3", "You cook 3 bread.", vec![(Item::Wheat, 4), (Item::Bread, 3)]),
+            (5, 0, "cook bread 5", "You cook 2 bread.", vec![(Item::Wheat, 1), (Item::Bread, 2)]),
+            (10, 998, "cook bread 5", "You cook 1 bread.", vec![(Item::Wheat, 8), (Item::Bread, 999)]),
+            (
+                10,
+                999,
+                "cook bread 5",
+                "Your bag is full of bread.",
+                vec![(Item::Wheat, 10), (Item::Bread, 999)],
+            ),
+            (1, 0, "cook bread 5", "You need 2 wheat.", vec![(Item::Wheat, 1)]),
+            (10, 0, "cook bread", "You cook 1 bread.", vec![(Item::Wheat, 8), (Item::Bread, 1)]),
+            (10, 0, "cook bread 0", "Usage: /cook <dish> [n]", vec![(Item::Wheat, 10)]),
+            (10, 0, "cook bread abc", "Usage: /cook <dish> [n]", vec![(Item::Wheat, 10)]),
+        ] {
+            let (mut g, mut rxs) = setup();
+            let p = g.players.get_mut(&1).unwrap();
+            p.inventory = vec![(Item::Wheat, wheat), (Item::Bread, bread)];
+            p.inventory.retain(|&(_, n)| n > 0);
+            let fire = p.pos.step(p.facing);
+            g.world.set_tile(fire, Tile::Campfire);
+            while rxs[0].try_recv().is_ok() {}
+            run(&mut g, 1, line);
+            let msgs: Vec<ServerMsg> = std::iter::from_fn(|| rxs[0].try_recv().ok()).collect();
+            let texts: Vec<&str> = msgs
+                .iter()
+                .filter_map(|m| if let ServerMsg::Log(l) = m { Some(l.text.as_str()) } else { None })
+                .collect();
+            assert_eq!(texts, [text], "{line}");
+            let made = text.starts_with("You cook");
+            let count = |wanted: fn(&ServerMsg) -> bool| msgs.iter().filter(|m| wanted(m)).count();
+            assert_eq!(count(|m| matches!(m, ServerMsg::Inventory(_))), usize::from(made), "{line}");
+            assert_eq!(count(|m| matches!(m, ServerMsg::Effect { .. })), usize::from(made), "{line}");
+            assert_eq!(g.players[&1].inventory, left, "{line}");
+        }
+    }
+
+    #[test]
     fn cook_refused_consumes_nothing() {
         let (mut g, mut rxs) = setup();
         let bag = vec![(Item::Wheat, 2), (Item::Egg, 1), (Item::Fish, 1)];
@@ -1715,7 +1758,7 @@ mod tests {
             (Tile::Campfire, "cook cake", "You need 2 wheat and 1 milk and 1 egg."),
             (Tile::Campfire, "cook wheat", "You can't cook wheat."),
             (Tile::Campfire, "cook zzz", "Unknown item zzz."),
-            (Tile::Campfire, "cook", "Usage: /cook <dish>"),
+            (Tile::Campfire, "cook", "Usage: /cook <dish> [n]"),
             (Tile::Grass, "cook bread", "Face a campfire to cook."),
         ] {
             g.world.set_tile(faced, tile);
@@ -1798,7 +1841,7 @@ mod tests {
             (Tile::Workbench, "craft axe", "You need 2 wood and 3 stone."),
             (Tile::Workbench, "craft bread", "You can't craft bread."),
             (Tile::Workbench, "craft zzz", "Unknown item zzz."),
-            (Tile::Workbench, "craft", "Usage: /craft <item>"),
+            (Tile::Workbench, "craft", "Usage: /craft <item> [n]"),
             (Tile::Campfire, "craft axe", "Face a workbench to craft."),
             (Tile::Workbench, "cook bread", "Face a campfire to cook."),
         ] {
@@ -1858,7 +1901,7 @@ mod tests {
             (Tile::Stall, "trade iron", "You need 3 bread."),
             (Tile::Stall, "trade wood", "You can't trade wood."),
             (Tile::Stall, "trade seed", "Your bag is full of seed."),
-            (Tile::Stall, "trade", "Usage: /trade <item>"),
+            (Tile::Stall, "trade", "Usage: /trade <item> [n]"),
             (Tile::Workbench, "trade iron", "Face a stall to trade."),
         ] {
             g.world.set_tile(faced, tile);

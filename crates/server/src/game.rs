@@ -118,7 +118,7 @@ const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Fiber, 6), (Item::Iron, 1)], Item::Saddle),
     (&[(Item::Wood, 3), (Item::Iron, 2)], Item::Shovel),
 ];
-/// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet>` en fait un.
+/// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet> [n]` en fait.
 const TRADES: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Berry, 3)], Item::Seed),
     (&[(Item::Flower, 12)], Item::Cake),
@@ -1075,7 +1075,7 @@ impl Game {
             };
             self.tell(conn, LogKind::Info, text);
         } else if self.world.tile(target) == CAMPFIRE.tile {
-            self.make(conn, &CAMPFIRE, target, None);
+            self.make(conn, &CAMPFIRE, target, None, 1);
         } else if let Some(station) =
             [&WORKBENCH, &STALL].into_iter().find(|s| s.tile == self.world.tile(target))
         {
@@ -1116,8 +1116,8 @@ impl Game {
     }
 
     /// Fabrique à la `station` en `at` : la recette de `wanted`, ou à défaut la première de la table que le
-    /// sac couvre.
-    pub(crate) fn make(&mut self, conn: ConnId, station: &Station, at: Pos, wanted: Option<Item>) {
+    /// sac couvre. Jusqu'à `n` fois, en s'arrêtant au premier ingrédient manquant ou à la pile pleine.
+    pub(crate) fn make(&mut self, conn: ConnId, station: &Station, at: Pos, wanted: Option<Item>, n: u16) {
         let verb = station.verb;
         let recipe = wanted.and_then(|w| station.recipes.iter().find(|r| r.1 == w));
         if let (Some(item), None) = (wanted, recipe) {
@@ -1126,12 +1126,8 @@ impl Game {
         }
         let candidates = recipe.map_or(station.recipes, std::slice::from_ref);
         let Some(player) = self.players.get_mut(&conn) else { return };
-        // Sur une copie du sac : rien n'est consommé si la pile du résultat est pleine.
-        let made = candidates.iter().find_map(|&(cost, item)| {
-            let mut bag = player.inventory.clone();
-            remove_items(&mut bag, cost).then_some((bag, item))
-        });
-        let Some((mut bag, item)) = made else {
+        let covered = candidates.iter().find(|(cost, _)| remove_items(&mut player.inventory.clone(), cost));
+        let Some(&(cost, item)) = covered else {
             if let Some((cost, _)) = recipe {
                 self.tell(conn, LogKind::Info, format!("You need {}.", cost_text(cost)));
                 return;
@@ -1139,14 +1135,23 @@ impl Game {
             self.list_recipes(conn, station);
             return;
         };
-        if !add_item(&mut bag, item) {
+        let mut made = 0;
+        while made < n {
+            // Sur une copie du sac : rien n'est consommé si la pile du résultat est pleine.
+            let mut bag = player.inventory.clone();
+            if !remove_items(&mut bag, cost) || !add_item(&mut bag, item) {
+                break;
+            }
+            player.inventory = bag;
+            made += 1;
+        }
+        if made == 0 {
             self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", item.def().name));
             return;
         }
-        player.inventory = bag;
         self.send_inventory(conn);
         self.effect(at, Effect::Dust);
-        self.tell(conn, LogKind::Info, format!("{} 1 {}.", station.done, item.def().name));
+        self.tell(conn, LogKind::Info, format!("{} {made} {}.", station.done, item.def().name));
     }
 
     fn list_recipes(&self, conn: ConnId, station: &Station) {
