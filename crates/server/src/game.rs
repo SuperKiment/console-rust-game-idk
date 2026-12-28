@@ -1167,6 +1167,18 @@ impl Game {
                 format!("The bees need flowers within {HIVE_RADIUS} tiles.")
             };
             self.tell(conn, LogKind::Info, text);
+        } else if self.world.tile(target) == Tile::FishTrapFull {
+            let Some(player) = self.players.get_mut(&conn) else { return };
+            if !add_item(&mut player.inventory, Item::Fish) {
+                self.tell(conn, LogKind::Info, format!("Your bag is full of {}.", Item::Fish.def().name));
+                return;
+            }
+            self.set_tile(target, Tile::FishTrap);
+            self.schedule_regrow(target, now);
+            self.send_inventory(conn);
+            self.tell(conn, LogKind::Info, "You empty the trap: 1 fish.");
+        } else if self.world.tile(target) == Tile::FishTrap {
+            self.tell(conn, LogKind::Info, "The trap is empty.");
         } else if self.world.tile(target) == CAMPFIRE.tile {
             self.make(conn, &CAMPFIRE, target, None, 1);
         } else if let Some(station) =
@@ -1263,11 +1275,11 @@ impl Game {
             self.tell(conn, LogKind::Info, "You can't build that.");
             return;
         }
-        // Le pont se pose uniquement sur l'eau peu profonde, la pousse sur l'herbe, la terre ou le sable
+        // Le pont et la nasse se posent uniquement sur l'eau peu profonde, la pousse sur l'herbe, la terre ou le sable
         // irrigué ; le reste, sur un terrain praticable.
         let ground = self.world.tile(target);
         let bad_ground = match tile {
-            Tile::Bridge => ground != Tile::Water,
+            Tile::Bridge | Tile::FishTrap => ground != Tile::Water,
             Tile::Sprout => match ground {
                 Tile::Grass | Tile::TallGrass | Tile::Dirt => false,
                 Tile::Sand => !self.near_water(target),
@@ -1448,9 +1460,11 @@ impl Game {
         }
     }
 
-    /// De l'eau (peu profonde ou non) dans le carré de rayon `IRRIGATION_RADIUS` autour de `pos`.
+    /// De l'eau (peu profonde ou non, ou sous une nasse) dans le carré de rayon `IRRIGATION_RADIUS` autour de `pos`.
     fn near_water(&mut self, pos: Pos) -> bool {
-        self.any_tile_within(pos, IRRIGATION_RADIUS, |t| matches!(t, Tile::Water | Tile::DeepWater))
+        self.any_tile_within(pos, IRRIGATION_RADIUS, |t| {
+            matches!(t, Tile::Water | Tile::DeepWater | Tile::FishTrap | Tile::FishTrapFull)
+        })
     }
 
     /// Des fleurs se trouvent dans le carré de rayon `HIVE_RADIUS` autour de `pos`.
@@ -3888,6 +3902,97 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(Pos::new(o.x + 1, o.y)), Tile::Water);
         assert_eq!(g.players[&1].inventory, vec![(Item::Stone, 2)]);
         assert!(format!("{:?}", drain(&mut rx)).contains("You can't build there."));
+    }
+
+    /// Alice et une nasse posée à `now` sur l'eau à l'est.
+    fn placed_trap(now: Instant) -> (Game, Receiver<ServerMsg>, Pos) {
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let spot = grass_field(&mut g).step(Dir::East);
+        g.world.set_tile(spot, Tile::Water);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Wood, 3), (Item::Fiber, 2)];
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::FishTrap)), now);
+        assert_eq!(g.world.tile(spot), Tile::FishTrap);
+        assert!(g.players[&1].inventory.is_empty());
+        drain(&mut rx);
+        (g, rx, spot)
+    }
+
+    #[test]
+    fn fish_trap_needs_shallow_water() {
+        let now = Instant::now();
+        for ground in [Tile::Grass, Tile::DeepWater] {
+            let mut g = Game::new(World::new(5));
+            let mut rx = join_rx(&mut g, 1, "alice", now);
+            g.clear_animals();
+            let spot = grass_field(&mut g).step(Dir::East);
+            g.world.set_tile(spot, ground);
+            let bag = vec![(Item::Wood, 3), (Item::Fiber, 2)];
+            g.players.get_mut(&1).unwrap().inventory = bag.clone();
+            g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::FishTrap)), now);
+            assert_eq!((g.world.tile(spot), &g.players[&1].inventory), (ground, &bag));
+            assert!(has_log(&drain(&mut rx), "You can't build there."));
+        }
+    }
+
+    #[test]
+    fn fish_trap_fills_in_five_minutes_and_again_after_each_catch() {
+        let now = Instant::now();
+        let (mut g, mut rx, spot) = placed_trap(now);
+        let interact = |g: &mut Game, at| g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), at);
+        interact(&mut g, now);
+        assert_eq!(log_texts(&drain(&mut rx)), ["The trap is empty."]);
+        let delay = Duration::from_secs(300);
+        g.grow_back(now + delay - Duration::from_secs(1));
+        assert_eq!(g.world.tile(spot), Tile::FishTrap);
+        g.grow_back(now + delay);
+        assert_eq!(g.world.tile(spot), Tile::FishTrapFull);
+        // Pile pleine : elle reste pleine.
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Fish, MAX_STACK)];
+        drain(&mut rx);
+        interact(&mut g, now + delay);
+        assert_eq!(log_texts(&drain(&mut rx)), ["Your bag is full of fish."]);
+        assert_eq!(g.world.tile(spot), Tile::FishTrapFull);
+        g.players.get_mut(&1).unwrap().inventory.clear();
+        let emptied = now + delay * 2;
+        interact(&mut g, emptied);
+        assert_eq!(log_texts(&drain(&mut rx)), ["You empty the trap: 1 fish."]);
+        assert_eq!((g.world.tile(spot), &g.players[&1].inventory), (Tile::FishTrap, &vec![(Item::Fish, 1)]));
+        g.grow_back(emptied + delay - Duration::from_secs(1));
+        assert_eq!(g.world.tile(spot), Tile::FishTrap);
+        g.grow_back(emptied + delay);
+        assert_eq!(g.world.tile(spot), Tile::FishTrapFull);
+    }
+
+    #[test]
+    fn a_broken_fish_trap_gives_the_water_back() {
+        let now = Instant::now();
+        for (trap, item) in [(Tile::FishTrap, Item::Wood), (Tile::FishTrapFull, Item::Fish)] {
+            let (mut g, _rx, spot) = placed_trap(now);
+            g.world.set_tile(spot, trap);
+            g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+            assert_eq!((g.world.tile(spot), &g.players[&1].inventory), (Tile::Water, &vec![(item, 1)]));
+        }
+    }
+
+    #[test]
+    fn a_fish_trap_still_irrigates() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        let o = grass_field(&mut g);
+        // Champ assez loin de toute eau naturelle.
+        for y in -8..=8 {
+            for x in -8..=8 {
+                g.world.set_tile(Pos::new(o.x + x, o.y + y), Tile::Grass);
+            }
+        }
+        assert!(!g.near_water(o));
+        for trap in [Tile::FishTrap, Tile::FishTrapFull] {
+            g.world.set_tile(Pos::new(o.x + 3, o.y), trap);
+            assert!(g.near_water(o), "{trap:?}");
+        }
     }
 
     #[test]
