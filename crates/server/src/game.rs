@@ -29,6 +29,8 @@ const MARK_COOLDOWN: Duration = Duration::from_secs(2);
 const FISH_COOLDOWN: Duration = Duration::from_secs(1);
 /// Portée d'un lancer, en tuiles.
 const THROW_RANGE: i32 = 6;
+/// Portée d'une flèche, tirée seulement avec un arc dans le sac.
+const ARROW_RANGE: i32 = 12;
 /// Délai minimal entre deux lancers d'un joueur.
 const THROW_COOLDOWN: Duration = Duration::from_millis(500);
 /// Invulnérabilité après un coup.
@@ -117,6 +119,8 @@ const CRAFTS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Wood, 8), (Item::Fiber, 4)], Item::Boat),
     (&[(Item::Fiber, 6), (Item::Iron, 1)], Item::Saddle),
     (&[(Item::Wood, 3), (Item::Iron, 2)], Item::Shovel),
+    (&[(Item::Wood, 4), (Item::Fiber, 6)], Item::Bow),
+    (&[(Item::Wood, 1), (Item::Fiber, 1)], Item::Arrow),
 ];
 /// Échanges de l'étal d'un comptoir, même forme que `RECIPES`, un seul par objet obtenu ; `/trade <objet> [n]` en fait.
 const TRADES: &[(&[(Item, u16)], Item)] = &[
@@ -811,8 +815,8 @@ impl Game {
         }
     }
 
-    /// Lance 1 `throw_item` de `conn` vers `dir`, à `THROW_RANGE` tuiles au plus : le premier joueur ou
-    /// animal rencontré est touché, un obstacle autre que l'eau arrête le tir. L'objet ne reste jamais au
+    /// Lance 1 `throw_item` de `conn` vers `dir`, à `THROW_RANGE` tuiles au plus (`ARROW_RANGE` pour
+    /// une flèche, refusée sans arc) : le premier joueur ou animal rencontré est touché, un obstacle autre que l'eau arrête le tir. L'objet ne reste jamais au
     /// sol. Ignoré pendant `THROW_COOLDOWN`.
     pub fn throw(&mut self, conn: ConnId, dir: Dir, now: Instant) {
         let Some(p) = self.players.get_mut(&conn) else { return };
@@ -822,6 +826,11 @@ impl Game {
         p.next_throw = now + THROW_COOLDOWN;
         let (item, mut pos) = (p.throw_item, p.pos);
         let name = item.def().name;
+        let arrow = item == Item::Arrow;
+        if arrow && !p.inventory.iter().any(|(i, _)| *i == Item::Bow) {
+            self.tell(conn, LogKind::Info, "You need a bow to shoot arrows.");
+            return;
+        }
         if !remove_items(&mut p.inventory, &[(item, 1)]) {
             self.tell(conn, LogKind::Info, format!("You have no {name} to throw."));
             return;
@@ -832,7 +841,7 @@ impl Game {
         self.send_inventory(conn);
         // L'effet précède l'impact : sa position est celle du choc même si la cible s'évanouit, et le
         // coeur d'un animal nourri le recouvre.
-        for _ in 0..THROW_RANGE {
+        for _ in 0..if arrow { ARROW_RANGE } else { THROW_RANGE } {
             pos = pos.step(dir);
             if let Some(target) = self.players.iter().find(|(_, p)| p.pos == pos).map(|(c, _)| *c) {
                 self.effect(pos, Effect::Dust);
@@ -2352,7 +2361,7 @@ pub(crate) mod tests {
             log_texts(&drain(&mut rx)),
             ["Craft here: 2 wood and 3 stone (axe), 3 wood and 3 stone (pickaxe), \
                  3 iron and 2 wood (shield), \
-                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat), 6 fiber and 1 iron (saddle), 3 wood and 2 iron (shovel)."]
+                 2 iron and 1 fiber (lantern), 8 wood and 4 fiber (boat), 6 fiber and 1 iron (saddle), 3 wood and 2 iron (shovel), 4 wood and 6 fiber (bow), 1 wood and 1 fiber (arrow)."]
         );
         assert_eq!(g.players[&1].inventory, bag);
     }
@@ -4444,6 +4453,57 @@ pub(crate) mod tests {
         assert_eq!(log_texts(&msgs), ["Your stone hits nothing."]);
         assert_eq!(dusts(&msgs), [Pos::new(o.x + 6, o.y)]);
         assert!(log_texts(&drain(&mut bob)).is_empty());
+    }
+
+    /// Alice, avec `bag`, tire une flèche sur bob à `dist` tuiles à l'est, sur une bande d'herbe.
+    fn shoot_bob(dist: i32, bag: Inventory, bob_bag: Inventory) -> (Game, Vec<String>) {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (o, mut alice, _bob) = throw_setup(&mut g, dist, bag, now);
+        for x in 0..=ARROW_RANGE + 2 {
+            g.world.set_tile(Pos::new(o.x + x, o.y), Tile::Grass);
+        }
+        let p = g.players.get_mut(&1).unwrap();
+        (p.throw_item, p.away, p.asleep) = (Item::Arrow, true, true);
+        g.players.get_mut(&2).unwrap().inventory = bob_bag;
+        throw_east(&mut g, now);
+        let texts = log_texts(&drain(&mut alice)).iter().map(|t| t.to_string()).collect();
+        (g, texts)
+    }
+
+    #[test]
+    fn an_arrow_flies_twelve_tiles() {
+        let bag = || vec![(Item::Bow, 1), (Item::Arrow, 2)];
+        let (g, texts) = shoot_bob(ARROW_RANGE, bag(), vec![]);
+        assert_eq!(g.players[&2].hp, MAX_HP - 3);
+        assert_eq!(g.players[&1].inventory, [(Item::Bow, 1), (Item::Arrow, 1)]);
+        assert!(!g.players[&1].away && !g.players[&1].asleep);
+        assert!(texts.contains(&"You hit bob with an arrow.".to_string()), "{texts:?}");
+        let (g, texts) = shoot_bob(ARROW_RANGE + 1, bag(), vec![]);
+        assert_eq!(g.players[&2].hp, MAX_HP);
+        assert!(texts.contains(&"Your arrow hits nothing.".to_string()), "{texts:?}");
+        let (g, _) = shoot_bob(3, bag(), vec![(Item::Shield, 1)]);
+        assert_eq!(g.players[&2].hp, MAX_HP - 2);
+    }
+
+    #[test]
+    fn an_arrow_without_a_bow_stays_in_the_bag() {
+        let (g, texts) = shoot_bob(3, vec![(Item::Arrow, 2)], vec![]);
+        assert_eq!(texts, ["You need a bow to shoot arrows."]);
+        assert_eq!(g.players[&1].inventory, [(Item::Arrow, 2)]);
+        assert!(g.players[&1].away && g.players[&1].asleep);
+        assert_eq!(g.players[&2].hp, MAX_HP);
+    }
+
+    #[test]
+    fn an_arrow_takes_three_hp_from_a_guardian() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (guardian, _, mut rx) = throw_at_animal(&mut g, Species::Guardian, Item::Arrow, now);
+        g.players.get_mut(&1).unwrap().inventory.push((Item::Bow, 1));
+        throw_east(&mut g, now);
+        assert_eq!(g.animals()[&guardian].hp, 13);
+        assert_eq!(log_texts(&drain(&mut rx)), ["Your arrow chips the guardian (13/16)."]);
     }
 
     #[test]
