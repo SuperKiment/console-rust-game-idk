@@ -7,7 +7,7 @@ use idk_shared::content::{Effect, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityId, LogKind};
 
-use crate::game::{Animal, ConnId, Game, VIEW_TILES, remove_items};
+use crate::game::{Animal, ConnId, Game, VIEW_TILES, remove_items, with_article};
 
 /// Animals farther than this from every player are frozen (except tamed ones whose owner is online). Equal to the streaming radius (96 tiles),
 /// already about 2 times the width and 6 times the height a 120x40 terminal shows (±43 to ±58 tiles
@@ -174,11 +174,11 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
                     && remove_items(inventory, &[(food, 1)])
                 {
                     game.send_inventory(conn);
-                    let food = food.def().name;
+                    let food = with_article(food.def().name);
                     game.tell(
                         conn,
                         LogKind::Info,
-                        format!("{label} snatches a {food} from your bag and runs off."),
+                        format!("{label} snatches {food} from your bag and runs off."),
                     );
                     game.animal_mut(id).scared_until = Some(now + SNATCH_CALM);
                 } else {
