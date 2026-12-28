@@ -181,6 +181,9 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
                         format!("{label} snatches {food} from your bag and runs off."),
                     );
                     game.animal_mut(id).scared_until = Some(now + SNATCH_CALM);
+                } else if ai.slam > 0 {
+                    delay = BITE_DELAY_MS;
+                    slam(game, pos, &label, ai.slam, ai.bite, now);
                 } else {
                     delay = BITE_DELAY_MS;
                     let verb = if ai.hp > 0 { "strikes" } else { "bites" };
@@ -215,6 +218,11 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
         try_step(game, id, dir, hunted.is_some() && keeps_dark);
     }
 
+    if ai.slam > 0 && hunted.is_none() {
+        let a = game.animal_mut(id);
+        a.hp = (a.hp + 1).min(ai.hp);
+    }
+
     let a = &game.animals()[&id];
     let (pos, label, wild) = (a.pos(), a.label(), a.tamed_by.is_none());
     if ai.guards && owner.is_some() {
@@ -241,6 +249,22 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     // ±25 % jitter so herds do not move in lockstep.
     let jitter = 0.75 + game.rng.below(51) as f32 / 100.0;
     game.animal_mut(id).next_step = now + Duration::from_millis((delay as f32 * jitter) as u64);
+}
+
+/// `label`, en `pos`, frappe le sol : chaque joueur à `radius` tuiles ou moins, ni couché ni absent, perd
+/// `damage` PV.
+fn slam(game: &mut Game, pos: Pos, label: &str, radius: i32, damage: u8, now: Instant) {
+    // Relevé avant de frapper : `hurt` téléporte un joueur évanoui, peut-être dans la zone.
+    let targets: Vec<ConnId> = game
+        .players
+        .iter()
+        .filter(|(_, p)| p.pos.dist(pos) <= radius && !p.asleep && !p.away)
+        .map(|(c, _)| *c)
+        .collect();
+    game.effect(pos, Effect::Dust);
+    for conn in targets {
+        game.hurt(conn, damage, now, &[(conn, format!("{label} slams the ground!"))]);
+    }
 }
 
 /// Le gardien `label`, en `pos`, effraie les chasseurs sauvages proches. Un chasseur déjà effrayé est
@@ -1411,5 +1435,74 @@ mod tests {
         // Chaque tick espacé d'une minute passe par `Game::prowl`.
         g.tick(now + Duration::from_secs(60));
         assert!(g.animals().contains_key(&id));
+    }
+
+    /// Un colosse à l'est d'alice, au contact, et un joueur de plus par décalage de `others` depuis lui.
+    fn colossus_and(others: &[(i32, i32)]) -> (Game, EntityId, Receiver<ServerMsg>, Instant) {
+        let (mut g, id, rx, now) = setup(Species::Colossus, (1, 0));
+        let pos = g.animals()[&id].pos();
+        for (conn, (dx, dy)) in (2..).zip(others) {
+            let (tx, _) = tokio::sync::mpsc::channel(crate::game::SEND_QUEUE);
+            g.event(Event::Join { conn, name: format!("p{conn}"), tx }, now);
+            g.players.get_mut(&conn).unwrap().pos = Pos::new(pos.x + dx, pos.y + dy);
+        }
+        (g, id, rx, now)
+    }
+
+    #[test]
+    fn the_colossus_slam_hits_every_player_within_two_tiles() {
+        let (mut g, _, mut rx, now) = colossus_and(&[(2, 0), (3, 0), (0, 2), (0, -2)]);
+        g.players.get_mut(&4).unwrap().asleep = true;
+        g.players.get_mut(&5).unwrap().away = true;
+        step(&mut g, now);
+        let hp = |c: ConnId| g.players[&c].hp;
+        assert_eq!([hp(1), hp(2)], [MAX_HP - 4; 2]);
+        assert_eq!([hp(3), hp(4), hp(5)], [MAX_HP; 3], "trop loin, couché, absent");
+        assert!(logged(&mut rx, "The colossus slams the ground!"));
+    }
+
+    #[test]
+    fn a_player_passing_out_does_not_stop_the_slam() {
+        let (mut g, id, _rx, now) = colossus_and(&[(2, 0)]);
+        let pos = g.animals()[&id].pos();
+        for conn in [1, 2] {
+            let p = g.players.get_mut(&conn).unwrap();
+            // Réveil dans la zone : pas de second coup.
+            (p.hp, p.home) = (1, Some(pos.step(Dir::North)));
+        }
+        step(&mut g, now);
+        assert_eq!([g.players[&1].hp, g.players[&2].hp], [MAX_HP; 2], "évanouis tous les deux, une fois");
+    }
+
+    #[test]
+    fn a_colossus_without_prey_mends_up_to_its_full_hp() {
+        for (species, start, mends) in [(Species::Colossus, 50, true), (Species::Guardian, 5, false)] {
+            let (mut g, id, _rx, now) = setup(species, (15, 0));
+            g.animal_mut(id).hp = start;
+            step(&mut g, now);
+            assert_eq!(g.animals()[&id].hp, start + u8::from(mends));
+            run(&mut g, now, 30);
+            assert_eq!(g.animals()[&id].hp, if mends { species.def().ai.hp } else { start });
+        }
+    }
+
+    #[test]
+    fn a_colossus_with_a_prey_does_not_mend() {
+        let (mut g, id, _rx, now) = setup(Species::Colossus, (8, 0));
+        g.animal_mut(id).hp = 50;
+        step(&mut g, now);
+        assert_eq!(g.animals()[&id].hp, 50);
+    }
+
+    #[test]
+    fn the_guardian_still_strikes_one_player() {
+        let (mut g, id, mut rx, now) = setup(Species::Guardian, (1, 0));
+        let pos = g.animals()[&id].pos();
+        let (tx, _bob) = tokio::sync::mpsc::channel(crate::game::SEND_QUEUE);
+        g.event(Event::Join { conn: 2, name: "bob".into(), tx }, now);
+        g.players.get_mut(&2).unwrap().pos = Pos::new(pos.x + 2, pos.y);
+        step(&mut g, now);
+        assert_eq!([g.players[&1].hp, g.players[&2].hp], [MAX_HP - 3, MAX_HP]);
+        assert!(logged(&mut rx, "The guardian strikes you!"));
     }
 }

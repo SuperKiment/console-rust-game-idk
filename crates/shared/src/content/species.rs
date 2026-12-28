@@ -31,6 +31,9 @@ pub struct Ai {
     /// Points de vie d'un adversaire destructible (0 = animal, on ne le détruit pas). Un adversaire chasse de
     /// jour comme de nuit, dans la lumière et malgré une lanterne ; un chien ne l'effraie pas.
     pub hp: u8,
+    /// Rayon de sa frappe, qui touche alors tous les joueurs proches (0 = sa seule proie). Un adversaire qui
+    /// frappe en zone regagne des PV quand il n'a pas de proie.
+    pub slam: i32,
     /// Peut porter un cavalier.
     pub rideable: bool,
 }
@@ -49,6 +52,7 @@ const AI: Ai = Ai {
     hunt_radius: 0,
     guards: false,
     hp: 0,
+    slam: 0,
     rideable: false,
 };
 
@@ -223,7 +227,7 @@ content_table! {
         },
         Colossus => SpeciesDef {
             name: "colossus", glyph: glyph('K', 'Φ', "👹"), fg: Rgb(115, 115, 125),
-            ai: Ai { step_ms: 700, idle: 1.0, sound_chance: 0.0, bite: 4, hunt_radius: 10, hp: 60, ..AI },
+            ai: Ai { step_ms: 700, idle: 1.0, sound_chance: 0.0, bite: 4, hunt_radius: 10, hp: 60, slam: 2, ..AI },
             sounds: &[],
             pet: &["The colossus does not notice you."],
             food: None,

@@ -11,10 +11,10 @@
 | 166-182 | — Sessions et déconnexions |
 | 183-219 | Monde par chunks |
 | 220-226 | — Streaming de chunks |
-| 227-250 | IA des animaux (paramétrique) |
-| 251-258 | — Nourrir et reproduction |
-| 259-291 | Sauvegarde |
-| 292-296 | Docs liées |
+| 227-251 | IA des animaux (paramétrique) |
+| 252-259 | — Nourrir et reproduction |
+| 260-292 | Sauvegarde |
+| 293-297 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -243,6 +243,7 @@ flowchart TD
 | `hunt_radius`, `bite` | chasse : la nuit (à toute heure avec `hp > 0`, voir la ligne `hp`), un animal sans maître, ni effrayé ni éclairé vise le joueur le plus proche à `hunt_radius` ou moins, ni couché, ni absent, sans objet à `ItemDef.light` > 0 dans son sac (`Lantern`) et dans le noir (`prey`, `Game::is_lit`). Il avance vers lui par un plus court chemin (`path_dir` : parcours en largeur sur les cases `free`, non éclairées et à `hunt_radius` ou moins de l'animal ; sans chemin, il ne bouge pas), sans jamais entrer sur une tuile éclairée ; au contact (tuile voisine en ligne droite ou même tuile) si le sac de la proie contient `food`, il en retire 1 (`remove_items`, `send_inventory`, journal Info « The wolf snatches a fish from your bag and runs off. ») sans morsure et détale (`scared_until = now + SNATCH_CALM` = 30 s) ; sinon il appelle `Game::hurt` et attend `BITE_DELAY_MS` = 1500 ms. 0 = ne chasse pas. Un chasseur sauvage nourri (`eating` dans `act`) reste immobile : ni chasse, ni vol, ni fuite, même effrayé ; un vol d'aliment ne le nourrit pas. Loup : 16 et 2 ; gardien : 8 et 3 |
 | `guards` | garde : après son déplacement (ou sans bouger, donc aussi en `staying`), un animal dont le maître est en ligne effraie (`scared_until` = `now + SCARED_FOR`) les animaux sauvages à `hunt_radius` > 0, à `GUARD_RADIUS` = 5 tuiles ou moins et pas déjà effrayés (`guard`), sauf les adversaires (`hp > 0`) ; effet `Sound` et « The dog barks at the wolf. » à `HEAR_RADIUS`, une fois par effroi. Vrai pour le chien et le loup (un animal `guards` n'effraie que les animaux sans maître) |
 | `hp` | points de vie d'un adversaire destructible (0 = animal). Seul marqueur d'un adversaire, sans test sur l'espèce. Il chasse de jour comme de nuit, sans rester dans le noir (`prey`, `path_dir` et `try_step` ignorent lumière et lanterne ; joueur couché ou absent toujours ignoré), frappe (« The guardian strikes you! » au lieu de « bites you! »), n'est pas effrayé par `guard`, et les objets lancés le détruisent (voir « Lancer »). Gardien de pierre (`Species::Guardian`, `idle` 1,0 : immobile sans proie) : 16 ; colosse (`Species::Colossus`) : 60 |
+| `slam` | rayon de la frappe d'un adversaire (0 = sa seule proie). Au contact, `slam` relève les joueurs à ce rayon ou moins, ni couchés ni absents, puis appelle `Game::hurt` (`bite` PV, « The colossus slams the ground! ») sur chacun, effet `Dust` sur sa case, même délai `BITE_DELAY_MS`. Sans proie (`hunted` vide), il regagne 1 PV par action, au plus `hp`. Colosse : 2 |
 
 `ai::step` calcule la liste des joueurs une fois par tick, puis filtre les animaux : monture écartée (voir « Monture »), `next_step` échu d'abord, puis actif si le maître est en ligne (quelle que soit la distance, sinon la téléportation de `act` ne serait jamais atteinte) ou si un joueur est à moins de `ACTIVE_RADIUS`. Le déchargement de chunks est côté client uniquement : les animaux vivent dans `Game.animals`, rien à décharger côté serveur.
 
