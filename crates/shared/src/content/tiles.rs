@@ -99,5 +99,7 @@ content_table! {
         Hole => TileDef { name: "hole", glyph: glyph('O', '◌', "◌ "), fg: Rgb(95, 65, 40), walkable: false, ..GROUND },
         Cauldron => TileDef { name: "cauldron", glyph: glyph('Q', '⊍', "⊍ "), fg: Rgb(110, 130, 155), drops: Some(Item::Iron), cost: &[(Item::Iron, 3), (Item::Stone, 2)], ..OBSTACLE },
         Sapling => TileDef { name: "sapling", glyph: glyph('y', 'ϒ', "ϒ "), fg: Rgb(90, 190, 90), breaks_into: Some(Tile::Grass), drops: Some(Item::Sapling), cost: &[(Item::Sapling, 1)], regrow: Some((Tile::Tree, 600)), ..GROUND },
+        FishTrap => TileDef { name: "fish trap", glyph: glyph('x', '⊠', "⊠ "), fg: Rgb(180, 130, 75), bg: Some(Rgb(16, 40, 90)), walkable: false, breaks_into: Some(Tile::Water), drops: Some(Item::Wood), cost: &[(Item::Wood, 3), (Item::Fiber, 2)], regrow: Some((Tile::FishTrapFull, 300)), ..GROUND },
+        FishTrapFull => TileDef { name: "full fish trap", glyph: glyph('X', '⊠', "🐟"), fg: Rgb(205, 215, 230), bg: Some(Rgb(16, 40, 90)), walkable: false, breaks_into: Some(Tile::Water), drops: Some(Item::Fish), ..GROUND },
     }
 }
