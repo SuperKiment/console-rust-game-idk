@@ -2842,9 +2842,10 @@ pub(crate) mod tests {
         ] {
             g.players.get_mut(&1).unwrap().inventory = vec![(tool, 1)];
             let logs = break_east(&mut g, &mut rx, tile, now);
-            assert_eq!(g.players[&1].inventory, vec![(tool, 1), (item, 2)], "{tile:?}");
+            // Une trouvaille au hasard (`bonus`, `tool_bonus`) peut suivre.
+            assert_eq!(g.players[&1].inventory[..2], [(tool, 1), (item, 2)], "{tile:?}");
             let log = format!("You break the {} and get 2 {}.", tile.def().name, item.def().name);
-            assert_eq!(logs, [log]);
+            assert_eq!(logs[0], log);
         }
     }
 
@@ -3281,6 +3282,44 @@ pub(crate) mod tests {
         assert_eq!(g.world.tile(bush), Tile::BerryBush);
         assert!(g.regrow.is_empty());
         assert!(drain(&mut rx).contains(&ServerMsg::TileChanged { pos: bush, tile: Tile::BerryBush }));
+    }
+
+    /// Alice et une pousse d'arbre plantée à l'est.
+    fn planted_sapling(now: Instant) -> (Game, Receiver<ServerMsg>, Pos) {
+        let mut g = Game::new(World::new(5));
+        let rx = join_rx(&mut g, 1, "alice", now);
+        g.clear_animals();
+        let spot = grass_field(&mut g).step(Dir::East);
+        g.players.get_mut(&1).unwrap().inventory = vec![(Item::Sapling, 1)];
+        g.event(Event::Msg(1, ClientMsg::Build(Dir::East, Tile::Sapling)), now);
+        assert_eq!(g.world.tile(spot), Tile::Sapling);
+        assert!(g.players[&1].inventory.is_empty());
+        (g, rx, spot)
+    }
+
+    #[test]
+    fn a_planted_sapling_becomes_a_tree_in_ten_minutes() {
+        let now = Instant::now();
+        let (mut g, _rx, spot) = planted_sapling(now);
+        let due = now + Duration::from_secs(600);
+        g.grow_back(due - Duration::from_secs(1));
+        assert_eq!(g.world.tile(spot), Tile::Sapling);
+        // Personne ne se retrouve dans l'arbre.
+        g.players.get_mut(&1).unwrap().pos = spot;
+        g.grow_back(due);
+        assert_eq!(g.world.tile(spot), Tile::Sapling);
+        g.players.get_mut(&1).unwrap().pos = spot.step(Dir::West);
+        g.grow_back(due + REGROW_RETRY);
+        assert_eq!(g.world.tile(spot), Tile::Tree);
+    }
+
+    #[test]
+    fn a_broken_sapling_gives_itself_back() {
+        let now = Instant::now();
+        let (mut g, _rx, spot) = planted_sapling(now);
+        g.event(Event::Msg(1, ClientMsg::Break(Dir::East)), now);
+        assert_eq!(g.world.tile(spot), Tile::Grass);
+        assert_eq!(g.players[&1].inventory, [(Item::Sapling, 1)]);
     }
 
     #[test]
