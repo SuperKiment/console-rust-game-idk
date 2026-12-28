@@ -201,6 +201,12 @@ fn cost_text(cost: &[(Item, u16)]) -> String {
     list.join(" and ")
 }
 
+/// `name` précédé de son article : « an egg », « a stone ».
+pub(crate) fn with_article(name: &str) -> String {
+    let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    format!("{article} {name}")
+}
+
 /// What the network layer reports to the game.
 pub enum Event {
     Join {
@@ -850,20 +856,21 @@ impl Game {
     /// `item` atteint le joueur `target` : il blesse (`ItemDef::damage`), sinon il finit dans son sac.
     fn throw_hits_player(&mut self, conn: ConnId, target: ConnId, item: Item, now: Instant) {
         let (name, damage) = (item.def().name, item.def().damage);
+        let one = with_article(name);
         let thrower = self.players[&conn].name.clone();
         let other = self.players[&target].name.clone();
         if damage > 0 {
             let logs = [
-                (conn, format!("You hit {other} with a {name}.")),
-                (target, format!("{thrower} hits you with a {name}.")),
+                (conn, format!("You hit {other} with {one}.")),
+                (target, format!("{thrower} hits you with {one}.")),
             ];
             if !self.hurt(target, damage, now, &logs) {
                 self.tell(conn, LogKind::Info, format!("Your {name} misses {other}."));
             }
         } else if self.players.get_mut(&target).is_some_and(|p| add_item(&mut p.inventory, item)) {
             self.send_inventory(target);
-            self.tell(conn, LogKind::Info, format!("You toss a {name} to {other}."));
-            self.tell(target, LogKind::Info, format!("{thrower} tosses you a {name}."));
+            self.tell(conn, LogKind::Info, format!("You toss {one} to {other}."));
+            self.tell(target, LogKind::Info, format!("{thrower} tosses you {one}."));
         } else {
             self.tell(conn, LogKind::Info, format!("{other}'s bag is full."));
         }
@@ -4501,6 +4508,22 @@ pub(crate) mod tests {
         let msgs = drain(&mut bob);
         assert!(msgs.contains(&ServerMsg::Inventory(vec![(Item::Berry, 1)])));
         assert_eq!(log_texts(&msgs), ["alice tosses you a berry."]);
+    }
+
+    #[test]
+    fn throw_messages_use_the_right_article() {
+        for (item, sent, received) in [
+            (Item::Egg, "You toss an egg to bob.", "alice tosses you an egg."),
+            (Item::Stone, "You hit bob with a stone.", "alice hits you with a stone."),
+        ] {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            let (_, mut alice, mut bob) = throw_setup(&mut g, 3, vec![(item, 1)], now);
+            g.players.get_mut(&1).unwrap().throw_item = item;
+            throw_east(&mut g, now);
+            assert_eq!(log_texts(&drain(&mut alice)), [sent]);
+            assert_eq!(log_texts(&drain(&mut bob)), [received]);
+        }
     }
 
     #[test]
