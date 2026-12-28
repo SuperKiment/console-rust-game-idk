@@ -45,6 +45,8 @@ content_table! {
         Saddle => ItemDef { name: "saddle", glyph: glyph('n', '∏', "∏ "), fg: Rgb(170, 100, 50), damage: 0, heal: 0, armor: 0, light: 0 },
         Shovel => ItemDef { name: "shovel", glyph: glyph('T', '⊥', "⊥ "), fg: Rgb(165, 170, 180), damage: 0, heal: 0, armor: 0, light: 0 },
         Map => ItemDef { name: "map", glyph: glyph('M', '⌑', "📜"), fg: Rgb(225, 205, 150), damage: 0, heal: 0, armor: 0, light: 0 },
+        Bow => ItemDef { name: "bow", glyph: glyph('}', '⊃', "🏹"), fg: Rgb(165, 115, 65), damage: 0, heal: 0, armor: 0, light: 0 },
+        Arrow => ItemDef { name: "arrow", glyph: glyph('/', '↗', "↗ "), fg: Rgb(205, 190, 160), damage: 3, heal: 0, armor: 0, light: 0 },
     }
 }
 
@@ -121,9 +123,10 @@ mod tests {
     }
 
     #[test]
-    fn only_stone_and_wood_hurt_when_thrown() {
+    fn only_arrow_stone_and_wood_hurt_when_thrown() {
         for item in Item::ALL {
             let damage = match item {
+                Item::Arrow => 3,
                 Item::Stone => 2,
                 Item::Wood => 1,
                 _ => 0,
