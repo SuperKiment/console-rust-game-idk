@@ -106,7 +106,7 @@ Le canard nage : il entre sur l'eau peu profonde (jamais sur l'eau profonde).
 
 ## Cheval
 
-`r` (ou `/ride`), face à ton cheval ou sur sa case, avec une selle (`saddle`, voir « Établi ») dans le sac, te met en selle (« You ride the horse. », ou son nom) ; `r` de nouveau te fait descendre, et le cheval te suit. À cheval, tu vas environ deux fois plus vite. Tu ne passes pas sur l'eau, même avec une barque, ni sur la case d'un autre animal ; un cactus pique toujours. Ta monture n'erre pas, ne fuit pas, ne broute pas et ne se reproduit pas. Un téléport (`/home`, `/spawn`, `/back`, `/tp`, évanouissement) te fait descendre : le cheval reste où il est, puis te suit (au-delà de 40 cases, il te rejoint). Si tu te déconnectes à cheval, il attend là (« stays » dans `/pets`) jusqu'à ce que tu le caresses. On ne monte que son propre cheval, à un seul.
+`r` (ou `/ride`), face à ton cheval ou sur sa case, avec une selle (`saddle`, voir « Établi ») dans le sac, te met en selle (« You ride the horse. », ou son nom) ; `r` de nouveau te fait descendre, et le cheval te suit. À cheval, tu vas environ deux fois plus vite. Tu ne passes pas sur l'eau, même avec une barque, ni sur la case d'un autre animal ; un cactus pique toujours. Ta monture n'erre pas, ne fuit pas, ne broute pas et ne se reproduit pas. Un téléport (`/home`, `/spawn`, `/back`, `/tp`, évanouissement) te fait descendre : le cheval reste où il est, puis te suit (au-delà de 40 cases, il te rejoint). Si tu te déconnectes à cheval, il attend là (« stays » dans `/pets`) jusqu'à ce que tu le caresses ou le remontes. On ne monte que son propre cheval, à un seul.
 
 ## Agriculture
 
@@ -156,7 +156,7 @@ La nuit, des loups apparaissent en forêt, en taïga et en toundra : toutes les 
 
 Pour apprivoiser un loup : lance-lui un poisson (`/throw fish`, puis `f`), puis caresse-le (`e`) pendant qu'il mange, dans les 60 s (« The wolf will follow you now. »). Tant qu'il mange, il reste immobile : il ne chasse pas, ne vole pas et ne fuit pas, même touché par une pierre. Un poisson volé dans ton sac ne le nourrit pas, et sans repas la caresse ne l'apprivoise pas. Apprivoisé, il te suit comme un chien et reste au matin ; relâché (`/release`) de jour, il disparaît. Les loups ne se reproduisent pas.
 
-La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand au moins un joueur est couché et que tous les autres en ligne sont couchés ou absents (`/afk` compte comme couché, y compris au moment où on passe `/afk`), l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer, lancer un objet, être téléporté, recevoir un coup, la casse du lit voisin ou le lever du jour relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
+La nuit, `e` face à un lit couche le joueur (« alice goes to bed (1/2 asleep). ») ; quand au moins un joueur est couché et que tous les autres en ligne sont couchés ou absents (`/afk` compte comme couché, y compris au moment où on passe `/afk`), l'heure passe à 07:00 (« Everyone sleeps. Morning comes. »). Se déplacer, monter à cheval, lancer un objet, être téléporté, recevoir un coup, la casse du lit voisin ou le lever du jour relève le joueur ; la déconnexion du dernier éveillé réveille tout le monde au matin.
 
 ## Commandes de chat
 
