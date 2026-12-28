@@ -124,7 +124,17 @@ L'établi (`b`, 4 bois + 2 pierres) sert à fabriquer des outils, un bouclier, u
 
 ## Potions
 
-Le chaudron (`b`, 3 fers + 2 pierres ; cassé, il rend 1 fer) sert à préparer des potions. `e` face à lui affiche seulement la liste des recettes. `/brew <potion> [n]` prépare : une potion de vitesse (`speed-potion`) pour 3 baies et 1 miel, une potion de force (`strength-potion`) pour 3 champignons et 1 miel, une potion de discrétion (`stealth-potion`) pour 4 fleurs et 2 champignons. On ne peut pas encore les boire.
+Le chaudron (`b`, 3 fers + 2 pierres ; cassé, il rend 1 fer) sert à préparer des potions. `e` face à lui affiche seulement la liste des recettes. `/brew <potion> [n]` prépare : une potion de vitesse (`speed-potion`) pour 3 baies et 1 miel, une potion de force (`strength-potion`) pour 3 champignons et 1 miel, une potion de discrétion (`stealth-potion`) pour 4 fleurs et 2 champignons.
+
+`/drink <potion>` en boit une ; l'effet dure 60 s (boire la même remet 60 s, sans cumul ; des effets différents s'ajoutent) :
+
+| Potion | Effet |
+|---|---|
+| `speed-potion` | à pied, tu avances aussi vite qu'à cheval (sans effet à cheval) |
+| `strength-potion` | tes lancers qui blessent retirent 1 PV de plus, aux joueurs comme aux adversaires |
+| `stealth-potion` | loups, gardiens et colosses ne te poursuivent plus ; lancer un objet y met fin aussitôt, et la frappe en zone d'un colosse te touche quand même |
+
+La fin d'un effet s'affiche dans le journal. Un évanouissement ne les retire pas, une déconnexion si.
 
 ## Ruines
 
@@ -202,6 +212,7 @@ Un message qui commence par `/` est une commande (réponse visible par toi seul,
 | `/craft <objet> [n]` | fabrique `n` (défaut 1) fois cet objet à l'établi regardé (voir « Établi ») |
 | `/brew <potion> [n]` | prépare `n` (défaut 1) fois cette potion au chaudron regardé (voir « Potions ») |
 | `/trade <objet> [n]` | échange `n` (défaut 1) fois contre cet objet à l'étal regardé (voir « Comptoirs ») |
+| `/drink <potion>` | boit 1 potion de ton sac, effet de 60 s (voir « Potions ») |
 | `/eat [objet]` | mange 1 aliment de ton sac pour regagner des PV (voir « Points de vie ») ; sans objet : le plus nourrissant ; refusé si tes PV sont pleins |
 | `/give <objet> [n]` | donne `n` objets (défaut 1) de ton sac au joueur regardé ou sur ta tuile (`/give wood 3`) ; refusé s'il t'en manque ou si sa pile dépasserait 999 |
 | `/put <objet> [n]` | range `n` objets (défaut 1) de ton sac dans le coffre que tu regardes ; refusé s'il t'en manque ou si sa pile dépasserait 999 |

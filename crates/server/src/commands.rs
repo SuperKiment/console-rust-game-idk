@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/brew`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/brew`, `/trade`, `/eat`, `/drink`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
@@ -9,8 +9,8 @@ use idk_shared::geo::Pos;
 use idk_shared::protocol::{EntityId, LogKind, MAX_HP, ServerMsg};
 
 use crate::game::{
-    CAMPFIRE, CAULDRON, ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, STALL, Station, WORKBENCH, clean_chat,
-    remove_items, unix_now,
+    CAMPFIRE, CAULDRON, ConnId, DRINKS, Game, Inventory, MAX_MAIL, MAX_STACK, STALL, Station, WORKBENCH,
+    clean_chat, remove_items, unix_now,
 };
 
 pub struct Command {
@@ -83,6 +83,12 @@ pub const COMMANDS: &[Command] = &[
         run: trade,
     },
     Command { name: "eat", usage: "eat [item]", help: "eat to recover health", run: eat },
+    Command {
+        name: "drink",
+        usage: "drink <potion>",
+        help: "drink a potion, its effect lasts 60 s",
+        run: drink,
+    },
     Command {
         name: "give",
         usage: "give <item> [n]",
@@ -777,6 +783,24 @@ fn eat(game: &mut Game, conn: ConnId, args: &str) {
     game.send_inventory(conn);
     game.send_health(conn);
     game.tell(conn, LogKind::Info, format!("You eat the {item_name} (+{gain} health)."));
+}
+
+/// `/drink <potion>` : boit 1 potion du sac, son effet dure `BUFF_FOR`.
+fn drink(game: &mut Game, conn: ConnId, args: &str) {
+    let mut words = args.split_whitespace();
+    let (Some(word), None) = (words.next(), words.next()) else { return usage(game, conn, "drink") };
+    let Some(item) = parse_item(game, conn, word) else { return };
+    let item_name = item.def().name;
+    let Some(&(_, buff)) = DRINKS.iter().find(|(potion, _)| *potion == item) else {
+        return game.tell(conn, LogKind::Info, format!("You can't drink {item_name}."));
+    };
+    let Some(p) = game.players.get_mut(&conn) else { return };
+    if !remove_items(&mut p.inventory, &[(item, 1)]) {
+        return game.tell(conn, LogKind::Info, format!("You don't have 1 {item_name}."));
+    }
+    p.add_buff(buff, Instant::now());
+    game.send_inventory(conn);
+    game.tell(conn, LogKind::Info, buff.start_text());
 }
 
 /// Nombre de `item` dans `inv`.
@@ -1862,6 +1886,32 @@ mod tests {
         }
         let left = [(Item::SpeedPotion, 2), (Item::StrengthPotion, 1), (Item::StealthPotion, 1)];
         assert_eq!(g.players[&1].inventory, left);
+    }
+
+    #[test]
+    fn drink_consumes_one_potion_and_gives_its_buff() {
+        let (mut g, mut rxs) = setup();
+        let potions = [Item::SpeedPotion, Item::StrengthPotion, Item::StealthPotion];
+        g.players.get_mut(&1).unwrap().inventory = potions.map(|p| (p, 1)).to_vec();
+        for (line, expected) in [
+            ("drink", "Usage: /drink <potion>"),
+            ("drink speed-potion 2", "Usage: /drink <potion>"),
+            ("drink zzz", "Unknown item zzz."),
+            ("drink wood", "You can't drink wood."),
+            ("drink SPEED-potion", "You feel swift."),
+            ("drink strength-potion", "You feel strong."),
+            ("drink stealth-potion", "You fade from sight."),
+            ("drink speed-potion", "You don't have 1 speed-potion."),
+        ] {
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+        }
+        let p = &g.players[&1];
+        assert!(p.inventory.is_empty());
+        assert!(
+            DRINKS.iter().all(|(_, buff)| p.has_buff(*buff, Instant::now())),
+            "effets différents ensemble"
+        );
     }
 
     #[test]
