@@ -4,17 +4,17 @@
 | 22-36 | Modules |
 | 37-59 | Boucle de jeu |
 | 60-79 | — Tick (20 Hz) |
-| 80-101 | — Actions des joueurs |
-| 102-138 | — Commandes de chat |
-| 139-156 | — Console de l'hôte (stdin) |
-| 157-166 | — Animaux et index de tuiles |
-| 167-183 | — Sessions et déconnexions |
-| 184-220 | Monde par chunks |
-| 221-227 | — Streaming de chunks |
-| 228-252 | IA des animaux (paramétrique) |
-| 253-260 | — Nourrir et reproduction |
-| 261-293 | Sauvegarde |
-| 294-298 | Docs liées |
+| 80-103 | — Actions des joueurs |
+| 104-141 | — Commandes de chat |
+| 142-159 | — Console de l'hôte (stdin) |
+| 160-169 | — Animaux et index de tuiles |
+| 170-186 | — Sessions et déconnexions |
+| 187-223 | Monde par chunks |
+| 224-230 | — Streaming de chunks |
+| 231-255 | IA des animaux (paramétrique) |
+| 256-263 | — Nourrir et reproduction |
+| 264-296 | Sauvegarde |
+| 297-301 | Docs liées |
 # Serveur : architecture
 
 > Vérifié le 2026-11-28 depuis `crates/server/src/` (`lib.rs`, `main.rs`, `net.rs`, `game.rs`, `ai.rs`, `save.rs`, `rng.rs`, `world/`). Fiche : [vue-ensemble.md](vue-ensemble.md).
@@ -27,7 +27,7 @@
 | `src/lib.rs` | `run()` : boucle principale, chargement, autosauvegarde, `/save` de la console, tâche de lecture de stdin (`read_console`) |
 | `src/net.rs` | `accept_loop`, une tâche par connexion, pont vers `Game` par canaux |
 | `src/game.rs` | `Game` : joueurs, animaux, actions, tick, envoi des messages |
-| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/brew`, `/trade`, `/eat`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
+| `src/commands.rs` | commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/brew`, `/trade`, `/eat`, `/drink`, `/give`, `/put`, `/take`), table `COMMANDS` ; `console` : commandes de l'hôte |
 | `src/ai.rs` | comportement des animaux, caresses et apprivoisement |
 | `src/world/mod.rs` | `World` : chunks en mémoire, apparitions, persistance |
 | `src/world/generator.rs`, `noise.rs` | génération procédurale (bruit de valeur fractal) |
@@ -95,6 +95,8 @@ Avant `Interact`, `Build`, `Break` ou `Throw`, un `pending_move` éventuel est a
 
 **Inventaire** : `Player.inventory` est un `Inventory` (`Vec<(Item, u16)>`, une pile par objet, ordre d'obtention). Il suit le joueur dans `offline` (`leave` le sauve, `join` le restaure) et dans le remplacement de session ; `Player.home` (`Option<Pos>`, `/sethome`) suit exactement le même chemin. Envoyé au client par `send_inventory` (`ServerMsg::Inventory`) au `Welcome` et à chaque changement.
 
+**Effets de potion** : `Player.buffs` (`Vec<(Buff, Instant)>`, effet et fin, un par `Buff`, non sauvegardé, vide à la connexion et au remplacement de session, gardé à l'évanouissement). `add_buff` pose `now + BUFF_FOR` (60 s) en remplaçant l'effet déjà actif, `has_buff` le teste, `tick` retire les échus et l'annonce une fois. `Speed` : `try_move` à pied prend `RIDE_COOLDOWN`. `Strength` : `throw` ajoute 1 aux dégâts d'un objet qui blesse déjà. `Stealth` : `ai::prey` ignore le joueur ; un lancer effectif (objet consommé) le retire, « You are visible again. » ; `ai::slam` touche quand même.
+
 **Points de vie** : `Player.hp` (`MAX_HP` = 10 à la connexion, non sauvegardé, repris au remplacement de session ; un départ puis un retour les remet au maximum), envoyé par `send_health` (`ServerMsg::Health`) au join et à chaque changement. Toute source de dégâts passe par `Game::hurt(conn, damage, now, logs) -> bool` : `false` sans effet si le joueur est inconnu ou si le dernier coup (`last_hurt`) date de moins de `HURT_COOLDOWN` (1 s) ; sinon `hp` diminue de `damage` moins le plus grand `ItemDef.armor` du sac (pas de cumul, au moins 1 PV perdu ; `Shield` = 1, `Stoneplate` = 2), saturé à 0, `next_heal = now + heal_every(sac)` (voir « Régénération »), `asleep = false`, effet `Dust` sur sa tuile, `send_health`, envoi de `logs` (messages du coup pour chaque joueur concerné, donc toujours avant l'annonce d'un évanouissement), `true`. À 0 PV, évanouissement (`pass_out`) : `teleport_player` (donc `/back` alimenté) vers `nearest_walkable(home, sinon spawn_point())` (une tuile voisine libre si un autre joueur ou un animal y est), `hp = MAX_HP`, `send_health`, log `System` à tous « alice passes out and wakes up at home. » (« at the spawn point. » sans home) ; sac intact. Sources : `try_move` contre un `Tile::Cactus` retire 1 PV, avec « Ouch! The cactus stings. » si le coup porte (`x` sur un cactus ne blesse pas) ; un objet lancé retire `ItemDef.damage` PV (voir « Lancer ») ; une morsure (`ai::act`) retire `Ai.bite` PV (loup : 2), avec « The wolf bites you! » (voir « IA des animaux »).
 
 Les animaux ne bloquent jamais un joueur, sauf un adversaire (`Ai.hp` > 0) : `try_move` vers sa case tourne seulement le joueur, comme face à un mur, pour pouvoir le viser au contact ; un joueur déjà sur cette case peut en sortir. À l'inverse, un joueur bloque les animaux.
@@ -129,6 +131,7 @@ Un message de chat nettoyé qui commence par `/` est une commande, jamais diffus
 | `/craft <item> [n]` | même fonction que `/cook` (`make_at`), station `WORKBENCH` : « Face a workbench to craft. », « You can't craft bread. », « You need 2 wood and 3 stone. », « You craft 1 axe. » |
 | `/brew <potion> [n]` | même fonction que `/cook` (`make_at`), station `CAULDRON` (table `BREWS`) : « Face a cauldron to brew. », « You can't brew bread. », « You need 3 berry and 1 honey. », « You brew 1 speed-potion. » |
 | `/trade <item> [n]` | même fonction que `/cook` (`make_at`), station `STALL` (table `TRADES`) : « Face a stall to trade. », « You can't trade wood. », « You need 3 bread. », « You trade for 1 iron. » |
+| `/drink <potion>` | pas un mot : « Usage: … » ; objet hors de `DRINKS` : « You can't drink wood. » ; absent du sac : « You don't have 1 speed-potion. » ; sinon 1 consommée, `Player::add_buff` et « You feel swift. », « You feel strong. » ou « You fade from sight. » (voir « Effets de potion ») |
 | `/eat [objet]` | plus d'un mot : « Usage: /eat [item] » ; avec objet : `parse_item`, puis `ItemDef.heal == 0` : « You can't eat X. » ; sans objet : l'aliment du sac au plus grand `heal`, aucun : « You have nothing to eat. » ; `hp >= MAX_HP` : « You are not hungry. » ; sac sans l'objet : « You don't have 1 X. » ; sinon `remove_items`, `hp` augmente de `heal` (plafonné à `MAX_HP`), `send_inventory`, `send_health`, « You eat the X (+N health). » (N = gain réel) |
 | `/give <objet> [n]` | objet = `Item::ALL` par `def().name` (casse ASCII ignorée), `n` : `u16 >= 1`, défaut 1 ; sinon « Usage: /give <item> [n] » ; objet inconnu : « Unknown item X. » ; receveur = autre joueur sur `pos.step(facing)`, sinon autre joueur sur la tuile du donneur (les joueurs se traversent), jamais le donneur ; aucun : « Face a player. » ; moins de n dans le sac du donneur : « You don't have N X. » ; pile du receveur + n > `MAX_STACK` : « <nom>'s bag is full. » (rien n'est retiré avant ces deux tests) ; puis `send_inventory` aux deux et un message à chacun |
 | `/put <objet> [n]` | même parsing que `/give` (`parse_item_count`, partagé avec `take`) ; tuile visée pas un `Chest` : « Face a chest. » ; moins de n dans le sac : « You don't have N X. » ; pile du coffre + n > `MAX_STACK` : « The chest is full of X. » (rien n'est retiré) ; sinon `remove_items` sur le sac, `World::chest_mut`, `send_inventory`, « You put N X in the chest. » |
@@ -241,7 +244,7 @@ flowchart TD
 | `sound_chance` | probabilité par pas d'émettre un son |
 | `swims` | peut entrer sur l'eau peu profonde (`Tile::Water`, jamais `DeepWater`) : `try_step` accepte la tuile si `free` ou si (`swims`, eau, sans animal ni joueur). `free` (apparitions, `/tp`, `/home`, `/spawn`, `/back`, chemin du loup) et `teleport_near` restent inchangés |
 | `grazes` | broute : à la fin de `act`, après le déplacement (ou sans bouger), un animal sans maître (`tamed_by` vide) sur `Tile::Wheat`, sans `Tile::Scarecrow` à `SCARECROW_RADIUS` = 5 tuiles ou moins (`Game::any_tile_within`), la remplace par `Tile::Sprout` (`set_tile`), planifie la repousse (`schedule_regrow`) et logue « The cow eats the wheat. » à `HEAR_RADIUS`. Vrai pour vache, mouton, chèvre, lapin, poule, cheval. Un animal gelé (hors `ACTIVE_RADIUS`) ne broute pas |
-| `hunt_radius`, `bite` | chasse : la nuit (à toute heure avec `hp > 0`, voir la ligne `hp`), un animal sans maître, ni effrayé ni éclairé vise le joueur le plus proche à `hunt_radius` ou moins, ni couché, ni absent, sans objet à `ItemDef.light` > 0 dans son sac (`Lantern`) et dans le noir (`prey`, `Game::is_lit`). Il avance vers lui par un plus court chemin (`path_dir` : parcours en largeur sur les cases `free`, non éclairées et à `hunt_radius` ou moins de l'animal ; sans chemin, il ne bouge pas), sans jamais entrer sur une tuile éclairée ; au contact (tuile voisine en ligne droite ou même tuile) si le sac de la proie contient `food`, il en retire 1 (`remove_items`, `send_inventory`, journal Info « The wolf snatches a fish from your bag and runs off. ») sans morsure et détale (`scared_until = now + SNATCH_CALM` = 30 s) ; sinon il appelle `Game::hurt` et attend `BITE_DELAY_MS` = 1500 ms. 0 = ne chasse pas. Un chasseur sauvage nourri (`eating` dans `act`) reste immobile : ni chasse, ni vol, ni fuite, même effrayé ; un vol d'aliment ne le nourrit pas. Loup : 16 et 2 ; gardien : 8 et 3 |
+| `hunt_radius`, `bite` | chasse : la nuit (à toute heure avec `hp > 0`, voir la ligne `hp`), un animal sans maître, ni effrayé ni éclairé vise le joueur le plus proche à `hunt_radius` ou moins, ni couché, ni absent, ni discret (`Buff::Stealth`), sans objet à `ItemDef.light` > 0 dans son sac (`Lantern`) et dans le noir (`prey`, `Game::is_lit`). Il avance vers lui par un plus court chemin (`path_dir` : parcours en largeur sur les cases `free`, non éclairées et à `hunt_radius` ou moins de l'animal ; sans chemin, il ne bouge pas), sans jamais entrer sur une tuile éclairée ; au contact (tuile voisine en ligne droite ou même tuile) si le sac de la proie contient `food`, il en retire 1 (`remove_items`, `send_inventory`, journal Info « The wolf snatches a fish from your bag and runs off. ») sans morsure et détale (`scared_until = now + SNATCH_CALM` = 30 s) ; sinon il appelle `Game::hurt` et attend `BITE_DELAY_MS` = 1500 ms. 0 = ne chasse pas. Un chasseur sauvage nourri (`eating` dans `act`) reste immobile : ni chasse, ni vol, ni fuite, même effrayé ; un vol d'aliment ne le nourrit pas. Loup : 16 et 2 ; gardien : 8 et 3 |
 | `guards` | garde : après son déplacement (ou sans bouger, donc aussi en `staying`), un animal dont le maître est en ligne effraie (`scared_until` = `now + SCARED_FOR`) les animaux sauvages à `hunt_radius` > 0, à `GUARD_RADIUS` = 5 tuiles ou moins et pas déjà effrayés (`guard`), sauf les adversaires (`hp > 0`) ; effet `Sound` et « The dog barks at the wolf. » à `HEAR_RADIUS`, une fois par effroi. Vrai pour le chien et le loup (un animal `guards` n'effraie que les animaux sans maître) |
 | `hp` | points de vie d'un adversaire destructible (0 = animal). Seul marqueur d'un adversaire, sans test sur l'espèce. Il chasse de jour comme de nuit, sans rester dans le noir (`prey`, `path_dir` et `try_step` ignorent lumière et lanterne ; joueur couché ou absent toujours ignoré), frappe (« The guardian strikes you! » au lieu de « bites you! »), n'est pas effrayé par `guard`, et les objets lancés le détruisent (voir « Lancer »). Gardien de pierre (`Species::Guardian`, `idle` 1,0 : immobile sans proie) : 16 ; colosse (`Species::Colossus`) : 60 |
 | `slam` | rayon de la frappe d'un adversaire (0 = sa seule proie). Au contact, `slam` relève les joueurs à ce rayon ou moins, ni couchés ni absents, puis appelle `Game::hurt` (`bite` PV, « The colossus slams the ground! ») sur chacun, effet `Dust` sur sa case, même délai `BITE_DELAY_MS`. Sans proie (`hunted` vide), il regagne 1 PV par action, au plus `hp`. Colosse : 2 |

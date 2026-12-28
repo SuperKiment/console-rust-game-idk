@@ -7,7 +7,7 @@ use idk_shared::content::{Effect, Tile};
 use idk_shared::geo::{Dir, Pos};
 use idk_shared::protocol::{EntityId, LogKind};
 
-use crate::game::{Animal, ConnId, Game, VIEW_TILES, remove_items, with_article};
+use crate::game::{Animal, Buff, ConnId, Game, VIEW_TILES, remove_items, with_article};
 
 /// Animals farther than this from every player are frozen (except tamed ones whose owner is online). Equal to the streaming radius (96 tiles),
 /// already about 2 times the width and 6 times the height a 120x40 terminal shows (±43 to ±58 tiles
@@ -144,7 +144,7 @@ fn act(game: &mut Game, id: EntityId, players: &[(String, Pos)], now: Instant, n
     // Un adversaire (`Ai::hp`) chasse à toute heure, sans rester dans le noir.
     let hunts = (night || ai.hp > 0) && a.tamed_by.is_none() && !scared && ai.hunt_radius > 0;
     let keeps_dark = ai.hp == 0;
-    let hunted = if hunts { prey(game, pos, ai.hunt_radius, keeps_dark) } else { None };
+    let hunted = if hunts { prey(game, pos, ai.hunt_radius, keeps_dark, now) } else { None };
 
     let intent = match (owner, nearest) {
         // Reste demandé par le maître : aucun mouvement, ni errance ni téléportation.
@@ -288,14 +288,16 @@ fn guard(game: &mut Game, pos: Pos, label: &str, now: Instant) {
     game.log_near(pos, HEAR_RADIUS, LogKind::Animal, format!("{label} barks at the {name}."));
 }
 
-/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché ni absent. Avec
+/// Proie d'un chasseur en `pos` : le joueur le plus proche à `radius` ou moins, ni couché, ni absent, ni
+/// discret (`Buff::Stealth`). Avec
 /// `keeps_dark`, il faut aussi qu'il soit sans lumière dans son sac (`ItemDef::light`) et dans le noir, et
 /// `None` si le chasseur est lui-même éclairé.
-fn prey(game: &mut Game, pos: Pos, radius: i32, keeps_dark: bool) -> Option<(ConnId, Pos)> {
+fn prey(game: &mut Game, pos: Pos, radius: i32, keeps_dark: bool, now: Instant) -> Option<(ConnId, Pos)> {
     let mut near: Vec<(ConnId, Pos)> = game
         .players
         .iter()
         .filter(|(_, p)| p.pos.dist(pos) <= radius && !p.asleep && !p.away)
+        .filter(|(_, p)| !p.has_buff(Buff::Stealth, now))
         .filter(|(_, p)| !keeps_dark || !p.inventory.iter().any(|(i, _)| i.def().light > 0))
         .map(|(c, p)| (*c, p.pos))
         .collect();
@@ -1504,5 +1506,28 @@ mod tests {
         step(&mut g, now);
         assert_eq!([g.players[&1].hp, g.players[&2].hp], [MAX_HP - 3, MAX_HP]);
         assert!(logged(&mut rx, "The guardian strikes you!"));
+    }
+
+    #[test]
+    fn a_stealthy_player_is_no_prey_until_a_throw() {
+        let (mut g, id, _rx, now) = setup(Species::Guardian, (3, 0));
+        let pos = g.animals()[&id].pos();
+        let p = g.players.get_mut(&1).unwrap();
+        p.add_buff(Buff::Stealth, now);
+        p.inventory = vec![(Item::Stone, 1)];
+        run(&mut g, now, 10);
+        assert_eq!((g.animals()[&id].pos(), g.players[&1].hp), (pos, MAX_HP));
+        let after = now + Duration::from_secs(10);
+        g.event(Event::Msg(1, ClientMsg::Throw(Dir::West)), after);
+        run(&mut g, after, 5);
+        assert!(g.players[&1].hp < MAX_HP);
+    }
+
+    #[test]
+    fn a_slam_still_hits_a_stealthy_player() {
+        let (mut g, _, _rx, now) = colossus_and(&[(2, 0)]);
+        g.players.get_mut(&2).unwrap().add_buff(Buff::Stealth, now);
+        step(&mut g, now);
+        assert_eq!(g.players[&2].hp, MAX_HP - 4);
     }
 }

@@ -22,7 +22,7 @@ pub type ConnId = u64;
 
 pub const TICK: Duration = Duration::from_millis(50);
 const MOVE_COOLDOWN: Duration = Duration::from_millis(90);
-/// Le même à cheval : avec le `TICK` de 50 ms, un pas par tick contre un sur deux à pied.
+/// Le même à cheval, ou à pied avec `Buff::Speed` : avec le `TICK` de 50 ms, un pas par tick contre un sur deux à pied.
 const RIDE_COOLDOWN: Duration = Duration::from_millis(45);
 const MARK_COOLDOWN: Duration = Duration::from_secs(2);
 /// Délai minimal entre deux tentatives de pêche d'un joueur.
@@ -135,6 +135,43 @@ const BREWS: &[(&[(Item, u16)], Item)] = &[
     (&[(Item::Mushroom, 3), (Item::Honey, 1)], Item::StrengthPotion),
     (&[(Item::Flower, 4), (Item::Mushroom, 2)], Item::StealthPotion),
 ];
+
+/// Effet temporaire d'une potion bue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Buff {
+    /// À pied, avance aussi vite qu'à cheval.
+    Speed,
+    /// Un lancer qui blesse retire 1 PV de plus.
+    Strength,
+    /// N'est plus la proie de personne, jusqu'à son prochain lancer.
+    Stealth,
+}
+
+impl Buff {
+    pub(crate) fn start_text(self) -> &'static str {
+        match self {
+            Buff::Speed => "You feel swift.",
+            Buff::Strength => "You feel strong.",
+            Buff::Stealth => "You fade from sight.",
+        }
+    }
+
+    fn end_text(self) -> &'static str {
+        match self {
+            Buff::Speed => "Your speed fades.",
+            Buff::Strength => "Your strength fades.",
+            Buff::Stealth => "You are visible again.",
+        }
+    }
+}
+
+/// Potions et leur effet (`/drink`), qui dure `BUFF_FOR`.
+pub(crate) const DRINKS: &[(Item, Buff)] = &[
+    (Item::SpeedPotion, Buff::Speed),
+    (Item::StrengthPotion, Buff::Strength),
+    (Item::StealthPotion, Buff::Stealth),
+];
+pub(crate) const BUFF_FOR: Duration = Duration::from_secs(60);
 
 /// Tuile devant laquelle on fabrique des objets à partir d'une table de recettes.
 pub(crate) struct Station {
@@ -271,11 +308,23 @@ pub struct Player {
     /// Monture (`/ride`, non sauvegardé). L'animal existe, il est sur la tuile du joueur et n'a pas d'autre
     /// cavalier : `/ride` le noue, `try_move` fait avancer les deux, `dismount` le rompt.
     pub riding: Option<EntityId>,
+    /// Effets des potions bues et leur fin, un par `Buff` (non sauvegardé, vide à chaque connexion).
+    pub(crate) buffs: Vec<(Buff, Instant)>,
     /// Dernière action reçue (hors `Hello` et `Ping`), non sauvegardé : sert à l'AFK automatique.
     last_active: Instant,
 }
 
 impl Player {
+    pub(crate) fn has_buff(&self, buff: Buff, now: Instant) -> bool {
+        self.buffs.iter().any(|&(b, end)| b == buff && end > now)
+    }
+
+    /// Donne `buff` pour `BUFF_FOR` ; déjà actif, sa durée repart de zéro.
+    pub(crate) fn add_buff(&mut self, buff: Buff, now: Instant) {
+        self.buffs.retain(|&(b, _)| b != buff);
+        self.buffs.push((buff, now + BUFF_FOR));
+    }
+
     /// Envoie sans bloquer. File pleine : le joueur sera déconnecté au prochain tick.
     /// File fermée : la tâche réseau se termine, son `Leave` arrive de lui-même.
     pub fn send(&self, msg: ServerMsg) {
@@ -462,6 +511,14 @@ impl Game {
             }
             self.send_health(conn);
         }
+        // Effets de potion échus.
+        let mut faded = Vec::new();
+        for (conn, p) in &mut self.players {
+            faded.extend(p.buffs.extract_if(.., |(_, end)| *end <= now).map(|(buff, _)| (*conn, buff)));
+        }
+        for (conn, buff) in faded {
+            self.tell(conn, LogKind::Info, buff.end_text());
+        }
         // AFK automatique : sans action depuis `AFK_AFTER`.
         let idle: Vec<ConnId> = self
             .players
@@ -580,6 +637,7 @@ impl Game {
             away: false,
             pending_move: None,
             riding: None,
+            buffs: Vec::new(),
             last_active: now,
         };
         self.players.insert(conn, player);
@@ -810,7 +868,8 @@ impl Game {
         if free {
             p.pos = target;
             p.asleep = false;
-            p.next_move = now + if mount.is_some() { RIDE_COOLDOWN } else { MOVE_COOLDOWN };
+            let fast = mount.is_some() || p.has_buff(Buff::Speed, now);
+            p.next_move = now + if fast { RIDE_COOLDOWN } else { MOVE_COOLDOWN };
             if let Some(id) = mount {
                 self.move_animal(id, target);
                 self.animal_mut(id).facing = dir;
@@ -821,9 +880,9 @@ impl Game {
         }
     }
 
-    /// Lance 1 `throw_item` de `conn` vers `dir`, à `THROW_RANGE` tuiles au plus (`ARROW_RANGE` pour
-    /// une flèche, refusée sans arc) : le premier joueur ou animal rencontré est touché, un obstacle autre que l'eau arrête le tir. L'objet ne reste jamais au
-    /// sol. Ignoré pendant `THROW_COOLDOWN`.
+    /// Lance 1 `throw_item` de `conn` vers `dir`, à `THROW_RANGE` tuiles au plus (`ARROW_RANGE` pour une
+    /// flèche, refusée sans arc) : le premier joueur ou animal rencontré est touché, un obstacle autre que
+    /// l'eau arrête le tir. L'objet ne reste jamais au sol. Ignoré pendant `THROW_COOLDOWN`.
     pub fn throw(&mut self, conn: ConnId, dir: Dir, now: Instant) {
         let Some(p) = self.players.get_mut(&conn) else { return };
         if now < p.next_throw {
@@ -843,20 +902,30 @@ impl Game {
         }
         // Un lancer rend le joueur debout et présent : sinon il attaquerait sans pouvoir être chassé.
         p.asleep = false;
+        // Un objet inoffensif (0) le reste.
+        let mut damage = item.def().damage;
+        if damage > 0 && p.has_buff(Buff::Strength, now) {
+            damage += 1;
+        }
+        let hidden = p.has_buff(Buff::Stealth, now);
+        p.buffs.retain(|&(b, _)| b != Buff::Stealth);
         self.back_from_away(conn);
         self.send_inventory(conn);
+        if hidden {
+            self.tell(conn, LogKind::Info, Buff::Stealth.end_text());
+        }
         // L'effet précède l'impact : sa position est celle du choc même si la cible s'évanouit, et le
         // coeur d'un animal nourri le recouvre.
         for _ in 0..if arrow { ARROW_RANGE } else { THROW_RANGE } {
             pos = pos.step(dir);
             if let Some(target) = self.players.iter().find(|(_, p)| p.pos == pos).map(|(c, _)| *c) {
                 self.effect(pos, Effect::Dust);
-                self.throw_hits_player(conn, target, item, now);
+                self.throw_hits_player(conn, target, item, damage, now);
                 return;
             }
             if let Some(id) = self.animal_at(pos) {
                 self.effect(pos, Effect::Dust);
-                self.throw_hits_animal(conn, id, item, now);
+                self.throw_hits_animal(conn, id, item, damage, now);
                 return;
             }
             let tile = self.world.tile(pos);
@@ -868,9 +937,9 @@ impl Game {
         self.tell(conn, LogKind::Info, format!("Your {name} hits nothing."));
     }
 
-    /// `item` atteint le joueur `target` : il blesse (`ItemDef::damage`), sinon il finit dans son sac.
-    fn throw_hits_player(&mut self, conn: ConnId, target: ConnId, item: Item, now: Instant) {
-        let (name, damage) = (item.def().name, item.def().damage);
+    /// `item` atteint le joueur `target` : il retire `damage` PV, ou finit dans son sac si `damage` est 0.
+    fn throw_hits_player(&mut self, conn: ConnId, target: ConnId, item: Item, damage: u8, now: Instant) {
+        let name = item.def().name;
         let one = with_article(name);
         let thrower = self.players[&conn].name.clone();
         let other = self.players[&target].name.clone();
@@ -894,10 +963,10 @@ impl Game {
     /// `item` atteint l'animal `id` : son aliment le nourrit (comme `ai::pet`). Sinon un objet qui blesse
     /// retire des PV à un adversaire (`Ai::hp`) et le détruit à 0, ou fait détaler un animal sauvage ; un
     /// animal apprivoisé l'esquive ; les autres n'ont pas d'effet.
-    fn throw_hits_animal(&mut self, conn: ConnId, id: EntityId, item: Item, now: Instant) {
+    fn throw_hits_animal(&mut self, conn: ConnId, id: EntityId, item: Item, damage: u8, now: Instant) {
         let a = &self.animals[&id];
         let (def, pos, mut label) = (a.species.def(), a.pos, a.label());
-        let (name, harmful) = (item.def().name, item.def().damage > 0);
+        let (name, harmful) = (item.def().name, damage > 0);
         if Some(item) == def.food && a.can_eat(now) {
             self.animal_mut(id).fed_until = Some(now + crate::ai::FED_FOR);
             self.effect(pos, Effect::Heart);
@@ -918,7 +987,7 @@ impl Game {
                 }
             } else if harmful {
                 let a = self.animal_mut(id);
-                a.hp = a.hp.saturating_sub(item.def().damage);
+                a.hp = a.hp.saturating_sub(damage);
                 let hp = a.hp;
                 let text = format!("Your {name} chips {label} ({hp}/{}).", def.ai.hp);
                 self.tell(conn, LogKind::Info, text);
@@ -3367,6 +3436,93 @@ pub(crate) mod tests {
             }
         }
         g.players[&1].pos.x - from
+    }
+
+    #[test]
+    fn a_speed_potion_walks_as_fast_as_a_horse() {
+        let now = Instant::now();
+        let (mut g, _rx, _, _) = mounted(now);
+        let ridden = distance(&mut g, now, None);
+        // À cheval, la potion n'ajoute rien.
+        let (mut g, _rx, _, _) = mounted(now);
+        g.players.get_mut(&1).unwrap().add_buff(Buff::Speed, now);
+        assert_eq!(distance(&mut g, now, None), ridden);
+        let (mut g, _rx, _, _) = horse_setup(now);
+        g.clear_animals();
+        g.players.get_mut(&1).unwrap().add_buff(Buff::Speed, now);
+        assert_eq!(distance(&mut g, now, None), ridden);
+    }
+
+    #[test]
+    fn buffs_end_once_after_a_minute_and_survive_passing_out() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let mut rx = join_rx(&mut g, 1, "alice", now);
+        let p = g.players.get_mut(&1).unwrap();
+        for (_, buff) in DRINKS {
+            p.add_buff(*buff, now);
+        }
+        // Bue de nouveau : 60 s à partir de là, sans cumul.
+        let again = now + Duration::from_secs(20);
+        p.add_buff(Buff::Speed, again);
+        g.hurt(1, MAX_HP, now, &[]);
+        assert_eq!(g.players[&1].buffs.len(), 3, "évanoui, effets gardés");
+        drain(&mut rx);
+        let mut ends = |g: &mut Game, at: Instant| -> Vec<String> {
+            g.tick(at);
+            let msgs = drain(&mut rx);
+            let ended = |t: &&str| t.ends_with(" fades.") || *t == "You are visible again.";
+            log_texts(&msgs).into_iter().filter(ended).map(String::from).collect()
+        };
+        assert!(ends(&mut g, now + BUFF_FOR - TICK).is_empty());
+        assert_eq!(ends(&mut g, now + BUFF_FOR), ["Your strength fades.", "You are visible again."]);
+        assert!(ends(&mut g, now + BUFF_FOR + TICK).is_empty(), "une seule annonce");
+        assert_eq!(ends(&mut g, again + BUFF_FOR), ["Your speed fades."]);
+    }
+
+    #[test]
+    fn a_new_session_has_no_buff() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        join(&mut g, 1, "alice", now);
+        g.players.get_mut(&1).unwrap().add_buff(Buff::Speed, now);
+        join(&mut g, 2, "alice", now);
+        assert!(g.players[&2].buffs.is_empty());
+    }
+
+    #[test]
+    fn strength_adds_one_damage_to_throws_that_hurt() {
+        for (item, lost) in [(Item::Wood, 2), (Item::Stone, 3), (Item::Berry, 0)] {
+            let now = Instant::now();
+            let mut g = Game::new(World::new(5));
+            let _rx = throw_setup(&mut g, 3, vec![(item, 1)], now);
+            let p = g.players.get_mut(&1).unwrap();
+            p.throw_item = item;
+            p.add_buff(Buff::Strength, now);
+            throw_east(&mut g, now);
+            assert_eq!(g.players[&2].hp, MAX_HP - lost, "{item:?}");
+        }
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (guardian, _, _rx) = throw_at_animal(&mut g, Species::Guardian, Item::Stone, now);
+        g.players.get_mut(&1).unwrap().add_buff(Buff::Strength, now);
+        throw_east(&mut g, now);
+        assert_eq!(g.animals()[&guardian].hp, 13);
+    }
+
+    #[test]
+    fn an_effective_throw_ends_stealth() {
+        let now = Instant::now();
+        let mut g = Game::new(World::new(5));
+        let (_, mut alice, _bob) = throw_setup(&mut g, 3, vec![(Item::Berry, 1)], now);
+        g.players.get_mut(&1).unwrap().add_buff(Buff::Stealth, now);
+        throw_east(&mut g, now);
+        assert_eq!(log_texts(&drain(&mut alice)), ["You have no stone to throw."]);
+        assert!(g.players[&1].has_buff(Buff::Stealth, now), "un lancer refusé ne trahit pas");
+        g.players.get_mut(&1).unwrap().throw_item = Item::Berry;
+        throw_east(&mut g, now + THROW_COOLDOWN);
+        assert_eq!(log_texts(&drain(&mut alice)), ["You are visible again.", "You toss a berry to bob."]);
+        assert!(!g.players[&1].has_buff(Buff::Stealth, now));
     }
 
     #[test]
