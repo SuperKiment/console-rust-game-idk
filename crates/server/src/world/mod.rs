@@ -15,7 +15,7 @@ pub use generator::Generator;
 
 /// Longueur maximale (en caractères) du texte d'un panneau.
 pub const MAX_SIGN: usize = 120;
-/// Portée, en chunks, des recherches d'un panneau de ruine (ruine suivante, comptoir) et d'une carte au trésor.
+/// Portée, en chunks, des recherches d'un panneau de ruine (ruine suivante, comptoir, sanctuaire) et d'une carte au trésor.
 const NEXT_RUIN_CHUNKS: i32 = 12;
 
 pub struct Chunk {
@@ -80,6 +80,9 @@ impl World {
                 if let Some(p) = self.nearest_outpost(sign) {
                     text += &format!(" Traders camp {} tiles {}.", sign.dist(p), sign.compass(p));
                 }
+                if let Some(p) = self.nearest_sanctuary(sign) {
+                    text += &format!(" Sanctuary {} tiles {}.", sign.dist(p), sign.compass(p));
+                }
                 self.set_sign(sign, text);
             }
         }
@@ -98,6 +101,11 @@ impl World {
     /// Étal du comptoir le plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins, chargé ou non.
     fn nearest_outpost(&self, from: Pos) -> Option<Pos> {
         nearest(from, |cp| self.generator.outpost(cp).map(generator::outpost_stall))
+    }
+
+    /// Centre du sanctuaire le plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins, chargé ou non.
+    fn nearest_sanctuary(&self, from: Pos) -> Option<Pos> {
+        nearest(from, |cp| self.generator.sanctuary(cp).map(generator::sanctuary_center))
     }
 
     /// Trésor non déterré le plus proche de `from`, à [`NEXT_RUIN_CHUNKS`] chunks ou moins. Ne génère aucun
@@ -285,7 +293,14 @@ mod tests {
         assert_ne!(first, chest);
         assert_eq!(w.tile(first), Tile::Chest, "la ruine désignée existe");
         let camp = w.nearest_outpost(sign).expect("un comptoir à portée");
-        let camp = format!("Traders camp {} tiles {}.", sign.dist(camp), sign.compass(camp));
+        let sanctuary = w.nearest_sanctuary(sign).expect("un sanctuaire à portée");
+        let camp = format!(
+            "Traders camp {} tiles {}. Sanctuary {} tiles {}.",
+            sign.dist(camp),
+            sign.compass(camp),
+            sign.dist(sanctuary),
+            sign.compass(sanctuary)
+        );
         let text = format!("Another ruin lies {} tiles {}. {camp}", sign.dist(first), sign.compass(first));
         assert_eq!(w.sign(sign), Some(text.as_str()));
         assert_eq!(w.modified_chunks().count(), 0);
@@ -302,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn ruin_sign_without_any_unexplored_ruin_or_camp_says_so() {
+    fn ruin_sign_without_any_unexplored_ruin_or_camp_still_names_a_sanctuary() {
         // Graine 5 : ruine sans aucun comptoir à portée.
         let cp = ChunkPos::new(19, 11);
         let r = NEXT_RUIN_CHUNKS;
@@ -312,7 +327,7 @@ mod tests {
         let mut w = World::restore(5, [], around);
         w.load(cp);
         let sign = generator::ruin_sign(Generator::new(5).ruin(cp).unwrap());
-        assert_eq!(w.sign(sign), Some("Nothing but wind beyond these walls."));
+        assert_eq!(w.sign(sign), Some("Nothing but wind beyond these walls. Sanctuary 328 tiles NE."));
     }
 
     #[test]
@@ -326,8 +341,35 @@ mod tests {
         let mut w = World::restore(5, [], around);
         w.load(cp);
         let sign = generator::ruin_sign(Generator::new(5).ruin(cp).unwrap());
-        assert_eq!(w.sign(sign), Some("Nothing but wind beyond these walls. Traders camp 123 tiles E."));
+        assert_eq!(
+            w.sign(sign),
+            Some("Nothing but wind beyond these walls. Traders camp 123 tiles E. Sanctuary 187 tiles SW.")
+        );
         assert_eq!(w.tile(Pos::new(143, -125)), Tile::Stall, "le comptoir désigné existe");
+    }
+
+    #[test]
+    fn the_longest_ruin_sign_fits() {
+        let far = NEXT_RUIN_CHUNKS * 32 + 31;
+        let text = format!(
+            "Another ruin lies {far} tiles NW. Traders camp {far} tiles NW. Sanctuary {far} tiles NW."
+        );
+        assert!(text.chars().count() <= MAX_SIGN);
+    }
+
+    #[test]
+    fn a_sanctuary_hands_over_its_colossus_once() {
+        let g = Generator::new(5);
+        let (cp, corner) = (0..2000)
+            .map(|i| ChunkPos::new(i % 50, i / 50))
+            .find_map(|cp| g.sanctuary(cp).map(|c| (cp, c)))
+            .expect("un sanctuaire");
+        let colossus = (Species::Colossus, generator::sanctuary_center(corner));
+        let mut w = World::new(5);
+        assert!(w.load(cp).contains(&colossus));
+        assert!(w.load(cp).is_empty());
+        assert_eq!(w.modified_chunks().count(), 0);
+        assert!(World::restore(5, [], [cp]).load(cp).is_empty(), "pas de second colosse au redémarrage");
     }
 
     #[test]

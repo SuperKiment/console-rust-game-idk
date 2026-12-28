@@ -34,7 +34,25 @@ const OUTPOST_SIZE: i32 = OUTPOST.len() as i32;
 const OUTPOST_ODDS: u64 = 60;
 /// Un chunk sur `TREASURE_ODDS` cache un trésor, sauf s'il porte une ruine ou un comptoir.
 const TREASURE_ODDS: u64 = 30;
-/// Biomes d'eau et de relief : ni les coins ni le centre d'une ruine ou d'un comptoir n'y tombent, ni un trésor.
+/// Dessin d'un sanctuaire (grande salle du colosse, piliers isolés pour se cacher), même légende que `RUIN`.
+const SANCTUARY: [&str; 11] = [
+    "###########",
+    "#,,,,,,,,,#",
+    "#,,,,#,,,,#",
+    "#,,i,,,i,,#",
+    "#,,,,,,,,,#",
+    "#,#,,,,,#,#",
+    "#,,,,,,,,,#",
+    "#,,i,,,i,,#",
+    "#,,,,#,,,,#",
+    "#,,,,,,,,,#",
+    "####,,,####",
+];
+/// Côté d'un sanctuaire, en cases.
+const SANCTUARY_SIZE: i32 = SANCTUARY.len() as i32;
+/// Un chunk sur `SANCTUARY_ODDS` reçoit un sanctuaire, sauf s'il porte une ruine, un comptoir ou un trésor.
+const SANCTUARY_ODDS: u64 = 150;
+/// Biomes d'eau et de relief : ni les coins ni le centre d'une ruine, d'un comptoir ou d'un sanctuaire n'y tombent, ni un trésor.
 const NO_RUIN_BIOMES: &[Biome] = &[Biome::DeepLake, Biome::Lake, Biome::Shore, Biome::Mountain, Biome::Peak];
 /// Butin possible d'un coffre de ruine : (objet, minimum, maximum).
 const LOOT: &[(Item, u16, u16)] = &[
@@ -62,6 +80,11 @@ pub fn ruin_sign(corner: Pos) -> Pos {
 /// Case de l'étal (`S` du dessin) d'un comptoir de coin nord-ouest `corner`.
 pub fn outpost_stall(corner: Pos) -> Pos {
     Pos::new(corner.x + 2, corner.y + 1)
+}
+
+/// Case centrale d'un sanctuaire de coin nord-ouest `corner` : le colosse y apparaît.
+pub fn sanctuary_center(corner: Pos) -> Pos {
+    Pos::new(corner.x + SANCTUARY_SIZE / 2, corner.y + SANCTUARY_SIZE / 2)
 }
 
 impl Generator {
@@ -113,6 +136,14 @@ impl Generator {
         self.site(cp, h, TREASURE_ODDS, 1).filter(|_| self.ruin(cp).is_none() && self.outpost(cp).is_none())
     }
 
+    /// Coin nord-ouest du sanctuaire du chunk `cp`, s'il en a un. Jamais dans un chunk à ruine, à comptoir ou
+    /// à trésor.
+    pub fn sanctuary(&self, cp: ChunkPos) -> Option<Pos> {
+        let h = hash2(self.seed ^ 0x5A9C, cp.x, cp.y);
+        self.site(cp, h, SANCTUARY_ODDS, SANCTUARY_SIZE)
+            .filter(|_| self.ruin(cp).is_none() && self.outpost(cp).is_none() && self.treasure(cp).is_none())
+    }
+
     /// Coin nord-ouest d'un carré de côté `size` tiré du hachage `h` : 1 chunk sur `odds`, hors
     /// `NO_RUIN_BIOMES`.
     fn site(&self, cp: ChunkPos, h: u64, odds: u64, size: i32) -> Option<Pos> {
@@ -153,6 +184,10 @@ impl Generator {
         if let Some(corner) = self.outpost(cp) {
             draw(&mut tiles, corner, &OUTPOST);
         }
+        let sanctuary = self.sanctuary(cp);
+        if let Some(corner) = sanctuary {
+            draw(&mut tiles, corner, &SANCTUARY);
+        }
 
         let mut rng = Rng::new(hash2(self.seed ^ 0x5BA3, cp.x, cp.y));
         let mut spawns = Vec::new();
@@ -171,26 +206,34 @@ impl Generator {
                 }
             }
         }
-        // Le gardien de la ruine, après les animaux et sans consommer `rng` : leur tirage ne change pas.
+        // Le gardien ou le colosse, après les animaux et sans consommer `rng` : leur tirage ne change pas.
         if let Some(corner) = ruin {
             spawns.push((Species::Guardian, Pos::new(corner.x + 3, corner.y + 3)));
+        }
+        if let Some(corner) = sanctuary {
+            let center = sanctuary_center(corner);
+            // Un animal déjà tiré au centre laisse sa place.
+            spawns.retain(|(_, p)| *p != center);
+            spawns.push((Species::Colossus, center));
         }
         Generated { tiles, biomes, spawns, ruin }
     }
 
-    /// `p` est dans le carré d'une ruine ou d'un comptoir.
+    /// `p` est dans le carré d'une ruine, d'un comptoir ou d'un sanctuaire.
     fn in_building(&self, p: Pos) -> bool {
         let inside = |corner: Option<Pos>, size: i32| {
             corner.is_some_and(|c| (c.x..c.x + size).contains(&p.x) && (c.y..c.y + size).contains(&p.y))
         };
-        inside(self.ruin(p.chunk()), RUIN_SIZE) || inside(self.outpost(p.chunk()), OUTPOST_SIZE)
+        inside(self.ruin(p.chunk()), RUIN_SIZE)
+            || inside(self.outpost(p.chunk()), OUTPOST_SIZE)
+            || inside(self.sanctuary(p.chunk()), SANCTUARY_SIZE)
     }
 
     /// Walkable tile near the origin where new players appear, preferably in a welcoming biome.
     pub fn spawn_point(&self) -> Pos {
         let ok = |p: Pos, biomes: &[Biome]| {
             let b = self.biome(p);
-            // `tile` ignore les ruines et les comptoirs : on écarte leur carré entier.
+            // `tile` ignore les ruines, comptoirs et sanctuaires : on écarte leur carré entier.
             biomes.contains(&b) && self.tile(p, b).def().walkable && !self.in_building(p)
         };
         let land: Vec<Biome> =
@@ -211,7 +254,7 @@ impl Generator {
     }
 }
 
-/// Pose le dessin `rows` (`RUIN` ou `OUTPOST`) sur les tuiles du chunk qui contient `corner`.
+/// Pose le dessin `rows` (`RUIN`, `OUTPOST` ou `SANCTUARY`) sur les tuiles du chunk qui contient `corner`.
 fn draw(tiles: &mut [Tile], corner: Pos, rows: &[&str]) {
     for (dy, row) in (0..).zip(rows) {
         for (dx, c) in (0..).zip(row.chars()) {
@@ -410,6 +453,81 @@ mod tests {
                 def.name
             );
         }
+    }
+
+    /// Sanctuaires trouvés sur 2000 chunks autour de (0, 0).
+    fn sanctuaries(g: &Generator) -> Vec<(ChunkPos, Pos)> {
+        (-20..20)
+            .flat_map(|y| (-25..25).map(move |x| ChunkPos::new(x, y)))
+            .filter_map(|cp| g.sanctuary(cp).map(|corner| (cp, corner)))
+            .collect()
+    }
+
+    #[test]
+    fn sanctuaries_are_whole_alone_in_their_chunk_and_hold_a_colossus() {
+        let g = Generator::new(5);
+        let found = sanctuaries(&g);
+        assert_eq!(found, sanctuaries(&Generator::new(5)));
+        assert_ne!(found, sanctuaries(&Generator::new(6)));
+        assert!((2..=30).contains(&found.len()), "1 chunk sur 150 au plus : {}", found.len());
+        for (cp, corner) in found {
+            assert_eq!((g.ruin(cp), g.outpost(cp), g.treasure(cp)), (None, None, None));
+            let out = g.generate(cp);
+            for (dy, row) in (0..).zip(SANCTUARY) {
+                for (dx, c) in (0..).zip(row.chars()) {
+                    let p = Pos::new(corner.x + dx, corner.y + dy);
+                    assert_eq!(p.chunk(), cp, "le sanctuaire tient dans son chunk");
+                    let expected = match c {
+                        '#' => Tile::Wall,
+                        ',' => Tile::Gravel,
+                        _ => Tile::Torch,
+                    };
+                    assert_eq!(out.tiles[p.local_index()], expected, "{p:?}");
+                }
+            }
+            let colossus = (Species::Colossus, sanctuary_center(corner));
+            assert_eq!(out.spawns.last(), Some(&colossus), "un colosse, après les animaux");
+            assert_eq!(out.spawns.iter().filter(|(_, p)| *p == colossus.1).count(), 1);
+            for (_, p) in out.spawns {
+                assert!(out.tiles[p.local_index()].def().walkable, "animal dans un mur : {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_sanctuary_floor_tile_is_reachable_from_the_entrance() {
+        let floor: std::collections::HashSet<(i32, i32)> = (0..)
+            .zip(SANCTUARY)
+            .flat_map(|(y, row)| (0..).zip(row.chars()).filter(|(_, c)| *c == ',').map(move |(x, _)| (x, y)))
+            .collect();
+        let mut seen = std::collections::HashSet::from([(5, 10)]);
+        let mut todo = vec![(5, 10)];
+        while let Some((x, y)) = todo.pop() {
+            for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if floor.contains(&next) && seen.insert(next) {
+                    todo.push(next);
+                }
+            }
+        }
+        assert_eq!(seen, floor);
+        assert!([(4, 10), (5, 10), (6, 10)].iter().all(|p| floor.contains(p)), "entrée de 3 cases au sud");
+    }
+
+    /// Golden : ajouter une structure ne déplace ni les ruines, ni les comptoirs, ni les trésors.
+    #[test]
+    fn golden_sites() {
+        let g = Generator::new(5);
+        let hash = |find: fn(&Generator, ChunkPos) -> Option<Pos>| {
+            let all = (-20..20).flat_map(|y| (-25..25).map(move |x| ChunkPos::new(x, y)));
+            let sites = all.filter_map(|cp| find(&g, cp));
+            fnv1a(sites.flat_map(|p| [p.x, p.y]).flat_map(i32::to_le_bytes))
+        };
+        let got = [hash(Generator::ruin), hash(Generator::outpost), hash(Generator::treasure)];
+        assert_eq!(
+            got,
+            [12660873348327162714, 17878571984416122798, 617971088572573157],
+            "une structure existante a bougé"
+        );
     }
 
     #[test]
