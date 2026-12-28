@@ -1028,7 +1028,12 @@ impl Game {
                 self.try_sleep();
                 return;
             }
-            // Comme /sethome : home = position du joueur (le lit est un obstacle).
+            // Comme /sethome : home = position du joueur (le lit est un obstacle), jamais sur l'eau (barque).
+            let pos = self.players[&conn].pos;
+            if matches!(self.world.tile(pos), Tile::Water | Tile::DeepWater) {
+                self.tell(conn, LogKind::Info, "You can't live on the water.");
+                return;
+            }
             let Some(player) = self.players.get_mut(&conn) else { return };
             player.home = Some(player.pos);
             let text = format!("Home set by the bed at {}, {}.", player.pos.x, player.pos.y);
@@ -1874,6 +1879,22 @@ pub(crate) mod tests {
         let logs = drain(&mut rx);
         let expected = format!("Home set by the bed at {}, {}.", o.x, o.y);
         assert!(logs.iter().any(|m| format!("{m:?}").contains(&expected)), "{logs:?}");
+    }
+
+    #[test]
+    fn a_bed_reached_from_the_water_sets_no_home_and_no_sleep() {
+        let now = Instant::now();
+        for water in [Tile::Water, Tile::DeepWater] {
+            let mut g = Game::new(World::new(5));
+            let (o, mut rx) = bed_setup(&mut g, now);
+            g.world.set_tile(o, water);
+            drain(&mut rx);
+            g.event(Event::Msg(1, ClientMsg::Interact(Dir::East)), now);
+            assert_eq!(g.players[&1].home, None);
+            assert!(!g.players[&1].asleep);
+            assert!(g.is_night(unix_ms_now()), "la nuit ne passe pas");
+            assert_eq!(log_texts(&drain(&mut rx)), ["You can't live on the water."]);
+        }
     }
 
     /// Deux joueurs au même endroit, lit à l'est, nuit (21h) ; renvoie la position de départ.
