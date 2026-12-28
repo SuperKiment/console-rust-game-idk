@@ -1196,12 +1196,13 @@ mod tests {
     fn compact_bag_frame_has_no_empty_line() {
         let s = screen_at(&full_bag_app(), 120, 40);
         let rows = from_bag(&s);
-        // 3 lignes compactes, puis la bordure basse et les panneaux suivants
+        // Lignes compactes de 10 objets, puis la bordure basse et les panneaux suivants
+        let n = Item::ALL.len().div_ceil(10);
         assert!(rows[1].contains(&compact_entry(Item::ALL[0], GlyphSet::Unicode)), "{s}");
-        assert!(rows[3].contains(&compact_entry(Item::ALL[Item::ALL.len() - 1], GlyphSet::Unicode)), "{s}");
-        assert!(rows[4].contains('╯'), "{s}");
+        assert!(rows[n].contains(&compact_entry(Item::ALL[Item::ALL.len() - 1], GlyphSet::Unicode)), "{s}");
+        assert!(rows[n + 1].contains('╯'), "{s}");
         // online (3 lignes) suit, nearby prend tout le reste
-        assert!(rows[5].contains(" online") && rows[8].contains(" nearby "), "{s}");
+        assert!(rows[n + 2].contains(" online") && rows[n + 5].contains(" nearby "), "{s}");
     }
 
     #[test]
@@ -1222,7 +1223,7 @@ mod tests {
 
     #[test]
     fn full_bag_is_whole_on_large_terminal() {
-        let s = screen_at(&full_bag_app(), 120, 55);
+        let s = screen_at(&full_bag_app(), 120, 58);
         for item in Item::ALL {
             assert!(s.contains(item.def().name), "{item:?}\n{s}");
         }

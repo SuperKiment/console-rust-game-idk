@@ -1,4 +1,4 @@
-//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
+//! Commandes de chat (`/help`, `/who`, `/seen`, `/afk`, `/me`, `/roll`, `/msg`, `/r`, `/tp`, `/sethome`, `/home`, `/spawn`, `/back`, `/ride`, `/read`, `/release`, `/pets`, `/name`, `/sign`, `/throw`, `/cook`, `/craft`, `/brew`, `/trade`, `/eat`, `/give`, `/put`, `/take`) : un message commençant par `/` n'est pas diffusé.
 //! Ajouter une commande = une entrée dans [`COMMANDS`] et sa fonction.
 //! [`console`] : commandes de l'hôte sur l'entrée standard du serveur (`/save`, `/say`, `/list`, `/kick`, `/weather`, `/time`, `/give`, `/msg`, `/tp`).
 
@@ -9,7 +9,7 @@ use idk_shared::geo::Pos;
 use idk_shared::protocol::{EntityId, LogKind, MAX_HP, ServerMsg};
 
 use crate::game::{
-    CAMPFIRE, ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, STALL, Station, WORKBENCH, clean_chat,
+    CAMPFIRE, CAULDRON, ConnId, Game, Inventory, MAX_MAIL, MAX_STACK, STALL, Station, WORKBENCH, clean_chat,
     remove_items, unix_now,
 };
 
@@ -69,6 +69,12 @@ pub const COMMANDS: &[Command] = &[
         usage: "craft <item> [n]",
         help: "craft items at the workbench you face",
         run: craft,
+    },
+    Command {
+        name: "brew",
+        usage: "brew <potion> [n]",
+        help: "brew potions at the cauldron you face",
+        run: brew,
     },
     Command {
         name: "trade",
@@ -715,6 +721,11 @@ fn cook(game: &mut Game, conn: ConnId, args: &str) {
 /// `/craft <objet> [n]` : fabrique cet objet à l'établi regardé.
 fn craft(game: &mut Game, conn: ConnId, args: &str) {
     make_at(game, conn, args, &WORKBENCH);
+}
+
+/// `/brew <potion> [n]` : prépare cette potion au chaudron regardé.
+fn brew(game: &mut Game, conn: ConnId, args: &str) {
+    make_at(game, conn, args, &CAULDRON);
 }
 
 /// `/trade <objet> [n]` : échange contre cet objet à l'étal regardé.
@@ -1828,6 +1839,29 @@ mod tests {
         run(&mut g, 1, "read");
         assert_eq!(logs(&mut rxs[0])[0].text, "You stand on the cross. Step aside and dig.");
         assert_eq!(g.players[&1].inventory, [(Item::Map, 1)]);
+    }
+
+    #[test]
+    fn brew_makes_each_potion_and_refuses_the_rest() {
+        let (mut g, mut rxs) = setup();
+        let p = g.players.get_mut(&1).unwrap();
+        p.inventory = vec![(Item::Berry, 6), (Item::Mushroom, 5), (Item::Flower, 4), (Item::Honey, 3)];
+        let faced = p.pos.step(p.facing);
+        for (tile, line, expected) in [
+            (Tile::Cauldron, "brew speed-potion 2", "You brew 2 speed-potion."),
+            (Tile::Cauldron, "brew strength-potion", "You brew 1 strength-potion."),
+            (Tile::Cauldron, "brew stealth-potion", "You brew 1 stealth-potion."),
+            (Tile::Cauldron, "brew speed-potion", "You need 3 berry and 1 honey."),
+            (Tile::Cauldron, "brew bread", "You can't brew bread."),
+            (Tile::Cauldron, "brew", "Usage: /brew <potion> [n]"),
+            (Tile::Campfire, "brew speed-potion", "Face a cauldron to brew."),
+        ] {
+            g.world.set_tile(faced, tile);
+            run(&mut g, 1, line);
+            assert_eq!(logs(&mut rxs[0])[0].text, expected, "{line}");
+        }
+        let left = [(Item::SpeedPotion, 2), (Item::StrengthPotion, 1), (Item::StealthPotion, 1)];
+        assert_eq!(g.players[&1].inventory, left);
     }
 
     #[test]
